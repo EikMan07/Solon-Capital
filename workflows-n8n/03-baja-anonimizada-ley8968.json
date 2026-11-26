@@ -1,0 +1,210 @@
+{
+  "name": "WF3 - Auditoria de Baja Anonimizada Ley 8968",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "solon-baja-ley8968",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wf3-node-webhook",
+      "name": "Webhook Baja Ley 8968",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300],
+      "webhookId": "solon-wf3-baja-ley8968"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "wf3-cond-secret",
+              "leftValue": "={{ $json.headers['x-n8n-secret'] }}",
+              "rightValue": "={{ $env.N8N_WEBHOOK_SECRET }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "wf3-node-if-secret",
+      "name": "Validar X-N8N-Secret",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"error\":\"UNAUTHORIZED_WEBHOOK\"}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "wf3-node-respond-401",
+      "name": "Responder 401 Unauthorized",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [680, 480]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst raw = (input && typeof input.body === 'object' && input.body !== null) ? input.body : input;\n\nconst solicitudId = Number(raw.solicitud_id);\nconst hashAnonimo = typeof raw.hash_anonimo === 'string' ? raw.hash_anonimo.trim() : '';\nconst fechaBaja = typeof raw.fecha_baja === 'string' ? raw.fecha_baja.trim() : '';\n\nconst esIdValido = Number.isInteger(solicitudId) && solicitudId > 0;\nconst esHashSha256 = /^[a-f0-9]{64}$/i.test(hashAnonimo);\nconst esFechaValida = fechaBaja.length >= 10 && !Number.isNaN(Date.parse(fechaBaja));\n\nif (!esIdValido || !esHashSha256 || !esFechaValida) {\n  return [{\n    json: {\n      valido: false,\n      error: 'PAYLOAD_BAJA_INVALIDO'\n    }\n  }];\n}\n\n// Construccion estrictamente acotada a 3 claves anonimizadas + marca temporal de auditoria.\nreturn [{\n  json: {\n    valido: true,\n    ok: true,\n    workflow: 'WF3_BAJA_LEY_8968',\n    solicitud_id: solicitudId,\n    hash_anonimo: hashAnonimo,\n    fecha_baja: fechaBaja,\n    auditado_en: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "wf3-node-code-validar",
+      "name": "Validar Payload Estricto Ley 8968",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 220]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "wf3-cond-valido",
+              "leftValue": "={{ $json.valido }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "wf3-node-if-valido",
+      "name": "Payload Valido",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [940, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, workflow: $json.workflow, solicitud_id: $json.solicitud_id, hash_anonimo: $json.hash_anonimo, fecha_baja: $json.fecha_baja, auditado_en: $json.auditado_en } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "wf3-node-respond-200",
+      "name": "Responder 200 Baja Auditada",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1200, 140]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"error\":\"PAYLOAD_BAJA_INVALIDO\"}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "wf3-node-respond-400",
+      "name": "Responder 400 Bad Request",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1200, 320]
+    }
+  ],
+  "connections": {
+    "Webhook Baja Ley 8968": {
+      "main": [
+        [
+          {
+            "node": "Validar X-N8N-Secret",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar X-N8N-Secret": {
+      "main": [
+        [
+          {
+            "node": "Validar Payload Estricto Ley 8968",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 401 Unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar Payload Estricto Ley 8968": {
+      "main": [
+        [
+          {
+            "node": "Payload Valido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Payload Valido": {
+      "main": [
+        [
+          {
+            "node": "Responder 200 Baja Auditada",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 400 Bad Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "timezone": "America/Costa_Rica"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": [
+    {
+      "name": "solon-capital"
+    },
+    {
+      "name": "ley-8968"
+    }
+  ]
+}

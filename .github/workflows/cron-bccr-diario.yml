@@ -1,0 +1,50 @@
+name: Cron Diario BCCR (WF2 n8n)
+
+on:
+  schedule:
+    - cron: '0 14 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  disparar-wf2-bccr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verificar secretos requeridos
+        env:
+          N8N_WF2_WEBHOOK_URL: ${{ secrets.N8N_WF2_WEBHOOK_URL }}
+          N8N_WEBHOOK_SECRET: ${{ secrets.N8N_WEBHOOK_SECRET }}
+        run: |
+          if [ -z "$N8N_WF2_WEBHOOK_URL" ]; then
+            echo "Error: falta el secreto N8N_WF2_WEBHOOK_URL." >&2
+            exit 1
+          fi
+          if [ -z "$N8N_WEBHOOK_SECRET" ]; then
+            echo "Error: falta el secreto N8N_WEBHOOK_SECRET." >&2
+            exit 1
+          fi
+
+      - name: Disparar webhook WF2 (BCCR diario sin PII)
+        env:
+          N8N_WF2_WEBHOOK_URL: ${{ secrets.N8N_WF2_WEBHOOK_URL }}
+          N8N_WEBHOOK_SECRET: ${{ secrets.N8N_WEBHOOK_SECRET }}
+        run: |
+          RESPUESTA=$(curl -sS -w "\n%{http_code}" -X POST "$N8N_WF2_WEBHOOK_URL" \
+            -H "Content-Type: application/json" \
+            -H "X-N8N-Secret: $N8N_WEBHOOK_SECRET" \
+            -d '{"origen":"github_actions_cron"}' \
+            --max-time 25)
+
+          HTTP_CODE=$(printf '%s\n' "$RESPUESTA" | tail -n 1)
+          BODY=$(printf '%s\n' "$RESPUESTA" | sed '$d')
+
+          echo "HTTP Status WF2: $HTTP_CODE"
+          echo "Respuesta WF2: $BODY"
+
+          if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+            echo "Error: WF2 respondio codigo HTTP $HTTP_CODE fuera de rango 2xx." >&2
+            exit 1
+          fi

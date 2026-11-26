@@ -1,0 +1,147 @@
+{
+  "name": "WF1 - Onboarding y Gobernanza sin PII",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "solon-onboarding",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wf1-node-webhook",
+      "name": "Webhook Onboarding",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "webhookId": "solon-wf1-onboarding"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "wf1-cond-secret",
+              "leftValue": "={{ $json.headers['x-n8n-secret'] }}",
+              "rightValue": "={{ $env.N8N_WEBHOOK_SECRET }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "wf1-node-if-secret",
+      "name": "Validar X-N8N-Secret",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst raw = (input && typeof input.body === 'object' && input.body !== null) ? input.body : input;\n\nconst rolesValidos = new Set(['deudor', 'asesor_financiero', 'administrador', 'auditor_gobernanza']);\nconst evento = typeof raw.evento === 'string' && raw.evento.trim() === 'usuario_registrado'\n  ? 'usuario_registrado'\n  : 'evento_desconocido';\nconst rol = typeof raw.rol === 'string' && rolesValidos.has(raw.rol.trim())\n  ? raw.rol.trim()\n  : 'deudor';\nconst fechaRegistro = typeof raw.fecha === 'string' && raw.fecha.trim().length > 0\n  ? raw.fecha.trim()\n  : new Date().toISOString();\n\n// Lista blanca estricta: descarta cualquier otro atributo recibido en el payload.\nreturn [{\n  json: {\n    ok: true,\n    workflow: 'WF1_ONBOARDING_GOBERNANZA',\n    evento,\n    rol,\n    fecha_registro: fechaRegistro,\n    pii_detectada: false,\n    procesado_en: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "wf1-node-code-sanitizar",
+      "name": "Sanitizar y Validar Cero PII",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [760, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "wf1-node-respond-200",
+      "name": "Responder 200 Onboarding",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1040, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"error\":\"UNAUTHORIZED_WEBHOOK\"}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "wf1-node-respond-401",
+      "name": "Responder 401 Unauthorized",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [760, 420]
+    }
+  ],
+  "connections": {
+    "Webhook Onboarding": {
+      "main": [
+        [
+          {
+            "node": "Validar X-N8N-Secret",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar X-N8N-Secret": {
+      "main": [
+        [
+          {
+            "node": "Sanitizar y Validar Cero PII",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 401 Unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sanitizar y Validar Cero PII": {
+      "main": [
+        [
+          {
+            "node": "Responder 200 Onboarding",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "timezone": "America/Costa_Rica"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": [
+    {
+      "name": "solon-capital"
+    },
+    {
+      "name": "cero-pii"
+    }
+  ]
+}

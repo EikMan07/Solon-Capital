@@ -1,0 +1,278 @@
+{
+  "name": "WF2 - Sincronizacion Diaria BCCR y Alerta Cambiaria sin PII",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "solon-bccr-diario",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wf2-node-webhook",
+      "name": "Webhook Cron BCCR",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [180, 300],
+      "webhookId": "solon-wf2-bccr-diario"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "wf2-cond-secret",
+              "leftValue": "={{ $json.headers['x-n8n-secret'] }}",
+              "rightValue": "={{ $env.N8N_WEBHOOK_SECRET }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "wf2-node-if-secret",
+      "name": "Validar X-N8N-Secret",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [420, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"error\":\"UNAUTHORIZED_WEBHOOK\"}",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "wf2-node-respond-401",
+      "name": "Responder 401 Unauthorized",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [680, 480]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BACKEND_URL }}/api/webhooks/n8n/sincronizar-bccr",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-N8N-Secret",
+              "value": "={{ $env.N8N_WEBHOOK_SECRET }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"origen\":\"n8n_wf2_cron\"}",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "wf2-node-http-bccr",
+      "name": "Invocar Backend BCCR",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 220]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "wf2-cond-2xx",
+              "leftValue": "={{ Number($json.statusCode) >= 200 && Number($json.statusCode) < 300 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "wf2-node-if-2xx",
+      "name": "Evaluar Respuesta Backend",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [940, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "const resp = $input.first().json;\nconst data = (resp && typeof resp.body === 'object' && resp.body !== null) ? resp.body : resp;\nconst alertasEnviadas = Number(data.alertas_enviadas || 0);\nconst estado = alertasEnviadas > 0 ? 'alerta_cambiaria_emitida' : 'sincronizado_sin_alerta';\n\nreturn [{\n  json: {\n    ok: true,\n    workflow: 'WF2_BCCR_DIARIO',\n    fecha: data.fecha || null,\n    compra_usd: Number(data.compra_usd || 0),\n    venta_usd: Number(data.venta_usd || 0),\n    variacion_pct: Number(data.variacion_pct || 0),\n    alertas_enviadas: alertasEnviadas,\n    estado\n  }\n}];"
+      },
+      "id": "wf2-node-code-ok",
+      "name": "Formatear Resumen Anonimizado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 140]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "wf2-node-respond-200",
+      "name": "Responder 200 BCCR",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1460, 140]
+    },
+    {
+      "parameters": {
+        "jsCode": "const resp = $input.first().json;\nreturn [{\n  json: {\n    ok: false,\n    workflow: 'WF2_BCCR_DIARIO',\n    fecha: null,\n    compra_usd: null,\n    venta_usd: null,\n    variacion_pct: null,\n    alertas_enviadas: 0,\n    estado: 'error_backend_bccr',\n    codigo_http_backend: Number(resp.statusCode || 502)\n  }\n}];"
+      },
+      "id": "wf2-node-code-err",
+      "name": "Formatear Fallo Degradado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 320]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 502
+        }
+      },
+      "id": "wf2-node-respond-502",
+      "name": "Responder 502 Backend Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1460, 320]
+    }
+  ],
+  "connections": {
+    "Webhook Cron BCCR": {
+      "main": [
+        [
+          {
+            "node": "Validar X-N8N-Secret",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar X-N8N-Secret": {
+      "main": [
+        [
+          {
+            "node": "Invocar Backend BCCR",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 401 Unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Invocar Backend BCCR": {
+      "main": [
+        [
+          {
+            "node": "Evaluar Respuesta Backend",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluar Respuesta Backend": {
+      "main": [
+        [
+          {
+            "node": "Formatear Resumen Anonimizado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Formatear Fallo Degradado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Formatear Resumen Anonimizado": {
+      "main": [
+        [
+          {
+            "node": "Responder 200 BCCR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Formatear Fallo Degradado": {
+      "main": [
+        [
+          {
+            "node": "Responder 502 Backend Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "timezone": "America/Costa_Rica"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": [
+    {
+      "name": "solon-capital"
+    },
+    {
+      "name": "bccr-cron"
+    }
+  ]
+}
