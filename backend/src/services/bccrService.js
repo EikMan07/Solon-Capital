@@ -124,6 +124,7 @@ async function obtenerTipoCambioVigente(ahora = new Date()) {
 module.exports = {
   obtenerFechasCostaRica,
   sincronizarTipoCambioDiario,
+  sincronizarTipoCambioBccr: sincronizarTipoCambioDiario,
   obtenerTipoCambioVigente,
   TIMEOUT_BCCR_MS,
   HORAS_DEGRADACION_BCCR,

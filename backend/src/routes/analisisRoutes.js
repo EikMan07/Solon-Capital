@@ -8,7 +8,7 @@ const { rateLimitIa } = require('../middlewares/rateLimitMiddleware');
 const { validar } = require('../middlewares/validaciones');
 const { uploadImagen, validarMagicBytesImagen } = require('../middlewares/uploadMiddleware');
 const { idParamSchema } = require('../schemas/perfilSchemas');
-const { calcularAnalisisSchema } = require('../schemas/analisisSchemas');
+const { calcularAnalisisSchema, auditarClausulasSchema, simularAmortizacionSchema } = require('../schemas/analisisSchemas');
 const analisisController = require('../controllers/analisisController');
 
 const router = express.Router();
@@ -34,6 +34,27 @@ router.post(
   rateLimitIa,
   validar({ params: idParamSchema }),
   analisisController.resumenSalud
+);
+router.post(
+  '/:id/auditar-clausulas',
+  verificarCsrf,
+  rateLimitIa,
+  validar({ params: idParamSchema, body: auditarClausulasSchema }),
+  analisisController.auditarClausulas
+);
+router.post(
+  '/:id/comparar-precios',
+  verificarCsrf,
+  rateLimitIa,
+  validar({ params: idParamSchema }),
+  analisisController.compararPrecios
+);
+router.post(
+  '/:id/simular-amortizacion',
+  verificarCsrf,
+  rateLimitIa,
+  validar({ params: idParamSchema, body: simularAmortizacionSchema }),
+  analisisController.simularAmortizacion
 );
 
 module.exports = router;

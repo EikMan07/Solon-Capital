@@ -246,11 +246,90 @@ async function ejecutarAgenteVision({
   }
 }
 
+async function ejecutarAgenteBusqueda({
+  usuarioId = null,
+  codigoAgente,
+  modelo,
+  systemPrompt,
+  datosEntrada,
+  schemaSalida,
+  maxTokens = 700,
+  temperature = 0.1,
+  nombreUsuario,
+}) {
+  const env = getEnv();
+  const modeloFinal = modelo || env.GROQ_MODEL_SEARCH;
+  const inicioMs = Date.now();
+  const cliente = obtenerClienteGroq();
+
+  const datosEnmascarados = enmascararObjetoPii(datosEntrada, { nombreUsuario });
+  const mensajeUsuario = `Busca unicamente en tiendas reales de Costa Rica y responde en JSON estricto.\n${envolverDatosNoConfiables(datosEnmascarados)}`;
+
+  try {
+    const completion = await invocarConReintento429(() =>
+      cliente.chat.completions.create({
+        model: modeloFinal,
+        temperature,
+        max_tokens: maxTokens,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: mensajeUsuario },
+        ],
+      })
+    );
+
+    const mensajeRespuesta = completion?.choices?.[0]?.message || {};
+    const contenido = mensajeRespuesta.content || '';
+    const executedTools = Array.isArray(mensajeRespuesta.executed_tools)
+      ? mensajeRespuesta.executed_tools
+      : [];
+    const jsonCrudo = extraerJsonRespuesta(contenido);
+    const validado = schemaSalida.parse(jsonCrudo);
+    const usage = completion?.usage || {};
+
+    await registrarBitacoraIa({
+      usuarioId,
+      codigoAgente,
+      modeloGroq: modeloFinal,
+      latenciaMs: Date.now() - inicioMs,
+      tokensEntrada: usage.prompt_tokens || 0,
+      tokensSalida: usage.completion_tokens || 0,
+      estado: 'exito',
+      resumenSinPii: `Busqueda web ejecutada en ${codigoAgente} (herramientas=${executedTools.length})`,
+    });
+
+    return {
+      datos: validado,
+      executedTools,
+    };
+  } catch (err) {
+    const status = err?.status ?? err?.statusCode;
+    const estado = status === 429 ? 'rate_limit' : 'error';
+
+    await registrarBitacoraIa({
+      usuarioId,
+      codigoAgente,
+      modeloGroq: modeloFinal,
+      latenciaMs: Date.now() - inicioMs,
+      estado,
+      resumenSinPii: `Fallo controlado (${estado}) en busqueda ${codigoAgente}`,
+    });
+
+    throw new ExternalServiceError(
+      `El agente de busqueda ${codigoAgente} no pudo completar la consulta.`,
+      503,
+      status === 429 ? 'GROQ_RATE_LIMIT' : 'GROQ_SEARCH_ERROR'
+    );
+  }
+}
+
 module.exports = {
   escaparDatosNoConfiables,
   envolverDatosNoConfiables,
   ejecutarAgenteTexto,
   ejecutarAgenteVision,
+  ejecutarAgenteBusqueda,
   registrarBitacoraIa,
   MAX_REINTENTO_429_MS,
 };

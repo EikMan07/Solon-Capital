@@ -1,15 +1,19 @@
 'use strict';
 
+require('dotenv').config();
 const crypto = require('crypto');
 
 function generarSecretoPrueba(bytes = 32) {
   return crypto.randomBytes(bytes).toString('hex');
 }
 
+process.env.SOLON_TEST_DB_CONFIGURED = process.env.DATABASE_URL_TEST ? 'true' : 'false';
 process.env.NODE_ENV = 'test';
-process.env.PUERTO = '5001';
-process.env.DATABASE_URL = 'postgres://postgres:postgres@127.0.0.1:5432/solon_capital_test';
-process.env.DATABASE_URL_TEST = 'postgres://postgres:postgres@127.0.0.1:5432/solon_capital_test';
+process.env.PUERTO = process.env.PUERTO || '5001';
+process.env.DATABASE_URL =
+  process.env.DATABASE_URL || 'postgres://postgres:postgres@127.0.0.1:5432/solon_capital_test';
+process.env.DATABASE_URL_TEST =
+  process.env.DATABASE_URL_TEST || 'postgres://postgres:postgres@127.0.0.1:5432/solon_capital_test';
 process.env.JWT_SECRET = process.env.JWT_SECRET || generarSecretoPrueba(32);
 process.env.CSRF_SECRET = process.env.CSRF_SECRET || generarSecretoPrueba(32);
 process.env.JWT_ISSUER = 'solon-capital';

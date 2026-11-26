@@ -18,6 +18,12 @@ const authRoutes = require('./routes/authRoutes');
 const perfilRoutes = require('./routes/perfilRoutes');
 const deudasRoutes = require('./routes/deudasRoutes');
 const analisisRoutes = require('./routes/analisisRoutes');
+const cuentaRoutes = require('./routes/cuentaRoutes');
+const ragRoutes = require('./routes/ragRoutes');
+const asesoriaRoutes = require('./routes/asesoriaRoutes');
+const adminRoutes = require('./routes/adminRoutes');
+const auditoriaRoutes = require('./routes/auditoriaRoutes');
+const webhooksRoutes = require('./routes/webhooksRoutes');
 
 const env = getEnv();
 const app = express();
@@ -53,19 +59,23 @@ app.get('/api/health', async (req, res) => {
   }
 });
 
-// 3. Parseo JSON acotado
+// 3. Parseo JSON acotado y webhooks maquina-a-maquina (ANTES de verificarOrigen)
 app.use(express.json({ limit: '100kb' }));
-
-// Punto de montaje Fase 3: webhooks maquina-a-maquina (/api/webhooks/n8n/* con X-N8N-Secret) ANTES de verificarOrigen.
+app.use('/api/webhooks/n8n', webhooksRoutes);
 
 // 4. Verificacion de origen para rutas web mutables
 app.use(verificarOrigen);
 
-// 5. Rutas de negocio Fase 2
+// 5. Rutas de negocio
 app.use('/api/auth', authRoutes);
 app.use('/api/perfil', perfilRoutes);
 app.use('/api/deudas', deudasRoutes);
 app.use('/api/analisis', analisisRoutes);
+app.use('/api/cuenta', cuentaRoutes);
+app.use('/api/rag', ragRoutes);
+app.use('/api/asesoria', asesoriaRoutes);
+app.use('/api/admin', adminRoutes);
+app.use('/api/auditoria', auditoriaRoutes);
 
 // 6. Manejador 404 y manejador centralizado de errores
 app.use((req, res, next) => {

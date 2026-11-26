@@ -1,12 +1,22 @@
 'use strict';
 
-const { AnalisisCredito, DeudaActual, Usuario } = require('../models');
+const {
+  sequelize,
+  AnalisisCredito,
+  ComparacionPrecio,
+  DeudaActual,
+  SimulacionAmortizacion,
+  Usuario,
+} = require('../models');
 const { NotFoundError, ValidationError } = require('../utils/errors');
 const motorFinancieroService = require('./motorFinancieroService');
 const bccrService = require('./bccrService');
 const haciendaService = require('./haciendaService');
 const extractorEtiquetasAgent = require('./ia/extractorEtiquetasAgent');
 const saludFinancieraAgent = require('./ia/saludFinancieraAgent');
+const auditorContratosAgent = require('./ia/auditorContratosAgent');
+const comparadorComerciosAgent = require('./ia/comparadorComerciosAgent');
+const estrategaAmortizacionAgent = require('./ia/estrategaAmortizacionAgent');
 
 async function escanearEtiqueta(usuario, bufferImagen, mimeType) {
   try {
@@ -188,10 +198,130 @@ async function generarResumenSalud(usuario, analisisId) {
   };
 }
 
+async function auditarClausulasAnalisis(usuario, analisisId, textoClausulas) {
+  const analisis = await obtenerAnalisisPorId(usuario.id, analisisId);
+  const auditoria = await auditorContratosAgent.auditarClausulas({
+    usuarioId: usuario.id,
+    textoClausulas,
+    nombreUsuario: usuario.nombre,
+  });
+
+  analisis.auditoria_clausulas_ia = auditoria;
+  await analisis.save();
+
+  return {
+    analisis_id: analisis.id,
+    auditoria_clausulas_ia: auditoria,
+  };
+}
+
+async function compararPreciosAnalisis(usuario, analisisId) {
+  const analisis = await obtenerAnalisisPorId(usuario.id, analisisId);
+  const comparacion = await comparadorComerciosAgent.compararPreciosComercios({
+    usuarioId: usuario.id,
+    nombreProducto: analisis.nombre_producto,
+    moneda: analisis.moneda,
+  });
+
+  const filasValidas = (comparacion.resultados || []).filter((item) =>
+    comparadorComerciosAgent.esUrlPublicaHttpsValida(item.url_fuente)
+  );
+
+  const persistidas = await sequelize.transaction(async (transaction) => {
+    await ComparacionPrecio.destroy({
+      where: { analisis_id: analisis.id },
+      transaction,
+    });
+
+    if (filasValidas.length === 0) {
+      return [];
+    }
+
+    return ComparacionPrecio.bulkCreate(
+      filasValidas.map((item) => ({
+        analisis_id: analisis.id,
+        catalogo_id: item.catalogo_id ?? null,
+        comercio_nombre: item.comercio_nombre,
+        precio_contado: item.precio_contado,
+        moneda: item.moneda,
+        url_fuente: item.url_fuente,
+        origen: item.origen,
+        dato_por_validar: Boolean(item.dato_por_validar),
+      })),
+      { transaction }
+    );
+  });
+
+  return {
+    analisis_id: analisis.id,
+    fuente: comparacion.fuente,
+    degradado: comparacion.degradado,
+    comparaciones: persistidas,
+  };
+}
+
+async function simularAmortizacionAnalisis(usuario, analisisId, abonoExtraMensual) {
+  const analisis = await obtenerAnalisisPorId(usuario.id, analisisId);
+  const primaVal = analisis.prima !== undefined && analisis.prima !== null ? Number(analisis.prima) : 0;
+  const principal = Number(analisis.precio_contado) - primaVal;
+  const tasaInicial = Number(analisis.tasa_anual_nominal);
+  const tasaEscalonada =
+    analisis.tiene_tasa_escalonada &&
+    analisis.tasa_escalonada_anual !== undefined &&
+    analisis.tasa_escalonada_anual !== null
+      ? Number(analisis.tasa_escalonada_anual)
+      : null;
+  const mesInicio = analisis.tiene_tasa_escalonada ? Number(analisis.mes_inicio_escalonada) : null;
+
+  const resultadoMotor = motorFinancieroService.simularAbonoExtra(
+    principal,
+    Number(analisis.plazo_meses),
+    tasaInicial,
+    tasaEscalonada,
+    mesInicio,
+    Number(abonoExtraMensual)
+  );
+
+  const estrategia = await estrategaAmortizacionAgent.generarEstrategiaAmortizacion({
+    usuarioId: usuario.id,
+    moneda: analisis.moneda,
+    abonoExtraMensual: Number(abonoExtraMensual),
+    mesCancelacion: resultadoMotor.mesCancelacion,
+    mesesReducidos: resultadoMotor.mesesReducidos,
+    interesesConAbono: resultadoMotor.interesesConAbono,
+    interesesAhorrados: resultadoMotor.interesesAhorrados,
+    excedenteLibreResidual: Number(analisis.excedente_libre_residual),
+    deficitFlujo: Boolean(analisis.deficit_flujo),
+  });
+
+  const textoEstrategia = [
+    estrategia.recomendacion_principal,
+    `Pasos: ${(estrategia.pasos_accionables || []).join(' | ')}`,
+    `Liquidez: ${estrategia.advertencia_liquidez}`,
+  ].join('\n');
+
+  const simulacion = await SimulacionAmortizacion.create({
+    analisis_id: analisis.id,
+    abono_extra_mensual: Number(abonoExtraMensual),
+    meses_reducidos: resultadoMotor.mesesReducidos,
+    intereses_ahorrados: resultadoMotor.interesesAhorrados,
+    estrategia_ia: textoEstrategia,
+  });
+
+  return {
+    simulacion,
+    detalle_motor: resultadoMotor,
+    estrategia,
+  };
+}
+
 module.exports = {
   escanearEtiqueta,
   calcularYGuardarAnalisis,
   listarAnalisisUsuario,
   obtenerAnalisisPorId,
   generarResumenSalud,
+  auditarClausulasAnalisis,
+  compararPreciosAnalisis,
+  simularAmortizacionAnalisis,
 };

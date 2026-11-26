@@ -65,6 +65,27 @@ const calcularAnalisisSchema = z
     }
   });
 
+const auditarClausulasSchema = z
+  .object({
+    texto_clausulas: z
+      .string()
+      .trim()
+      .min(10, 'El texto de clausulas debe tener al menos 10 caracteres')
+      .max(4000, 'El texto de clausulas no puede exceder 4000 caracteres'),
+  })
+  .strict();
+
+const simularAmortizacionSchema = z
+  .object({
+    abono_extra_mensual: z.coerce
+      .number({ invalid_type_error: 'El abono extra mensual debe ser numerico' })
+      .positive('El abono extra mensual debe ser mayor a 0')
+      .finite(),
+  })
+  .strict();
+
 module.exports = {
   calcularAnalisisSchema,
+  auditarClausulasSchema,
+  simularAmortizacionSchema,
 };

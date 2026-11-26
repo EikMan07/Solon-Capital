@@ -97,8 +97,29 @@ async function enviarCorreoConfirmacionBaja(email, nombre) {
   });
 }
 
+async function enviarAlertaCambiaria(email, nombre, { fecha, compra_usd, venta_usd, variacion_pct }) {
+  const nombreSeguro = escaparHtml(nombre || 'Usuario');
+  const fechaSegura = escaparHtml(fecha);
+  const html = `
+    <div style="font-family: Inter, Arial, sans-serif; color: #0F2942; max-width: 560px; margin: 0 auto;">
+      <h2 style="color: #0F2942;">Alerta cambiaria BCCR - Solon Capital</h2>
+      <p>Hola ${nombreSeguro},</p>
+      <p>El tipo de cambio de venta del dolar (USD) registrado por el BCCR el <strong>${fechaSegura}</strong> presento una variacion de <strong>${Number(variacion_pct)}%</strong>.</p>
+      <p>Compra USD: <strong>${Number(compra_usd)} CRC</strong> | Venta USD: <strong>${Number(venta_usd)} CRC</strong>.</p>
+      <p>Si posees obligaciones activas en dolares y recibes ingresos en colones, te recomendamos revisar tu capacidad de pago proyectada.</p>
+    </div>
+  `;
+
+  return enviarCorreoResend({
+    to: email,
+    subject: 'Alerta de variacion cambiaria BCCR - Solon Capital',
+    html,
+  });
+}
+
 module.exports = {
   enviarCorreoBienvenida,
   enviarCorreoConfirmacionBaja,
+  enviarAlertaCambiaria,
   TIMEOUT_RESEND_MS,
 };
