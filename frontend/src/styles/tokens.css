@@ -1,0 +1,56 @@
+/* =========================================================================
+   Solón Capital · Libro de Marca v3.0 (Mar Egeo, Mármol Pentélico y Oro Ático)
+   ========================================================================= */
+
+:root,
+:root[data-theme="light"] {
+  --bg: #F6F4EF;
+  --s1: #FFFFFF;
+  --s2: #EAE5DB;
+  --line: #D4CEC1;
+  --tx: #0F172A;
+  --mu: #475569;
+  --navy: #0F2942;
+  --ac: #165B8A;
+  --ac2: #2563EB;
+  --gold: #9A6B16;
+  --dti-saludable: #165B8A;
+  --dti-precaucion: #B87D14;
+  --dti-riesgo-alto: #C2410C;
+  --dti-critico: #B91C1C;
+  --glow-ac: rgba(22, 91, 138, 0.14);
+  --glow-gold: rgba(154, 107, 22, 0.14);
+  --header-bg: rgba(246, 244, 239, 0.88);
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --bg: #070C17;
+  --s1: #0E1729;
+  --s2: #14223B;
+  --line: #233454;
+  --tx: #EDF2F8;
+  --mu: #94A8C7;
+  --navy: #0F2942;
+  --ac: #38BDF8;
+  --ac2: #60A5FA;
+  --gold: #E0B354;
+  --dti-saludable: #38BDF8;
+  --dti-precaucion: #F5B83D;
+  --dti-riesgo-alto: #FB7A3E;
+  --dti-critico: #F43F5E;
+  --glow-ac: rgba(56, 189, 248, 0.16);
+  --glow-gold: rgba(224, 179, 84, 0.14);
+  --header-bg: rgba(7, 12, 23, 0.86);
+  color-scheme: dark;
+}
+
+:root {
+  --font-display: 'Sora', 'Inter', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --font-serif: 'Newsreader', Georgia, serif;
+  --radius-s: 10px;
+  --radius-m: 16px;
+  --radius-l: 22px;
+}
