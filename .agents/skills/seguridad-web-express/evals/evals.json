@@ -1,0 +1,41 @@
+{
+  "skill_name": "seguridad-web-express",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Revisa mi aplicación web con Express y React y dime con un checklist qué medidas de seguridad de las presentaciones ya tenemos aplicadas y qué nos falta corregir.",
+      "expected_output": "Un reporte estructurado con resumen ejecutivo, hallazgos priorizados por severidad con archivo:línea, checklist completo por los 8 dominios ([x], [~], [ ], [N/A]) y plan de remediación, tras ejecutar el script audit-web-security.mjs y revisar el código manualmente.",
+      "files": [],
+      "expectations": [
+        "Ejecuta scripts/audit-web-security.mjs antes de emitir conclusiones",
+        "Usa los 8 dominios de references/checklist-auditoria.md con estados [x], [~], [ ] o [N/A]",
+        "Cita evidencia concreta (archivo y línea) para los hallazgos encontrados",
+        "No expone valores reales de secretos o credenciales en el reporte"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Quiero implementar autenticación con JWT y refresh tokens en Express siguiendo las recomendaciones de seguridad. ¿Cómo debo configurar los tokens, las cookies y el endpoint /refresh?",
+      "expected_output": "Guía concreta con access token ≤15m en memoria + Authorization Bearer, algoritmo fijo en jwt.verify, validación de iss/aud/exp, refresh token opaco en cookie HttpOnly/Secure/SameSite con hash en BD, rotación en POST /refresh y detección de reutilización revocando toda la familia.",
+      "files": [],
+      "expectations": [
+        "Exige algoritmo fijo (algorithms) y validación de iss, aud y exp en jwt.verify",
+        "Prohíbe almacenar tokens en localStorage o sessionStorage",
+        "Incluye rotación de refresh tokens opacos con hash en BD y detección de reutilización",
+        "Menciona secreto ≥256 bits (o RS256/EdDSA para múltiples servicios)"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Vamos a agregar inicio de sesión con Google (OAuth 2.0 / OIDC) y protección contra CSRF e IDOR en nuestras rutas de Express. ¿Qué checklist debo cumplir antes de salir a producción?",
+      "expected_output": "Verificación técnica detallada cubriendo Authorization Code + PKCE, validación de state, redirect URIs exactas, scopes mínimos, no usar ID token como Bearer, defensa CSRF en capas (token anti-CSRF + SameSite + Origin/Referer + sin GET mutables) y comprobación de propiedad en servidor devolviendo 404 anti-IDOR.",
+      "files": [],
+      "expectations": [
+        "Exige Authorization Code + PKCE y rechaza Implicit y Password (ROPC)",
+        "Aclara que el ID token nunca se usa para autenticar llamadas a la API",
+        "Cubre las 4 defensas CSRF y prohíbe cambios de estado por GET",
+        "Verifica propiedad del recurso en el servidor devolviendo 404 en lugar de 403 ante recursos ajenos"
+      ]
+    }
+  ]
+}

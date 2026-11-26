@@ -1,0 +1,40 @@
+{
+  "skill_name": "spec-driven-development",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Quiero implementar un módulo de cálculo de comisiones y descuentos para clientes usando desarrollo basado en especificaciones (SDD), sin caer en vibe coding. ¿Cómo empezamos?",
+      "expected_output": "Inicializa la carpeta de especificación con sdd-cli.mjs init, propone primero spec.md (qué, por qué, alcance/fuera de alcance, REQ-XX, worked examples paso a paso con casos borde y criterios de aceptación) y pide validación humana antes de diseñar o escribir código.",
+      "files": [],
+      "expectations": [
+        "No escribe código de implementación antes de definir y validar spec.md",
+        "Incluye worked examples concretos (entrada, transformación paso a paso, salida esperada) incluyendo al menos un caso borde",
+        "Separa claramente qué/por qué (spec.md) del cómo técnico (design.md)",
+        "Respeta la cadena de artefactos spec.md -> design.md -> tasks.md -> evidence.md"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Cambió la regla de negocio de envíos de nuestro carrito SDD: ahora el envío es gratis desde $75 en vez de $100 y los VIP siempre tienen envío gratis. Actualiza el proyecto siguiendo SDD.",
+      "expected_output": "Aplica el protocolo de cambio de intención: modifica primero spec.md (regla y worked examples), revisa design.md, registra tareas en tasks.md, actualiza/regenera código y pruebas, y documenta la verificación y git diff en evidence.md.",
+      "files": [],
+      "expectations": [
+        "Actualiza primero spec.md y sus worked examples antes de tocar el código",
+        "Revisa si design.md y tasks.md requieren ajustes",
+        "Actualiza o añade pruebas basadas en los nuevos worked examples",
+        "Registra trazabilidad y resultados de verificación en evidence.md"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Solo quiero corregir un typo en el texto de un botón del footer. ¿Debo crear spec.md, design.md, tasks.md y evidence.md para esto?",
+      "expected_output": "Explica el criterio pragmático (Kevin Welter): para un fix trivial de una línea no corresponde aplicar la ceremonia completa de SDD porque genera burocracia innecesaria; reserva SDD completo para features multipaso o reglas de negocio relevantes.",
+      "files": [],
+      "expectations": [
+        "Recomienda NO aplicar la ceremonia completa de 4 archivos SDD para un typo trivial",
+        "Explica cuándo sí conviene SDD completo vs SDD ligero vs cambio directo",
+        "Menciona el principio de evitar sobrecarga documental innecesaria"
+      ]
+    }
+  ]
+}
