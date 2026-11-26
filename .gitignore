@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+build/
+coverage/
+.taste-skill/
+*.log
+.DS_Store
+Thumbs.db
+bitacora_agente.md
+prompts_indicaciones.md

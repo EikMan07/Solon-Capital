@@ -4,21 +4,35 @@
  */
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+// Ubicación dinámica de bitacora_agente.md y .gitignore en la raíz de Solon-Capital
+const BITACORA_PATH = path.resolve(process.cwd(), 'bitacora_agente.md');
+const GITIGNORE_PATH = path.resolve(process.cwd(), '.gitignore');
 
-// Ubicación de bitacora_agente.md en la raíz de Proyecto-Backend
-const BITACORA_PATH = path.resolve(__dirname, '../../../bitacora_agente.md');
-
-const HEADER_TEXT = `# 📓 Bitácora Histórica de Respuestas del Agente - Cobro-Firme
+const HEADER_TEXT = `# 📓 Bitácora Histórica de Respuestas del Agente - Solón Capital
 Registro continuo de solicitudes de usuario, modificaciones técnicas y respuestas generadas por el agente.
 
 ---
 `;
 
+function ensureGitignoreHasBitacora() {
+  let content = '';
+  if (fs.existsSync(GITIGNORE_PATH)) {
+    content = fs.readFileSync(GITIGNORE_PATH, 'utf8');
+  }
+  const hasEntry = content
+    .split(/\r?\n/)
+    .some((line) => line.trim() === 'bitacora_agente.md' || line.trim() === '/bitacora_agente.md');
+  if (!hasEntry) {
+    const prefix = content.length > 0 && !content.endsWith('\n') ? '\n' : '';
+    fs.writeFileSync(GITIGNORE_PATH, `${content}${prefix}bitacora_agente.md\n`, 'utf8');
+    console.log(`[Bitácora] Agregado bitacora_agente.md a ${GITIGNORE_PATH}`);
+  }
+}
+
 export function appendToBitacora({ indicacion, archivos = [], resumenTecnico = [], respuesta }) {
+  ensureGitignoreHasBitacora();
+
   let existingContent = '';
   if (fs.existsSync(BITACORA_PATH)) {
     existingContent = fs.readFileSync(BITACORA_PATH, 'utf8');

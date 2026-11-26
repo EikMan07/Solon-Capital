@@ -1,25 +1,24 @@
 # Inventario de datos
 
-No se puede gobernar lo que no se sabe que se tiene. Una fila por cada dato que el sistema guarda, recibe o envía a un tercero, incluido el proveedor del modelo de IA.
+Una fila por cada conjunto de datos personales, financieros, operativos o referenciales que Solón Capital guarda, recibe o envía a un tercero, incluido el proveedor de IA (`Groq API`) y servicios externos del Estado costarricense.
 
 | Dato | ¿Personal? | Categoría (Ley 8968, art. 9) | De dónde viene | Dónde se guarda | ¿Sale a un tercero? ¿A quién? | Cuánto se conserva | Quién puede verlo |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| <dato> | <Sí o No> | <categoría, o «No aplica»> | <origen> | <servicio y tabla> | <No, o a quién y para qué> | <plazo> | <roles> |
-| <dato> | <Sí o No> | <categoría, o «No aplica»> | <origen> | <servicio y tabla> | <No, o a quién y para qué> | <plazo> | <roles> |
-
-<!--
-Ejemplo de fila bien llenada:
-| Texto del CV | Sí | Acceso restringido | Lo sube el usuario | Supabase Storage | Sí: proveedor de IA, solo para extraer campos | 30 días | El usuario |
-
-Categorías de la Ley 8968 (art. 9):
-- Sensibles: origen racial o étnico, opiniones políticas, convicciones religiosas, salud,
-  vida y orientación sexual; la definición del art. 3 incluye la condición socioeconómica
-  y la información biomédica o genética. Si aparece uno, expliquen en un ADR por qué lo necesitan.
-- Acceso restringido: de interés solo para la persona o la administración (correo, teléfono, dirección).
-- Acceso irrestricto: los que constan en bases públicas de acceso general.
-- Crediticios: comportamiento crediticio de la persona.
--->
+| Identidad y sesión en `usuarios` (`nombre`, `email`, `password_hash`, `rol`, `token_version`, `moneda_preferida`) | Sí | Acceso restringido | Formulario de registro y configuración del usuario | Neon PostgreSQL (`usuarios`) | Solo `email` sale a Resend API HTTPS (puerto 443) para correo de bienvenida, alerta cambiaria o confirmación de baja; nunca a Groq ni a n8n | Hasta baja definitiva de cuenta (`DELETE` físico en `usuarios`) | Titular (perfil propio) y Administrador (listado/cambio de rol; `password_hash` nunca se expone) |
+| Perfil socioeconómico en `usuarios` (`ingreso_neto_mensual`, `gastos_fijos_mensuales`) | Sí | Sensible (condición socioeconómica, art. 3 Ley N.º 8968; justificado en ADR-0003) | Perfil financiero ingresado por el usuario deudor | Neon PostgreSQL (`usuarios`) | No (a Groq API solo salen métricas agregadas y ratios numéricos sin PII tras pasar por `piiMasker.js`) | Hasta baja definitiva de cuenta (`DELETE` físico en `usuarios`) | Titular y Asesor Financiero únicamente mientras exista consentimiento opt-in activo |
+| Obligaciones financieras en `deudas_actuales` (`descripcion`, `cuota_mensual`, `moneda`, `activa`) | Sí | Sensible y crediticio (condición socioeconómica y obligaciones, arts. 3 y 9) | Registro de deudas ingresado por el usuario deudor | Neon PostgreSQL (`deudas_actuales`) | No (nunca se envía a n8n ni con identidad a Groq API) | Hasta eliminación de la deuda o baja definitiva de cuenta (`ON DELETE CASCADE`) | Titular y Asesor Financiero únicamente mientras exista consentimiento opt-in activo |
+| Análisis y simulaciones en `analisis_creditos` y `simulaciones_amortizacion` (`precio_contado`, `prima`, `cuota`, `plazo_meses`, `tasa_anual_nominal`, `dti_porcentaje`, `tramo_dti`, `excedente_libre_residual`, `resumen_salud_ia`, `auditoria_clausulas_ia`, abonos extra) | Sí | Crediticio | Extracción asistida (Agente 1), confirmación del usuario y motor determinista en Express | Neon PostgreSQL (`analisis_creditos`, `simulaciones_amortizacion`) | Solo cifras numéricas, nombre de producto y fragmentos textuales enmascarados por `piiMasker.js` hacia Groq API (`groq-sdk`) | Hasta baja definitiva de cuenta (`ON DELETE CASCADE`) | Titular y Asesor Financiero únicamente mientras exista consentimiento opt-in activo |
+| Trazabilidad de consentimientos en `consentimientos_legales` (`tipo`, `version_documento`, `otorgado`, `revocado_en`, `hash_usuario_anonimo`) | Sí | Acceso restringido | Aceptación de Términos/Privacidad y opt-in/revocación de acompañamiento | Neon PostgreSQL (`consentimientos_legales`) | Solo payload anonimizado (`hash_usuario_anonimo`, `version_consentimiento`) a n8n en Railway (WF1) | Se conserva anonimizado tras baja de cuenta (`usuario_id = NULL` y `hash_usuario_anonimo` irreversible) | Titular (propios) y Auditor de Gobernanza (solo lectura anonimizada) |
+| Acompañamiento en `casos_asesoria` (`estado`, `recomendacion_asesor`) | Sí | Crediticio | Solicitud voluntaria opt-in del deudor (`DTI > 50.00%`) y revisión del asesor | Neon PostgreSQL (`casos_asesoria`) | No | Hasta revocación del usuario o baja definitiva de cuenta (`ON DELETE CASCADE`) | Titular y Asesor Financiero asignado mientras el consentimiento esté activo |
+| Bitácoras y evidencia de supresión en `bitacora_agentes_ia` y `solicitudes_eliminacion` (`codigo_agente`, `modelo_groq`, `latencia_ms`, `tokens`, `estado`, `resumen_sin_pii`, `hash_usuario_anonimo`) | No | No aplica (métricas operativas y auditoría sin PII) | Backend Express al invocar los 8 agentes o ejecutar `DELETE /api/cuenta` | Neon PostgreSQL (`bitacora_agentes_ia`, `solicitudes_eliminacion`) | Solo `{ solicitud_id, hash_anonimo, fecha_baja }` sin PII hacia n8n en Railway (WF3) | Conservación de auditoría anonimizada (`usuario_id = NULL` tras baja; sin columna de correo ni nombre) | Auditor de Gobernanza (solo lectura) y Administrador |
+| Datos públicos y de referencia (`tipos_cambio`, `comercios_conocidos`, `catalogo_precios_referenciales`, `comparaciones_precio`, `documentos_rag`, `parametros_sistema`) | No | Acceso irrestricto (datos públicos y referenciales de Costa Rica) | BCCR, Ministerio de Hacienda, Groq `compound-beta` (`executed_tools`) y seeders del sistema | Neon PostgreSQL (esquema `public`) | Cédula jurídica pública del comercio al Ministerio de Hacienda (`api.hacienda.go.cr/fe/ae`) y nombre de producto sin PII a Groq API | Permanente con refresco TTL (7 días Hacienda, 30 días catálogo) e histórico BCCR | Usuarios autenticados según permisos de rol |
+| Imagen temporal de etiqueta o cotización (JPEG comprimido menor a 1 MB) | Sí | Acceso restringido | Cámara o archivo subido por el usuario en PC o móvil previo checkbox obligatorio de privacidad | Solo memoria RAM en Render durante la petición HTTP (nunca disco ni BD) | Sí: Groq API (`meta-llama/llama-4-scout-17b-16e-instruct`) únicamente para extracción JSON estructurada | 0 segundos tras responder la petición HTTP (descarte inmediato en memoria) | Procesamiento automatizado de la petición; inaccesible para asesores, administradores o auditores |
 
 ## Lo que NO recolectamos
 
-- <dato que decidieron no pedir>: <por qué no lo necesitan>
+- **Cédula de identidad física del usuario deudor**: el usuario se identifica únicamente con nombre y correo electrónico; solo se consultan cédulas jurídicas públicas de comercios ante el Ministerio de Hacienda.
+- **Contraseñas en texto plano**: todas las credenciales se validan en memoria y se persisten exclusivamente como hashes `bcryptjs` (12 rondas).
+- **Fotografías almacenadas en disco o base de datos**: las imágenes de etiquetas o cotizaciones se procesan en RAM para el Agente 1 y se descartan al finalizar la petición HTTP.
+- **Credenciales bancarias ni conexiones Open Banking**: no existe acceso a cuentas bancarias, tarjetas ni lectura automática de correos personales del usuario.
+- **Historial de navegación externa o ubicación GPS**: la aplicación web no rastrea actividad fuera de la plataforma ni solicita geolocalización del dispositivo.
+- **Datos personales (PII) hacia n8n**: los 3 workflows de n8n reciben únicamente señales agregadas o identificadores hash anonimizados; ningún nombre, correo o deuda individual viaja a n8n.

@@ -5,7 +5,7 @@ description: Guarda y documenta de forma sistemática y cronológica la respuest
 
 # Bitácora de Respuestas del Agente
 
-Esta skill define el protocolo obligatorio para registrar y persistir en el archivo `bitacora_agente.md` (ubicado en la raíz de `Proyecto-Backend`) toda la información de cada respuesta y acción que el agente ejecute tras recibir una indicación del usuario.
+Esta skill define el protocolo obligatorio para registrar y persistir en el archivo `bitacora_agente.md` (ubicado en la raíz de `Solon-Capital`) toda la información de cada respuesta y acción que el agente ejecute tras recibir una indicación del usuario.
 
 ## Cuándo se activa
 
@@ -21,12 +21,10 @@ Se debe ejecutar **SIEMPRE** al finalizar cualquier interacción o indicación d
 
 ## Ubicación del archivo de bitácora
 
-El archivo de destino es estrictamente:
+El archivo de destino es estrictamente `./bitacora_agente.md` en la raíz del proyecto `Solon-Capital`, resuelto dinámicamente en scripts mediante:
+```js
+path.resolve(process.cwd(), 'bitacora_agente.md')
 ```
-Proyecto-Backend/bitacora_agente.md
-```
-Ruta absoluta:
-`c:\Users\abark\OneDrive\Documentos\OneDrive\Escritorio\Proyect\Proyecto-Backend\bitacora_agente.md`
 
 ---
 
@@ -42,6 +40,10 @@ Ruta absoluta:
    - Cada entrada debe llevar únicamente su número correlativo consecutivo (`## [Entrada #1]`, `## [Entrada #2]`, etc.), sin incluir fecha, hora ni país en el encabezado.
 5. **Separador visual:**
    - Cada entrada finaliza con una línea horizontal separadora `---` para facilitar la lectura y búsqueda rápida.
+6. **Exclusión obligatoria en `.gitignore` (nunca enviar a GitHub):**
+   - El archivo `bitacora_agente.md` es estrictamente de uso local y **NUNCA** debe subirse a GitHub.
+   - Antes o al momento de registrar una entrada, el agente (y `scripts/append-bitacora.js`) debe verificar que `.gitignore` en la raíz del proyecto incluya la línea `bitacora_agente.md` y añadirla automáticamente si falta.
+   - Si en algún momento `bitacora_agente.md` estuviera rastreado por Git, debe removerse del índice sin borrar el archivo local (`git rm --cached bitacora_agente.md`).
 
 ---
 
@@ -75,18 +77,19 @@ Cada nuevo registro en `bitacora_agente.md` debe seguir rigurosamente esta plant
 Al completar cualquier tarea o indicación:
 
 1. **Identificar los cambios:** Listar con precisión los archivos modificados, creados o eliminados.
-2. **Revisar el archivo `bitacora_agente.md`:**
+2. **Asegurar exclusión en `.gitignore`:** Verificar que `./.gitignore` contenga la línea `bitacora_agente.md` para evitar que se envíe a GitHub (añadirla si no existe).
+3. **Revisar el archivo `bitacora_agente.md`:**
    - Si está vacío, escribir el encabezado principal:
      ```markdown
-     # 📓 Bitácora Histórica de Respuestas del Agente - Cobro-Firme
+     # 📓 Bitácora Histórica de Respuestas del Agente - Solón Capital
      Registro continuo de solicitudes de usuario, modificaciones técnicas y respuestas generadas por el agente.
 
      ---
      ```
    - Determinar el número correlativo de la siguiente entrada (contando las entradas previas `[Entrada #N]`).
-3. **Construir el bloque de la entrada** con la indicación, los archivos afectados, el resumen técnico y la respuesta completa generada.
-4. **Anexar al archivo:** Usar la herramienta `write_file` con `Append: true` o concatenar el nuevo bloque al final del archivo `bitacora_agente.md`.
-5. **Confirmar:** Entregar la respuesta al usuario asegurando que la bitácora quedó actualizada.
+4. **Construir el bloque de la entrada** con la indicación, los archivos afectados, el resumen técnico y la respuesta completa generada.
+5. **Anexar al archivo:** Usar la herramienta `write_file` con `Append: true` o ejecutar `scripts/append-bitacora.js`.
+6. **Confirmar:** Entregar la respuesta al usuario asegurando que la bitácora quedó actualizada e ignorada en `.gitignore`.
 
 ---
 
