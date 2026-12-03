@@ -1,13 +1,43 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { BookOpen, FileText, ScanLine, ShieldAlert, UserCheck } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { BookOpen, FileText, Pencil, ScanLine, ShieldAlert, Trash2, UserCheck } from 'lucide-react';
 import { apiFetch } from '../services/apiClient';
-import { useAuth } from '../context/AuthContext';
+import { eliminarAnalisisCuenta, listarAnalisisCuenta } from '../services/analisisService';
+import { listarDeudas, obtenerPerfil } from '../services/cuentaService';
+import { useAuth } from '../hooks/useAuth';
+import { usePreferences } from '../hooks/usePreferences';
 import DtiBadge from '../components/DtiBadge';
-import { formatearFecha, formatearMoneda, tieneValorNumerico } from '../utils/formatters';
+import CountUpNumero from '../components/CountUpNumero';
+import ModalConfirmacionEliminarAnalisis from '../components/ModalConfirmacionEliminarAnalisis';
+import {
+  etiquetaEstadoAsesoria,
+  formatearFecha,
+  formatearMoneda,
+  formatearPorcentaje,
+  normalizarMoneda,
+  tieneValorNumerico,
+} from '../utils/formatters';
+
+function obtenerPrimerNombre(nombreCompleto) {
+  const limpio = String(nombreCompleto || '').trim();
+  if (!limpio) return '';
+  return limpio.split(/\s+/)[0];
+}
+
+function colorTramoSvg(tramo) {
+  if (tramo === 'saludable') return 'var(--dti-saludable)';
+  if (tramo === 'precaucion') return 'var(--dti-precaucion)';
+  if (tramo === 'riesgo_alto') return 'var(--dti-riesgo-alto)';
+  if (tramo === 'sobreendeudamiento_critico') return 'var(--dti-critico)';
+  return 'var(--ac)';
+}
 
 export default function DeudorDashboardPage() {
   const { usuario } = useAuth();
+  const { preferencias, t } = usePreferences();
+  const navigate = useNavigate();
+  const prefersReducedSystem = useReducedMotion();
   const [perfil, setPerfil] = useState(null);
   const [deudas, setDeudas] = useState([]);
   const [analisisLista, setAnalisisLista] = useState([]);
@@ -15,15 +45,23 @@ export default function DeudorDashboardPage() {
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
   const [mensaje, setMensaje] = useState('');
+  const [analisisAEliminar, setAnalisisAEliminar] = useState(null);
+  const [eliminandoAnalisis, setEliminandoAnalisis] = useState(false);
+  const [exitoEliminacionAnalisis, setExitoEliminacionAnalisis] = useState(null);
+  const [errorHistorial, setErrorHistorial] = useState('');
+  const eliminacionEnCursoRef = useRef(false);
+
+  const movimientoReducido =
+    preferencias?.animaciones_interfaz === false || Boolean(prefersReducedSystem);
 
   const cargarResumen = useCallback(async () => {
     setCargando(true);
     setError('');
     try {
       const [resPerfil, resDeudas, resAnalisis, resCasos] = await Promise.all([
-        apiFetch('/perfil'),
-        apiFetch('/deudas'),
-        apiFetch('/analisis'),
+        obtenerPerfil(),
+        listarDeudas(),
+        listarAnalisisCuenta(),
         apiFetch('/asesoria/casos'),
       ]);
       setPerfil(resPerfil.perfil);
@@ -53,183 +91,712 @@ export default function DeudorDashboardPage() {
     }
   };
 
-  const monedaBase = perfil?.moneda_preferida || usuario?.moneda_preferida || 'CRC';
-  const deudasActivasCount = deudas.filter((d) => d.activa !== false).length;
+  const manejarConfirmarEliminarAnalisis = async () => {
+    if (!analisisAEliminar || eliminacionEnCursoRef.current) {
+      return;
+    }
+
+    const objetivo = analisisAEliminar;
+    eliminacionEnCursoRef.current = true;
+    setEliminandoAnalisis(true);
+    setErrorHistorial('');
+
+    try {
+      await eliminarAnalisisCuenta(objetivo.id);
+      setAnalisisLista((prev) => prev.filter((item) => item.id !== objetivo.id));
+      setAnalisisAEliminar(null);
+      setExitoEliminacionAnalisis({
+        idEvento: `${objetivo.id}-${Date.now()}`,
+        nombreProducto: objetivo.nombre_producto,
+        costoTotalReal: objetivo.costo_total_real,
+        moneda: objetivo.moneda,
+      });
+    } catch (err) {
+      setAnalisisAEliminar(null);
+      setErrorHistorial(err?.mensaje || 'No se pudo eliminar el análisis seleccionado.');
+    } finally {
+      eliminacionEnCursoRef.current = false;
+      setEliminandoAnalisis(false);
+    }
+  };
+
+  const monedaPrincipal = normalizarMoneda(perfil?.moneda_preferida || usuario?.moneda_preferida || 'CRC');
+  const otraMoneda = monedaPrincipal === 'USD' ? 'CRC' : 'USD';
+
+  const deudasVigentes = useMemo(
+    () =>
+      deudas
+        .filter((d) => Boolean(d) && d.activa === true && d.archivada !== true)
+        .map((d) => ({ ...d, moneda: normalizarMoneda(d.moneda, monedaPrincipal) })),
+    [deudas, monedaPrincipal]
+  );
+
+  const deudasArchivadasCount = useMemo(
+    () => deudas.filter((d) => Boolean(d) && d.archivada === true).length,
+    [deudas]
+  );
+
+  const saldoPendienteBase = useMemo(
+    () =>
+      deudasVigentes.reduce((acc, d) => {
+        if (d.moneda === monedaPrincipal && tieneValorNumerico(d.saldo_pendiente) && Number(d.saldo_pendiente) > 0) {
+          return acc + Number(d.saldo_pendiente);
+        }
+        return acc;
+      }, 0),
+    [deudasVigentes, monedaPrincipal]
+  );
+
+  const totalCuotasPrincipal = useMemo(
+    () =>
+      deudasVigentes.reduce((acc, d) => {
+        if (d.moneda === monedaPrincipal && tieneValorNumerico(d.cuota_mensual) && Number(d.cuota_mensual) > 0) {
+          return acc + Number(d.cuota_mensual);
+        }
+        return acc;
+      }, 0),
+    [deudasVigentes, monedaPrincipal]
+  );
+
+  const totalCuotasOtraMoneda = useMemo(
+    () =>
+      deudasVigentes.reduce((acc, d) => {
+        if (d.moneda === otraMoneda && tieneValorNumerico(d.cuota_mensual) && Number(d.cuota_mensual) > 0) {
+          return acc + Number(d.cuota_mensual);
+        }
+        return acc;
+      }, 0),
+    [deudasVigentes, otraMoneda]
+  );
+
+  const soloOtraMoneda = totalCuotasPrincipal === 0 && totalCuotasOtraMoneda > 0;
+  const ambasMonedas = totalCuotasPrincipal > 0 && totalCuotasOtraMoneda > 0;
+  const soloMonedaPrincipal = totalCuotasPrincipal > 0 && totalCuotasOtraMoneda === 0;
+
+  const deudasPreview = useMemo(() => deudasVigentes.slice(0, 2), [deudasVigentes]);
+  const deudasRestantesCount = Math.max(0, deudasVigentes.length - 2);
+
+  const gastosFijosKpi = useMemo(
+    () =>
+      tieneValorNumerico(perfil?.gastos_fijos_mensuales) && Number(perfil.gastos_fijos_mensuales) >= 0
+        ? Number(perfil.gastos_fijos_mensuales)
+        : 0,
+    [perfil]
+  );
+
+  const distribucionMensual = useMemo(() => {
+    const tieneIngreso = tieneValorNumerico(perfil?.ingreso_neto_mensual) && Number(perfil.ingreso_neto_mensual) > 0;
+    if (!tieneIngreso) {
+      return null;
+    }
+
+    const ingreso = Number(perfil.ingreso_neto_mensual);
+    const gastos =
+      tieneValorNumerico(perfil?.gastos_fijos_mensuales) && Number(perfil.gastos_fijos_mensuales) >= 0
+        ? Number(perfil.gastos_fijos_mensuales)
+        : 0;
+
+    const hayDeudasOtraMoneda =
+      totalCuotasOtraMoneda > 0 || deudasVigentes.some((d) => d.moneda === otraMoneda);
+
+    const excedenteReal = ingreso - gastos - totalCuotasPrincipal;
+    const excedenteGrafico = Math.max(0, excedenteReal);
+    const baseGrafico = Math.max(ingreso, gastos + totalCuotasPrincipal, 1);
+
+    return {
+      ingreso,
+      gastos,
+      cuotasMismaMoneda: totalCuotasPrincipal,
+      excedente: excedenteReal,
+      excedenteGrafico,
+      hayDeudasOtraMoneda,
+      pctGastos: Math.min(100, Math.max(0, (gastos / baseGrafico) * 100)),
+      pctCuotas: Math.min(100, Math.max(0, (totalCuotasPrincipal / baseGrafico) * 100)),
+      pctExcedente: Math.min(100, Math.max(0, (excedenteGrafico / baseGrafico) * 100)),
+    };
+  }, [perfil, deudasVigentes, otraMoneda, totalCuotasPrincipal, totalCuotasOtraMoneda]);
+
+  const variantesContenedor = useMemo(
+    () => ({
+      oculto: {},
+      visible: {
+        transition: {
+          staggerChildren: movimientoReducido ? 0 : 0.06,
+        },
+      },
+    }),
+    [movimientoReducido]
+  );
+
+  const variantesKpiGrid = useMemo(
+    () => ({
+      oculto: {},
+      visible: {
+        transition: {
+          staggerChildren: movimientoReducido ? 0 : 0.06,
+        },
+      },
+    }),
+    [movimientoReducido]
+  );
+
+  const variantesBloque = useMemo(
+    () => ({
+      oculto: { opacity: 0, y: 12 },
+      visible: {
+        opacity: 1,
+        y: 0,
+        transition: {
+          duration: movimientoReducido ? 0 : 0.28,
+          ease: [0.16, 1, 0.3, 1],
+        },
+      },
+    }),
+    [movimientoReducido]
+  );
+
   const ultimoAnalisis = analisisLista[0] || null;
+  const primerNombre = obtenerPrimerNombre(perfil?.nombre || usuario?.nombre);
+
+  // Parámetros del mini-arco SVG para el último DTI
+  const radioMini = 22;
+  const circMini = Math.PI * radioMini;
+  const pctDtiUltimo =
+    ultimoAnalisis && tieneValorNumerico(ultimoAnalisis.dti_porcentaje)
+      ? Math.min(100, Math.max(0, Number(ultimoAnalisis.dti_porcentaje)))
+      : 0;
+  const dashMini = (pctDtiUltimo / 100) * circMini;
+  const offsetMiniFinal = Number((circMini - dashMini).toFixed(2));
+
+  // Parámetros de la Dona SVG de distribución
+  const radioDona = 44;
+  const circDona = 2 * Math.PI * radioDona;
+
+  const segmentosDona = useMemo(() => {
+    if (!distribucionMensual) {
+      return [];
+    }
+    const lenGastos = (distribucionMensual.pctGastos / 100) * circDona;
+    const lenCuotas = (distribucionMensual.pctCuotas / 100) * circDona;
+    const lenExcedente = (distribucionMensual.pctExcedente / 100) * circDona;
+
+    const angGastos = -90;
+    const angCuotas = -90 + (distribucionMensual.pctGastos / 100) * 360;
+    const angExcedente = -90 + ((distribucionMensual.pctGastos + distribucionMensual.pctCuotas) / 100) * 360;
+
+    return [
+      { id: 'gastos', len: lenGastos, angulo: angGastos, color: 'var(--gold)' },
+      { id: 'cuotas', len: lenCuotas, angulo: angCuotas, color: 'var(--dti-riesgo-alto)' },
+      { id: 'excedente', len: lenExcedente, angulo: angExcedente, color: 'var(--ac)' },
+    ].filter((seg) => seg.len > 0.01);
+  }, [distribucionMensual, circDona]);
+
+  const etiquetaCuotasPrincipal =
+    monedaPrincipal === 'USD' ? t('panel.cuotasVigentesDolares') : t('panel.cuotasVigentesColones');
+  const etiquetaCuotasOtraMoneda =
+    otraMoneda === 'USD' ? t('panel.cuotasVigentesDolares') : t('panel.cuotasVigentesColones');
+  const aclaracionSinCuotasPrincipal =
+    monedaPrincipal === 'CRC' ? t('panel.sinCuotasColones') : t('panel.sinCuotasDolares');
 
   return (
     <div className="solon-container solon-page" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 'clamp(1.55rem, 3vw, 2.05rem)' }}>
-            Panel financiero de {usuario?.nombre || 'su cuenta'}
-          </h1>
-          <p className="field-help" style={{ margin: '0.3rem 0 0 0' }}>
-            Resumen de su capacidad de pago, historial de créditos evaluados y acompañamientos autorizados.
-          </p>
-        </div>
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem' }}>
-          <Link to="/escaner" className="btn btn-primary">
-            <ScanLine size={16} />
-            <span>Analizar nueva oferta</span>
-          </Link>
-          <Link to="/consejero" className="btn">
-            <BookOpen size={16} />
-            <span>Consultar derechos</span>
-          </Link>
-        </div>
-      </div>
-
-      {error && <div className="alert alert-error">{error}</div>}
-      {mensaje && <div className="alert alert-info">{mensaje}</div>}
-
-      {!cargando && !tieneValorNumerico(perfil?.ingreso_neto_mensual) && (
-        <div className="alert alert-warning" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <ShieldAlert size={18} />
-            <span>Complete su ingreso neto mensual en Mi cuenta antes de calcular el diagnóstico de un crédito.</span>
-          </div>
-          <Link to="/cuenta" className="btn">
-            Configurar perfil financiero
-          </Link>
-        </div>
-      )}
-
-      <div className="kpi-grid">
-        <div className="surface-1" style={{ padding: '1.25rem' }}>
-          <span className="field-help">Ingreso neto mensual</span>
-          <div className="font-mono" style={{ fontSize: '1.45rem', fontWeight: 700, marginTop: '0.4rem' }}>
-            {tieneValorNumerico(perfil?.ingreso_neto_mensual)
-              ? formatearMoneda(perfil.ingreso_neto_mensual, monedaBase)
-              : 'Pendiente'}
-          </div>
-          <span className="field-help">
-            Gastos fijos:{' '}
-            <strong className="font-mono">
-              {formatearMoneda(perfil?.gastos_fijos_mensuales ?? 0, monedaBase)}
-            </strong>
-          </span>
-        </div>
-
-        <div className="surface-1" style={{ padding: '1.25rem' }}>
-          <span className="field-help">Deudas vigentes registradas</span>
-          <div className="font-mono" style={{ fontSize: '1.45rem', fontWeight: 700, marginTop: '0.4rem' }}>
-            {deudasActivasCount}
-          </div>
-          <Link to="/cuenta" style={{ fontSize: '0.82rem' }}>
-            Administrar obligaciones
-          </Link>
-        </div>
-
-        <div className="surface-1" style={{ padding: '1.25rem' }}>
-          <span className="field-help">Último indicador de deuda</span>
-          <div style={{ marginTop: '0.5rem' }}>
-            {ultimoAnalisis ? (
-              <DtiBadge
-                dtiPorcentaje={ultimoAnalisis.dti_porcentaje}
-                tramoDti={ultimoAnalisis.tramo_dti}
-                compacto
-              />
-            ) : (
-              <span className="field-help">Sin análisis registrados aún</span>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <section className="surface-1" style={{ padding: '1.5rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
-          <FileText size={18} style={{ color: 'var(--ac)' }} />
-          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>Historial de análisis de crédito</h2>
-        </div>
-
+      <AnimatePresence mode="wait">
         {cargando ? (
-          <p className="field-help">Cargando análisis...</p>
-        ) : analisisLista.length === 0 ? (
-          <p className="field-help">
-            Todavía no ha evaluado ninguna oferta. Use el escáner o el formulario manual para comenzar.
-          </p>
+          <motion.div
+            key="panel-cargando"
+            className="surface-aero panel-cargando-estado"
+            role="status"
+            aria-live="polite"
+            initial={movimientoReducido ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={movimientoReducido ? undefined : { opacity: 0 }}
+            transition={{ duration: movimientoReducido ? 0 : 0.2 }}
+          >
+            <span className="font-mono" style={{ fontSize: '0.82rem', color: 'var(--gold)', fontWeight: 700 }}>
+              {t('panel.cargandoResumen')}
+            </span>
+            <div className="panel-cargando-linea" aria-hidden="true" />
+            <div className="panel-cargando-linea panel-cargando-linea--corta" aria-hidden="true" />
+          </motion.div>
         ) : (
-          <div className="table-wrap">
-            <table className="solon-table">
-              <thead>
-                <tr>
-                  <th>Producto</th>
-                  <th>Comercio</th>
-                  <th>Costo total real</th>
-                  <th>Tasa efectiva</th>
-                  <th>Nivel DTI</th>
-                  <th>Fecha</th>
-                  <th>Detalle</th>
-                </tr>
-              </thead>
-              <tbody>
-                {analisisLista.map((item) => (
-                  <tr key={item.id}>
-                    <td style={{ fontWeight: 600 }}>{item.nombre_producto}</td>
-                    <td>{item.comercio_nombre_detectado || 'No indicado'}</td>
-                    <td className="font-mono">{formatearMoneda(item.costo_total_real, item.moneda)}</td>
-                    <td className="font-mono">{Number(item.tasa_efectiva_anual).toFixed(2)}%</td>
-                    <td>
-                      <DtiBadge dtiPorcentaje={item.dti_porcentaje} tramoDti={item.tramo_dti} compacto />
-                    </td>
-                    <td className="font-mono" style={{ fontSize: '0.8rem' }}>
-                      {formatearFecha(item.created_at)}
-                    </td>
-                    <td>
-                      <Link to={`/analisis/${item.id}`} className="btn">
-                        Ver detalle
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+          <motion.div
+            key="panel-contenido"
+            className="panel-contenido-stack"
+            variants={variantesContenedor}
+            initial={movimientoReducido ? false : 'oculto'}
+            animate="visible"
+          >
+            <motion.div
+              variants={variantesBloque}
+              style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}
+            >
+              <div>
+                <span className="font-mono" style={{ fontSize: '0.78rem', color: 'var(--gold)', fontWeight: 700 }}>
+                  ESPACIO FINANCIERO PERSONAL
+                </span>
+                <h1 style={{ margin: '0.2rem 0 0 0', fontSize: 'clamp(1.55rem, 3vw, 2.05rem)' }}>
+                  {primerNombre ? `Resumen financiero de ${primerNombre}` : 'Resumen financiero'}
+                </h1>
+                <p className="field-help" style={{ margin: '0.3rem 0 0 0' }}>
+                  Capacidad real de pago, historial de créditos evaluados y acompañamientos autorizados.
+                </p>
+              </div>
 
-      <section className="surface-1" style={{ padding: '1.5rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
-          <UserCheck size={18} style={{ color: 'var(--gold)' }} />
-          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>Solicitudes de acompañamiento financiero</h2>
-        </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem' }}>
+                <Link to="/escaner" className="btn btn-primary">
+                  <ScanLine size={16} />
+                  <span>Analizar nueva oferta</span>
+                </Link>
+                <Link to="/consejero" className="btn">
+                  <BookOpen size={16} />
+                  <span>Consultar derechos</span>
+                </Link>
+              </div>
+            </motion.div>
 
-        {casosAsesoria.length === 0 ? (
-          <p className="field-help" style={{ margin: 0 }}>
-            No tiene solicitudes de acompañamiento activas. Solo se habilitan de forma voluntaria cuando el DTI
-            supera el 50%.
-          </p>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-            {casosAsesoria.map((caso) => (
-              <div key={caso.id} className="surface-2" style={{ padding: '1rem' }}>
-                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
-                  <div>
-                    <strong>{caso.analisis?.nombre_producto || `Análisis #${caso.analisis_id}`}</strong>
-                    <span className="badge" style={{ marginLeft: '0.6rem' }}>
-                      Estado: {caso.estado}
-                    </span>
-                  </div>
+            {error && <div className="alert alert-error">{error}</div>}
+            {mensaje && <div className="alert alert-info">{mensaje}</div>}
 
-                  {caso.estado !== 'revocado_usuario' && (
-                    <button type="button" className="btn btn-danger" onClick={() => manejarRevocar(caso.id)}>
-                      Revocar acceso
-                    </button>
+            {!(tieneValorNumerico(perfil?.ingreso_neto_mensual) && Number(perfil.ingreso_neto_mensual) > 0) && (
+              <motion.div
+                variants={variantesBloque}
+                className="alert alert-warning"
+                style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <ShieldAlert size={18} />
+                  <span>Complete su ingreso neto mensual en Finanzas y privacidad antes de calcular el diagnóstico de un crédito.</span>
+                </div>
+                <Link to="/cuenta" className="btn">
+                  Configurar perfil financiero
+                </Link>
+              </motion.div>
+            )}
+
+            <motion.div className="kpi-grid" variants={variantesKpiGrid}>
+              <motion.div variants={variantesBloque} className="surface-aero card-interactive" style={{ padding: '1.25rem' }}>
+                <span className="field-help">Ingreso neto mensual</span>
+                <div className="font-mono" style={{ fontSize: '1.45rem', fontWeight: 700, marginTop: '0.4rem' }}>
+                  {tieneValorNumerico(perfil?.ingreso_neto_mensual) ? (
+                    <CountUpNumero
+                      desde={0}
+                      hasta={Number(perfil.ingreso_neto_mensual)}
+                      duracion={0.72}
+                      formatear={(n) => formatearMoneda(n, monedaPrincipal)}
+                    />
+                  ) : (
+                    'Pendiente'
                   )}
                 </div>
+                <span className="field-help">
+                  Gastos fijos:{' '}
+                  <strong className="font-mono">
+                    {formatearMoneda(gastosFijosKpi, monedaPrincipal)}
+                  </strong>
+                </span>
+              </motion.div>
 
-                {caso.recomendacion_asesor && (
-                  <p style={{ margin: '0.75rem 0 0 0', fontSize: '0.92rem' }}>
-                    <strong>Recomendación del asesor:</strong> {caso.recomendacion_asesor}
+              <motion.div variants={variantesBloque} className="surface-aero card-interactive" style={{ padding: '1.25rem' }}>
+                <span className="field-help">Deudas vigentes registradas</span>
+                <div className="font-mono" style={{ fontSize: '1.45rem', fontWeight: 700, marginTop: '0.4rem' }}>
+                  <CountUpNumero
+                    desde={0}
+                    hasta={deudasVigentes.length}
+                    duracion={0.55}
+                    formatear={(n) => String(Math.round(n))}
+                  />
+                </div>
+
+                {deudasVigentes.length > 0 && (
+                  <>
+                    <ul className="panel-deudas-preview" aria-label={t('panel.listaObligacionesVigentes')}>
+                      {deudasPreview.map((deuda) => (
+                        <li key={deuda.id} className="panel-deuda-item">
+                          <span className="panel-deuda-nombre" title={deuda.descripcion}>
+                            {deuda.descripcion}
+                          </span>
+                          <span className="panel-deuda-monto">
+                            {formatearMoneda(
+                              tieneValorNumerico(deuda.cuota_mensual) ? Number(deuda.cuota_mensual) : 0,
+                              normalizarMoneda(deuda.moneda, monedaPrincipal)
+                            )}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+
+                    {deudasRestantesCount > 0 && (
+                      <p className="panel-deudas-mas">
+                        {deudasRestantesCount === 1
+                          ? t('panel.masObligacionesSingular')
+                          : t('panel.masObligacionesPlural').replace('{n}', String(deudasRestantesCount))}
+                      </p>
+                    )}
+
+                    {soloOtraMoneda && (
+                      <div className="field-help font-mono panel-deudas-resumen-linea">
+                        {t('panel.totalVigenteEnMoneda')
+                          .replace('{moneda}', otraMoneda)
+                          .replace('{monto}', formatearMoneda(totalCuotasOtraMoneda, otraMoneda))}
+                      </div>
+                    )}
+
+                    {ambasMonedas && (
+                      <>
+                        <div className="field-help font-mono panel-deudas-resumen-linea">
+                          {t('panel.totalVigenteEnMoneda')
+                            .replace('{moneda}', monedaPrincipal)
+                            .replace('{monto}', formatearMoneda(totalCuotasPrincipal, monedaPrincipal))}
+                        </div>
+                        <div className="field-help font-mono panel-deudas-resumen-linea">
+                          {t('deudas.otraMonedaResumen')
+                            .replace('{monto}', formatearMoneda(totalCuotasOtraMoneda, otraMoneda))
+                            .replace('{moneda}', otraMoneda)}
+                        </div>
+                      </>
+                    )}
+
+                    {soloMonedaPrincipal && (
+                      <div className="field-help font-mono panel-deudas-resumen-linea">
+                        {t('panel.totalVigenteEnMoneda')
+                          .replace('{moneda}', monedaPrincipal)
+                          .replace('{monto}', formatearMoneda(totalCuotasPrincipal, monedaPrincipal))}
+                      </div>
+                    )}
+
+                    {saldoPendienteBase > 0 && (
+                      <div className="field-help font-mono panel-deudas-resumen-linea">
+                        {t('deudas.resumenSaldoDashboard').replace(
+                          '{saldo}',
+                          formatearMoneda(saldoPendienteBase, monedaPrincipal)
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {deudasArchivadasCount > 0 && (
+                  <div className="field-help panel-deudas-resumen-linea">
+                    {t('deudas.resumenArchivadasDashboard').replace('{n}', String(deudasArchivadasCount))}
+                  </div>
+                )}
+
+                <Link to="/cuenta?tab=deudas" style={{ fontSize: '0.82rem', display: 'inline-block', marginTop: '0.2rem' }}>
+                  Administrar obligaciones
+                </Link>
+              </motion.div>
+
+              <motion.div variants={variantesBloque} className="surface-aero card-interactive" style={{ padding: '1.25rem' }}>
+                <span className="field-help">Último indicador de deuda</span>
+                {ultimoAnalisis ? (
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', marginTop: '0.45rem' }}>
+                    <DtiBadge
+                      dtiPorcentaje={ultimoAnalisis.dti_porcentaje}
+                      tramoDti={ultimoAnalisis.tramo_dti}
+                      compacto
+                    />
+                    <svg width="56" height="34" viewBox="0 0 56 34" aria-hidden="true">
+                      <path
+                        d="M 6 29 A 22 22 0 0 1 50 29"
+                        fill="none"
+                        stroke="var(--line)"
+                        strokeWidth="5"
+                        strokeLinecap="round"
+                      />
+                      <motion.path
+                        d="M 6 29 A 22 22 0 0 1 50 29"
+                        fill="none"
+                        stroke={colorTramoSvg(ultimoAnalisis.tramo_dti)}
+                        strokeWidth="5"
+                        strokeLinecap="round"
+                        strokeDasharray={circMini.toFixed(2)}
+                        initial={
+                          movimientoReducido
+                            ? { strokeDashoffset: offsetMiniFinal }
+                            : { strokeDashoffset: Number(circMini.toFixed(2)) }
+                        }
+                        animate={{ strokeDashoffset: offsetMiniFinal }}
+                        transition={{ duration: movimientoReducido ? 0 : 0.7, ease: 'easeOut' }}
+                      />
+                    </svg>
+                  </div>
+                ) : (
+                  <div style={{ marginTop: '0.5rem' }}>
+                    <span className="field-help">Sin análisis registrados aún</span>
+                  </div>
+                )}
+              </motion.div>
+            </motion.div>
+
+            <motion.section variants={variantesBloque} className="surface-aero" style={{ padding: '1.5rem' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem' }}>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: '1.15rem' }}>Distribución mensual real del presupuesto</h2>
+                  <p className="field-help" style={{ margin: '0.2rem 0 0 0' }}>
+                    Calculada exclusivamente a partir de su ingreso neto, gastos esenciales y deudas activas registradas.
                   </p>
+                </div>
+                {distribucionMensual && (
+                  <span className="badge font-mono">
+                    Base: {formatearMoneda(distribucionMensual.ingreso, monedaPrincipal)}
+                  </span>
                 )}
               </div>
-            ))}
-          </div>
+
+              {!distribucionMensual ? (
+                <div className="surface-2" style={{ padding: '1.1rem', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+                  <span className="field-help">
+                    Registre su ingreso neto mensual en Finanzas y privacidad para visualizar el reparto proporcional de su presupuesto.
+                  </span>
+                  <Link to="/cuenta" className="btn">
+                    Completar perfil
+                  </Link>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '2rem' }}>
+                  <svg width="124" height="124" viewBox="0 0 124 124" role="img" aria-label="Gráfico de distribución mensual de presupuesto">
+                    <circle cx="62" cy="62" r={radioDona} fill="none" stroke="var(--line)" strokeWidth="14" />
+                    {segmentosDona.map((seg) => {
+                      const offsetFinal = Number((circDona - seg.len).toFixed(2));
+                      return (
+                        <g key={seg.id} transform={`rotate(${seg.angulo.toFixed(2)} 62 62)`}>
+                          <motion.circle
+                            cx="62"
+                            cy="62"
+                            r={radioDona}
+                            fill="none"
+                            stroke={seg.color}
+                            strokeWidth="14"
+                            strokeDasharray={circDona.toFixed(2)}
+                            initial={
+                              movimientoReducido
+                                ? { strokeDashoffset: offsetFinal }
+                                : { strokeDashoffset: Number(circDona.toFixed(2)) }
+                            }
+                            animate={{ strokeDashoffset: offsetFinal }}
+                            transition={{ duration: movimientoReducido ? 0 : 0.7, ease: 'easeOut' }}
+                          />
+                        </g>
+                      );
+                    })}
+                    <text x="62" y="66" textAnchor="middle" fill="var(--tx)" fontSize="11" className="font-mono" fontWeight="700">
+                      {formatearPorcentaje(distribucionMensual.pctExcedente, 0)} libre
+                    </text>
+                  </svg>
+
+                  <div className="kpi-grid" style={{ flex: '1 1 280px', minWidth: 0 }}>
+                    <div className="surface-2" style={{ padding: '0.9rem', borderLeft: '3px solid var(--gold)' }}>
+                      <span className="field-help">Gastos fijos esenciales</span>
+                      <div className="font-mono" style={{ fontWeight: 700, marginTop: '0.25rem' }}>
+                        <CountUpNumero
+                          desde={0}
+                          hasta={distribucionMensual.gastos}
+                          duracion={0.72}
+                          formatear={(n) => formatearMoneda(n, monedaPrincipal)}
+                        />
+                      </div>
+                    </div>
+
+                    {soloOtraMoneda ? (
+                      <div className="surface-2 panel-cuotas-otra-moneda" style={{ padding: '0.9rem' }}>
+                        <span className="field-help">{etiquetaCuotasOtraMoneda}</span>
+                        <div className="font-mono panel-cuotas-otra-moneda-monto">
+                          <CountUpNumero
+                            desde={0}
+                            hasta={totalCuotasOtraMoneda}
+                            duracion={0.72}
+                            formatear={(n) => formatearMoneda(n, otraMoneda)}
+                          />
+                        </div>
+                        <div className="panel-cuotas-aclaracion">{aclaracionSinCuotasPrincipal}</div>
+                      </div>
+                    ) : (
+                      <div className="surface-2" style={{ padding: '0.9rem', borderLeft: '3px solid var(--dti-riesgo-alto)' }}>
+                        <span className="field-help">{etiquetaCuotasPrincipal}</span>
+                        <div className="font-mono" style={{ fontWeight: 700, marginTop: '0.25rem' }}>
+                          <CountUpNumero
+                            desde={0}
+                            hasta={distribucionMensual.cuotasMismaMoneda}
+                            duracion={0.72}
+                            formatear={(n) => formatearMoneda(n, monedaPrincipal)}
+                          />
+                        </div>
+                        {ambasMonedas && (
+                          <div className="field-help font-mono" style={{ marginTop: '0.25rem' }}>
+                            {t('deudas.otraMonedaResumen')
+                              .replace('{monto}', formatearMoneda(totalCuotasOtraMoneda, otraMoneda))
+                              .replace('{moneda}', otraMoneda)}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div
+                      className="surface-2"
+                      style={{
+                        padding: '0.9rem',
+                        borderLeft: `3px solid ${distribucionMensual.excedente < 0 ? 'var(--dti-critico)' : 'var(--ac)'}`,
+                      }}
+                    >
+                      <span className="field-help">Margen disponible estimado</span>
+                      <div
+                        className="font-mono"
+                        style={{
+                          fontWeight: 700,
+                          marginTop: '0.25rem',
+                          color: distribucionMensual.excedente < 0 ? 'var(--dti-critico)' : 'var(--ac)',
+                        }}
+                      >
+                        <CountUpNumero
+                          desde={0}
+                          hasta={distribucionMensual.excedente}
+                          duracion={0.72}
+                          formatear={(n) => formatearMoneda(n, monedaPrincipal)}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {distribucionMensual.hayDeudasOtraMoneda && (
+                    <p className="field-help" style={{ width: '100%', margin: 0 }}>
+                      Posee obligaciones registradas en otra moneda; estas se convierten con el tipo de cambio oficial vigente al calcular cada análisis.
+                    </p>
+                  )}
+                </div>
+              )}
+            </motion.section>
+
+            <motion.section variants={variantesBloque} className="surface-aero" style={{ padding: '1.5rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
+                <FileText size={18} style={{ color: 'var(--ac)' }} />
+                <h2 style={{ margin: 0, fontSize: '1.15rem' }}>Historial de análisis de crédito</h2>
+              </div>
+
+              {errorHistorial && (
+                <div className="alert alert-error" style={{ marginBottom: '0.85rem' }}>
+                  {errorHistorial}
+                </div>
+              )}
+
+              {analisisLista.length === 0 ? (
+                <p className="field-help">
+                  Todavía no ha evaluado ninguna oferta. Use el escáner o el formulario manual para comenzar.
+                </p>
+              ) : (
+                <div className="table-wrapper">
+                  <table className="solon-table">
+                    <thead>
+                      <tr>
+                        <th>Producto</th>
+                        <th>Comercio</th>
+                        <th>Costo total real</th>
+                        <th>Tasa efectiva</th>
+                        <th>Nivel DTI</th>
+                        <th>Fecha</th>
+                        <th>{t('panel.historial.colAcciones')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {analisisLista.map((item) => (
+                        <tr key={item.id}>
+                          <td style={{ fontWeight: 600 }}>{item.nombre_producto}</td>
+                          <td>{item.comercio_nombre_detectado || 'No indicado'}</td>
+                          <td className="font-mono cell-nowrap">{formatearMoneda(item.costo_total_real, normalizarMoneda(item.moneda))}</td>
+                          <td className="font-mono cell-nowrap">{Number(item.tasa_efectiva_anual).toFixed(2)}%</td>
+                          <td className="cell-nowrap">
+                            <DtiBadge dtiPorcentaje={item.dti_porcentaje} tramoDti={item.tramo_dti} compacto />
+                          </td>
+                          <td className="font-mono cell-nowrap" style={{ fontSize: '0.8rem' }}>
+                            {formatearFecha(item.created_at)}
+                          </td>
+                          <td className="cell-nowrap">
+                            <div className="tabla-acciones-analisis">
+                              <Link to={`/analisis/${item.id}`} className="btn">
+                                {t('panel.historial.verDetalle')}
+                              </Link>
+                              <button
+                                type="button"
+                                className="btn btn-accion-analisis-editar"
+                                onClick={() => navigate(`/analisis/${item.id}?editar=1`)}
+                                aria-label={t('panel.historial.editarAria').replace('{nombre}', item.nombre_producto)}
+                                title={t('panel.historial.editarAria').replace('{nombre}', item.nombre_producto)}
+                              >
+                                <Pencil size={14} aria-hidden="true" />
+                                <span>{t('panel.historial.editar')}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-accion-analisis-eliminar"
+                                onClick={() => {
+                                  setErrorHistorial('');
+                                  setAnalisisAEliminar(item);
+                                }}
+                                aria-label={t('panel.historial.eliminarAria').replace('{nombre}', item.nombre_producto)}
+                                title={t('panel.historial.eliminarAria').replace('{nombre}', item.nombre_producto)}
+                              >
+                                <Trash2 size={15} aria-hidden="true" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </motion.section>
+
+            <motion.section variants={variantesBloque} className="surface-aero" style={{ padding: '1.5rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
+                <UserCheck size={18} style={{ color: 'var(--gold)' }} />
+                <h2 style={{ margin: 0, fontSize: '1.15rem' }}>Solicitudes de acompañamiento financiero</h2>
+              </div>
+
+              {casosAsesoria.length === 0 ? (
+                <p className="field-help" style={{ margin: 0 }}>
+                  No tiene solicitudes de acompañamiento activas. Solo se habilitan de forma voluntaria cuando el nivel de deuda supera el 50%.
+                </p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                  {casosAsesoria.map((caso) => (
+                    <div key={caso.id} className="surface-2" style={{ padding: '1rem' }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+                        <div>
+                          <strong>{caso.analisis?.nombre_producto || `Análisis #${caso.analisis_id}`}</strong>
+                          <span className="badge" style={{ marginLeft: '0.6rem' }}>
+                            {etiquetaEstadoAsesoria(caso.estado)}
+                          </span>
+                        </div>
+
+                        {caso.estado !== 'revocado_usuario' && (
+                          <button type="button" className="btn btn-danger" onClick={() => manejarRevocar(caso.id)}>
+                            Revocar acceso
+                          </button>
+                        )}
+                      </div>
+
+                      {caso.recomendacion_asesor && (
+                        <p style={{ margin: '0.75rem 0 0 0', fontSize: '0.92rem' }}>
+                          <strong>Recomendación del asesor:</strong> {caso.recomendacion_asesor}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </motion.section>
+          </motion.div>
         )}
-      </section>
+      </AnimatePresence>
+
+      <ModalConfirmacionEliminarAnalisis
+        analisis={analisisAEliminar}
+        procesando={eliminandoAnalisis}
+        eventoExito={exitoEliminacionAnalisis}
+        onCancelar={() => setAnalisisAEliminar(null)}
+        onConfirmar={manejarConfirmarEliminarAnalisis}
+        onCerrarExito={() => setExitoEliminacionAnalisis(null)}
+      />
     </div>
   );
 }

@@ -5,10 +5,36 @@ let authCallbacks = {
   getCsrfToken: () => null,
   setCsrfToken: () => {},
   onUnauthorized: () => {},
+  onRateLimited: () => {},
 };
 
 export function configurarAuth(callbacks) {
   authCallbacks = { ...authCallbacks, ...callbacks };
+}
+
+export function setOnRateLimited(callback) {
+  authCallbacks = {
+    ...authCallbacks,
+    onRateLimited: typeof callback === 'function' ? callback : () => {},
+  };
+}
+
+function parsearRetryAfter(valorHeader) {
+  if (valorHeader === null || valorHeader === undefined) {
+    return 60;
+  }
+  const limpio = String(valorHeader).trim();
+  if (!limpio) {
+    return 60;
+  }
+  if (/^\d+$/.test(limpio)) {
+    return Math.min(Math.max(0, Number(limpio)), 3600);
+  }
+  const msFecha = Date.parse(limpio);
+  if (Number.isFinite(msFecha)) {
+    return Math.min(Math.max(0, Math.ceil((msFecha - Date.now()) / 1000)), 3600);
+  }
+  return 60;
 }
 
 export class ApiError extends Error {
@@ -58,10 +84,31 @@ export async function apiFetch(ruta, opciones = {}) {
   }
 
   const esRutaPublicaAuth =
-    ruta.startsWith('/auth/login') || ruta.startsWith('/auth/registro') || ruta.startsWith('/auth/yo');
+    ruta.startsWith('/auth/login') ||
+    ruta.startsWith('/auth/registro') ||
+    ruta.startsWith('/auth/yo') ||
+    ruta.startsWith('/auth/me') ||
+    ruta.startsWith('/auth/logout');
 
   if (respuesta.status === 401 && !esRutaPublicaAuth) {
-    authCallbacks.onUnauthorized(datos?.error?.codigo || 'TOKEN_EXPIRADO');
+    authCallbacks.onUnauthorized({
+      motivo: 'expirada',
+      codigo: datos?.error?.codigo || 'TOKEN_EXPIRADO',
+    });
+  }
+
+  if (!respuesta.ok && respuesta.status === 429) {
+    const retryAfter = parsearRetryAfter(respuesta.headers?.get?.('Retry-After'));
+    const rutaOrigen =
+      typeof window !== 'undefined' ? `${window.location.pathname}${window.location.search}` : '/';
+    authCallbacks.onRateLimited({ retryAfter, rutaOrigen });
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('solon:http-429', {
+          detail: { retryAfter, rutaOrigen },
+        })
+      );
+    }
   }
 
   if (!respuesta.ok) {

@@ -1,47 +1,56 @@
 /* =========================================================================
-   Solón Capital · Libro de Marca v3.0 (Mar Egeo, Mármol Pentélico y Oro Ático)
+   Solón Capital · Libro de Marca v3.0 (Banca Privada Aeroespacial v2.6)
+   Mar Egeo, Mármol Pentélico y Oro Ático
    ========================================================================= */
 
 :root,
 :root[data-theme="light"] {
-  --bg: #F6F4EF;
+  --bg: #F4F6FA;
   --s1: #FFFFFF;
-  --s2: #EAE5DB;
-  --line: #D4CEC1;
-  --tx: #0F172A;
-  --mu: #475569;
+  --s2: #EDF1F7;
+  --bg-input: #EDF1F7;
+  --text-primary: #0F2942;
+  --line: rgba(15, 41, 66, 0.12);
+  --tx: #0F2942;
+  --mu: #4B607A;
   --navy: #0F2942;
-  --ac: #165B8A;
+  --ac: #1B5E8A;
   --ac2: #2563EB;
-  --gold: #9A6B16;
+  --gold: #B68B2E;
   --dti-saludable: #165B8A;
-  --dti-precaucion: #B87D14;
+  --dti-precaucion: #B68B2E;
   --dti-riesgo-alto: #C2410C;
   --dti-critico: #B91C1C;
-  --glow-ac: rgba(22, 91, 138, 0.14);
-  --glow-gold: rgba(154, 107, 22, 0.14);
-  --header-bg: rgba(246, 244, 239, 0.88);
+  --glow-ac: rgba(22, 91, 138, 0.12);
+  --glow-gold: rgba(182, 139, 46, 0.12);
+  --header-bg: rgba(244, 246, 250, 0.96);
+  --panel-bg: rgba(255, 255, 255, 0.94);
+  --shadow-aero: 0 20px 48px rgba(15, 41, 66, 0.1), 0 4px 12px rgba(15, 41, 66, 0.05);
   color-scheme: light;
 }
 
 :root[data-theme="dark"] {
-  --bg: #070C17;
-  --s1: #0E1729;
-  --s2: #14223B;
-  --line: #233454;
-  --tx: #EDF2F8;
-  --mu: #94A8C7;
+  --bg: #060D19;
+  --s1: #0B1627;
+  --s2: #12213A;
+  --bg-input: #12213A;
+  --text-primary: #F4F6F9;
+  --line: rgba(148, 179, 214, 0.2);
+  --tx: #F4F6F9;
+  --mu: #9EB2CC;
   --navy: #0F2942;
   --ac: #38BDF8;
-  --ac2: #60A5FA;
-  --gold: #E0B354;
+  --ac2: #7DD3FC;
+  --gold: #D4AF5A;
   --dti-saludable: #38BDF8;
-  --dti-precaucion: #F5B83D;
-  --dti-riesgo-alto: #FB7A3E;
+  --dti-precaucion: #F5B73B;
+  --dti-riesgo-alto: #F97316;
   --dti-critico: #F43F5E;
-  --glow-ac: rgba(56, 189, 248, 0.16);
+  --glow-ac: rgba(56, 189, 248, 0.15);
   --glow-gold: rgba(224, 179, 84, 0.14);
-  --header-bg: rgba(7, 12, 23, 0.86);
+  --header-bg: rgba(6, 13, 25, 0.95);
+  --panel-bg: rgba(11, 22, 39, 0.88);
+  --shadow-aero: 0 24px 60px rgba(3, 8, 18, 0.55), 0 4px 14px rgba(3, 8, 18, 0.35);
   color-scheme: dark;
 }
 
@@ -53,4 +62,5 @@
   --radius-s: 10px;
   --radius-m: 16px;
   --radius-l: 22px;
+  --card-pad: 1.45rem;
 }

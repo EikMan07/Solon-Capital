@@ -1,4 +1,4 @@
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, OctagonAlert, ShieldAlert } from 'lucide-react';
 import { formatearPorcentaje, tieneValorNumerico } from '../utils/formatters';
 
 const CONFIG_TRAMOS = {
@@ -6,38 +6,46 @@ const CONFIG_TRAMOS = {
     etiqueta: 'Saludable',
     rango: 'Hasta 25.00%',
     color: 'var(--dti-saludable)',
+    Icono: CheckCircle2,
   },
   precaucion: {
     etiqueta: 'Precaución',
-    rango: 'De 25.01% a 35.00%',
+    rango: '25.01% a 35.00%',
     color: 'var(--dti-precaucion)',
+    Icono: AlertTriangle,
   },
   riesgo_alto: {
-    etiqueta: 'Riesgo alto',
-    rango: 'De 35.01% a 50.00%',
+    etiqueta: 'Riesgo elevado',
+    rango: '35.01% a 50.00%',
     color: 'var(--dti-riesgo-alto)',
+    Icono: OctagonAlert,
   },
   sobreendeudamiento_critico: {
     etiqueta: 'Sobreendeudamiento crítico',
-    rango: 'Superior a 50.00%',
+    rango: 'Más de 50.00%',
     color: 'var(--dti-critico)',
+    Icono: ShieldAlert,
   },
 };
 
 export default function DtiBadge({ dtiPorcentaje, tramoDti, deficitFlujo = false, compacto = false }) {
   const cfg = CONFIG_TRAMOS[tramoDti] || CONFIG_TRAMOS.precaucion;
+  const IconoTramo = cfg.Icono;
   const pct = tieneValorNumerico(dtiPorcentaje) ? Number(dtiPorcentaje) : 0;
   const posicionAguja = Math.min(100, Math.max(0, (pct / 70) * 100));
 
   if (compacto) {
     return (
       <span
-        className="badge font-mono"
+        className="badge dti-badge-refuerzo font-mono"
+        data-tramo={tramoDti || 'precaucion'}
         style={{
           borderColor: cfg.color,
           color: cfg.color,
+          whiteSpace: 'nowrap',
         }}
       >
+        <IconoTramo size={13} aria-hidden="true" />
         <span>{formatearPorcentaje(pct)}</span>
         <span>·</span>
         <span>{cfg.etiqueta}</span>
@@ -47,18 +55,33 @@ export default function DtiBadge({ dtiPorcentaje, tramoDti, deficitFlujo = false
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '12px',
+        }}
+      >
         <span
-          className="badge"
+          className="badge dti-badge-refuerzo"
+          data-tramo={tramoDti || 'precaucion'}
           style={{
             borderColor: cfg.color,
             color: cfg.color,
+            whiteSpace: 'nowrap',
           }}
         >
+          <IconoTramo size={14} aria-hidden="true" />
           <strong>{cfg.etiqueta}</strong>
-          <span>({cfg.rango})</span>
+          <span>·</span>
+          <span>{cfg.rango}</span>
         </span>
-        <span className="font-mono tabular-nums" style={{ fontSize: '1.35rem', fontWeight: 700, color: cfg.color }}>
+        <span
+          className="font-mono tabular-nums"
+          style={{ fontSize: '1.35rem', fontWeight: 700, color: cfg.color, whiteSpace: 'nowrap' }}
+        >
           {formatearPorcentaje(pct)}
         </span>
       </div>

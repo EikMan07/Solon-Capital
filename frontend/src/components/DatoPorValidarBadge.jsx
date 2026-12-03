@@ -2,18 +2,35 @@ import { AlertTriangle } from 'lucide-react';
 
 export default function DatoPorValidarBadge({ detalle = '' }) {
   return (
-    <span
-      className="badge font-mono"
-      title={detalle || 'Dato pendiente de confirmacion manual por el usuario.'}
+    <div
       style={{
-        borderColor: 'var(--dti-precaucion)',
-        color: 'var(--dti-precaucion)',
-        backgroundColor: 'var(--glow-gold)',
+        display: 'inline-flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: '6px',
       }}
     >
-      <AlertTriangle size={13} aria-hidden="true" />
-      <span>[DATO POR VALIDAR]</span>
-      {detalle && <span style={{ fontFamily: 'var(--font-body)', fontWeight: 500 }}>· {detalle}</span>}
-    </span>
+      <span
+        className="badge font-mono"
+        title={detalle || 'Dato pendiente de confirmación manual por la persona usuaria.'}
+        style={{
+          borderColor: 'var(--dti-precaucion)',
+          color: 'var(--dti-precaucion)',
+          backgroundColor: 'var(--glow-gold)',
+          whiteSpace: 'nowrap',
+          display: 'inline-flex',
+          alignItems: 'center',
+          flexShrink: 0,
+        }}
+      >
+        <AlertTriangle size={13} aria-hidden="true" style={{ flexShrink: 0 }} />
+        <span>[DATO POR VALIDAR]</span>
+      </span>
+      {detalle && (
+        <span style={{ fontSize: '0.78rem', color: 'var(--dti-precaucion)', fontWeight: 500 }}>
+          {detalle}
+        </span>
+      )}
+    </div>
   );
 }

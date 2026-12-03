@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Briefcase, Send } from 'lucide-react';
 import { apiFetch } from '../services/apiClient';
 import DtiBadge from '../components/DtiBadge';
-import { formatearFecha, formatearMoneda, formatearPorcentaje } from '../utils/formatters';
+import { etiquetaEstadoAsesoria, formatearFecha, formatearMoneda, formatearPorcentaje } from '../utils/formatters';
 
 export default function AsesorBandejaPage() {
   const [casos, setCasos] = useState([]);
@@ -106,7 +106,7 @@ export default function AsesorBandejaPage() {
       ) : (
         <div className="split-grid">
           <div className="surface-1" style={{ padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-            <h2 style={{ margin: '0 0 0.35rem 0', fontSize: '1.02rem' }}>Casos disponibles ({casos.length})</h2>
+            <h2 style={{ margin: '0 0 0.35rem 0', fontSize: '1.02rem' }}>Casos disponibles · {casos.length}</h2>
             {casos.map((c) => (
               <button
                 key={c.id}
@@ -126,11 +126,11 @@ export default function AsesorBandejaPage() {
           </div>
 
           {casoSeleccionado && (
-            <div className="surface-1" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
+            <div className="surface-aero" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '0.5rem' }}>
                 <div>
                   <span className="font-mono" style={{ fontSize: '0.78rem', color: 'var(--ac)' }}>
-                    Caso #{casoSeleccionado.id} · Estado: {casoSeleccionado.estado}
+                    Caso #{casoSeleccionado.id} · {etiquetaEstadoAsesoria(casoSeleccionado.estado)}
                   </span>
                   <h2 style={{ margin: '0.25rem 0 0 0', fontSize: '1.2rem' }}>
                     {casoSeleccionado.analisis?.nombre_producto}
@@ -193,7 +193,7 @@ export default function AsesorBandejaPage() {
 
                 <div className="field">
                   <label className="field-label" htmlFor="asesor-rec">
-                    Recomendación educativa asíncrona
+                    Recomendación educativa para el solicitante
                   </label>
                   <textarea
                     id="asesor-rec"

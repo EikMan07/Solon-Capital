@@ -1,7 +1,9 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
-import { BookOpen, Send } from 'lucide-react';
+import { BookOpen, MessageSquareText, Send } from 'lucide-react';
 import { apiFetch } from '../services/apiClient';
+import { usePreferences } from '../context/PreferencesContext';
 
 const COMPONENTES_MARKDOWN = {
   a: ({ href, children }) => (
@@ -12,6 +14,7 @@ const COMPONENTES_MARKDOWN = {
 };
 
 export default function ConsejeroRagPage() {
+  const { t } = usePreferences();
   const [pregunta, setPregunta] = useState('');
   const [respuesta, setRespuesta] = useState(null);
   const [consultando, setConsultando] = useState(false);
@@ -21,6 +24,7 @@ export default function ConsejeroRagPage() {
     e.preventDefault();
     setError('');
     if (pregunta.trim().length < 5) {
+      setRespuesta(null);
       setError('Escriba una consulta de al menos 5 caracteres.');
       return;
     }
@@ -33,6 +37,7 @@ export default function ConsejeroRagPage() {
       });
       setRespuesta(data);
     } catch (err) {
+      setRespuesta(null);
       setError(err?.mensaje || 'No se pudo consultar el consejero normativo.');
     } finally {
       setConsultando(false);
@@ -53,7 +58,27 @@ export default function ConsejeroRagPage() {
         </p>
       </div>
 
-      <form onSubmit={manejarConsulta} className="surface-1" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+      <div
+        className="aero-panel"
+        style={{
+          padding: '0.95rem 1.15rem',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '0.75rem',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flex: '1 1 280px' }}>
+          <MessageSquareText size={18} style={{ color: 'var(--ac)', flexShrink: 0 }} aria-hidden="true" />
+          <span style={{ fontSize: '0.9rem' }}>{t('consejero.avisoAsistenteTexto')}</span>
+        </div>
+        <Link to="/asistente" className="btn btn-secondary">
+          {t('consejero.avisoAsistenteBtn')}
+        </Link>
+      </div>
+
+      <form onSubmit={manejarConsulta} className="surface-aero" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
         <label className="field-label" htmlFor="rag-pregunta">
           ¿Qué aspecto de un crédito o derecho de privacidad desea consultar?
         </label>
@@ -80,7 +105,7 @@ export default function ConsejeroRagPage() {
       {error && <div className="alert alert-error">{error}</div>}
 
       {respuesta && (
-        <section className="surface-1" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <section className="surface-aero" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           {respuesta.fail_closed && (
             <div className="alert alert-warning">
               Sin coincidencias suficientes en la base documental verificada.

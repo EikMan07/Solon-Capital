@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { rutaInicioPorRol } from '../utils/formatters';
-import SolonLogo from '../components/SolonLogo';
+import AccesoMonolitoLayout from '../components/AccesoMonolitoLayout';
+import { notificarEstadoBoveda } from '../components/BovedaSolonCanvas';
 
 export default function LoginPage() {
   const { iniciarSesion, autenticado, usuario, mensajeSesion } = useAuth();
@@ -10,6 +12,7 @@ export default function LoginPage() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [mostrarPassword, setMostrarPassword] = useState(false);
   const [error, setError] = useState('');
   const [enviando, setEnviando] = useState(false);
 
@@ -18,6 +21,13 @@ export default function LoginPage() {
       navigate(rutaInicioPorRol(usuario.rol), { replace: true });
     }
   }, [autenticado, usuario, navigate]);
+
+  useEffect(() => {
+    notificarEstadoBoveda({ mode: 'auth', vaultLocked: false });
+    return () => {
+      notificarEstadoBoveda({ mode: 'default', vaultLocked: false });
+    };
+  }, []);
 
   const manejarSubmit = async (e) => {
     e.preventDefault();
@@ -34,68 +44,85 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="solon-container solon-page" style={{ display: 'flex', justifyContent: 'center' }}>
-      <div className="surface-1" style={{ width: '100%', maxWidth: '440px', padding: '2rem' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '1.5rem' }}>
-          <SolonLogo variant="apilado" size={48} />
-          <h1 style={{ marginTop: '1rem', marginBottom: '0.25rem', fontSize: '1.45rem' }}>Iniciar sesión</h1>
-          <p className="field-help" style={{ margin: 0, textAlign: 'center' }}>
-            Acceda con su correo y contraseña a su espacio financiero seguro.
-          </p>
+    <AccesoMonolitoLayout
+      modo="login"
+      titulo="Iniciar sesión"
+      subtitulo="Acceda con su correo y contraseña a su espacio financiero privado."
+      maxWidth="450px"
+    >
+      {mensajeSesion && (
+        <div className="alert alert-warning" style={{ marginBottom: '0.9rem' }}>
+          {mensajeSesion}
         </div>
+      )}
 
-        {mensajeSesion && (
-          <div className="alert alert-warning" style={{ marginBottom: '1rem' }}>
-            {mensajeSesion}
-          </div>
-        )}
+      {error && (
+        <div className="alert alert-error" style={{ marginBottom: '0.9rem' }}>
+          {error}
+        </div>
+      )}
 
-        {error && (
-          <div className="alert alert-error" style={{ marginBottom: '1rem' }}>
-            {error}
-          </div>
-        )}
-
-        <form onSubmit={manejarSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          <div className="field">
-            <label className="field-label" htmlFor="login-email">
-              Correo electrónico
-            </label>
+      <form onSubmit={manejarSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.95rem' }}>
+        <div className="field">
+          <label className="field-label" htmlFor="login-email">
+            Correo electrónico
+          </label>
+          <div className="input-icon-wrap">
+            <span className="input-icon-left" aria-hidden="true">
+              <Mail size={16} />
+            </span>
             <input
               id="login-email"
               type="email"
-              className="input"
+              className="input input-with-icon"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               autoComplete="email"
+              placeholder="Ej. nombre.ejemplo@correo.test"
               required
             />
           </div>
+        </div>
 
-          <div className="field">
-            <label className="field-label" htmlFor="login-password">
-              Contraseña
-            </label>
+        <div className="field">
+          <label className="field-label" htmlFor="login-password">
+            Contraseña
+          </label>
+          <div className="password-field-wrap input-icon-wrap">
+            <span className="input-icon-left" aria-hidden="true">
+              <Lock size={16} />
+            </span>
             <input
               id="login-password"
-              type="password"
-              className="input"
+              type={mostrarPassword ? 'text' : 'password'}
+              className="input input-with-icon"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              onFocus={() => notificarEstadoBoveda({ mode: 'auth', vaultLocked: true })}
+              onBlur={() => notificarEstadoBoveda({ mode: 'auth', vaultLocked: false })}
               autoComplete="current-password"
+              placeholder="Ingrese su contraseña"
               required
             />
+            <button
+              type="button"
+              className="password-toggle-btn"
+              onClick={() => setMostrarPassword((v) => !v)}
+              aria-label={mostrarPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+            >
+              {mostrarPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+            </button>
           </div>
+        </div>
 
-          <button type="submit" className="btn btn-primary" disabled={enviando}>
-            {enviando ? 'Verificando...' : 'Ingresar a Solón Capital'}
-          </button>
-        </form>
+        <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={enviando}>
+          {enviando ? 'Verificando acceso...' : 'Ingresar a Solón Capital'}
+        </button>
+      </form>
 
-        <p style={{ marginTop: '1.25rem', marginBottom: 0, textAlign: 'center', fontSize: '0.88rem', color: 'var(--mu)' }}>
-          ¿Aún no tiene cuenta? <Link to="/registro">Crear cuenta gratuita</Link>
-        </p>
-      </div>
-    </div>
+      <p style={{ marginTop: '1rem', marginBottom: 0, textAlign: 'center', fontSize: '0.85rem', color: 'var(--mu)' }}>
+        ¿Aún no tiene cuenta? <Link to="/registro">Crear cuenta gratuita</Link>
+      </p>
+    </AccesoMonolitoLayout>
   );
 }

@@ -4,10 +4,12 @@ import { apiFetch, configurarAuth } from '../services/apiClient';
 const INACTIVIDAD_MS = 25 * 60 * 1000;
 const EVENTOS_ACTIVIDAD = ['mousemove', 'keydown', 'click', 'touchstart'];
 
-const AuthContext = createContext(null);
+export const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [usuario, setUsuario] = useState(null);
+  const [preferenciasSesion, setPreferenciasSesion] = useState(null);
+  const [avatarSesion, setAvatarSesion] = useState(null);
   const [csrfToken, setCsrfTokenState] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [mensajeSesion, setMensajeSesion] = useState('');
@@ -25,8 +27,10 @@ export function AuthProvider({ children }) {
     csrfRef.current = null;
     setCsrfTokenState(null);
     setUsuario(null);
+    setPreferenciasSesion(null);
+    setAvatarSesion(null);
     setMensajeSesion(
-      motivo === 'expirada' ? 'Su sesion expiro por inactividad. Inicie sesion nuevamente.' : ''
+      motivo === 'expirada' ? 'Su sesión expiró por inactividad. Inicie sesión nuevamente.' : ''
     );
   }, []);
 
@@ -45,14 +49,23 @@ export function AuthProvider({ children }) {
     [limpiarSesionLocal]
   );
 
+  const aplicarDatosSesion = useCallback(
+    (datos) => {
+      setUsuario(datos.usuario);
+      setPreferenciasSesion(datos.preferencias || null);
+      setAvatarSesion(datos.avatar_data_url || null);
+      setCsrfToken(datos.csrfToken || null);
+      setMensajeSesion('');
+    },
+    [setCsrfToken]
+  );
+
   const recargarSesion = useCallback(async () => {
     setCargando(true);
     try {
-      const datos = await apiFetch('/auth/yo');
+      const datos = await apiFetch('/auth/me');
       if (datos?.usuario) {
-        setUsuario(datos.usuario);
-        setCsrfToken(datos.csrfToken || null);
-        setMensajeSesion('');
+        aplicarDatosSesion(datos);
         return datos.usuario;
       }
       limpiarSesionLocal('');
@@ -63,29 +76,44 @@ export function AuthProvider({ children }) {
     } finally {
       setCargando(false);
     }
-  }, [limpiarSesionLocal, setCsrfToken]);
+  }, [aplicarDatosSesion, limpiarSesionLocal]);
 
   useEffect(() => {
     configurarAuth({
       getCsrfToken: () => csrfRef.current,
       setCsrfToken,
-      onUnauthorized: () => limpiarSesionLocal('expirada'),
+      onUnauthorized: (info) => {
+        limpiarSesionLocal('expirada');
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent('solon:session-expired', {
+              detail: {
+                motivo: info?.motivo || 'expirada',
+                from: {
+                  pathname: window.location.pathname,
+                  search: window.location.search,
+                },
+              },
+            })
+          );
+        }
+      },
     });
   }, [limpiarSesionLocal, setCsrfToken]);
 
   useEffect(() => {
     let montado = true;
-    apiFetch('/auth/yo')
+    apiFetch('/auth/me')
       .then((datos) => {
         if (montado && datos?.usuario) {
-          setUsuario(datos.usuario);
-          setCsrfToken(datos.csrfToken || null);
-          setMensajeSesion('');
+          aplicarDatosSesion(datos);
         }
       })
       .catch(() => {
         if (montado) {
           setUsuario(null);
+          setPreferenciasSesion(null);
+          setAvatarSesion(null);
           setCsrfToken(null);
         }
       })
@@ -98,7 +126,7 @@ export function AuthProvider({ children }) {
     return () => {
       montado = false;
     };
-  }, [setCsrfToken]);
+  }, [aplicarDatosSesion, setCsrfToken]);
 
   const autenticado = Boolean(usuario);
 
@@ -129,12 +157,10 @@ export function AuthProvider({ children }) {
         method: 'POST',
         body: { email, password },
       });
-      setUsuario(datos.usuario);
-      setCsrfToken(datos.csrfToken || null);
-      setMensajeSesion('');
+      aplicarDatosSesion(datos);
       return datos.usuario;
     },
-    [setCsrfToken]
+    [aplicarDatosSesion]
   );
 
   const registrarUsuario = useCallback(
@@ -149,12 +175,10 @@ export function AuthProvider({ children }) {
           version_documento: 'v1.0',
         },
       });
-      setUsuario(datos.usuario);
-      setCsrfToken(datos.csrfToken || null);
-      setMensajeSesion('');
+      aplicarDatosSesion(datos);
       return datos.usuario;
     },
-    [setCsrfToken]
+    [aplicarDatosSesion]
   );
 
   const actualizarUsuarioLocal = useCallback((perfilActualizado) => {
@@ -164,6 +188,8 @@ export function AuthProvider({ children }) {
   const valor = useMemo(
     () => ({
       usuario,
+      preferenciasSesion,
+      avatarSesion,
       csrfToken,
       autenticado,
       cargando,
@@ -177,6 +203,8 @@ export function AuthProvider({ children }) {
     }),
     [
       usuario,
+      preferenciasSesion,
+      avatarSesion,
       csrfToken,
       autenticado,
       cargando,

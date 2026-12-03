@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ClipboardCheck } from 'lucide-react';
 import { apiFetch } from '../services/apiClient';
-import { formatearFecha } from '../utils/formatters';
+import {
+  etiquetaAgenteIa,
+  etiquetaEstadoBaja,
+  etiquetaEstadoBitacora,
+  etiquetaEstadoCumplimiento,
+  etiquetaTipoConsentimiento,
+  formatearFecha,
+  formatearNumero,
+  limpiarTextoVisibleAuditoria,
+} from '../utils/formatters';
 
 export default function AuditorPanelPage() {
   const [tab, setTab] = useState('bitacora');
@@ -12,6 +21,11 @@ export default function AuditorPanelPage() {
   const [cargando, setCargando] = useState(true);
   const [generando, setGenerando] = useState(false);
   const [error, setError] = useState('');
+
+  const cambiarPestana = (nuevaTab) => {
+    setError('');
+    setTab(nuevaTab);
+  };
 
   const cargarAuditoria = useCallback(async () => {
     setCargando(true);
@@ -59,21 +73,21 @@ export default function AuditorPanelPage() {
           </h1>
         </div>
         <p className="field-help" style={{ margin: '0.35rem 0 0 0' }}>
-          Vista de solo lectura sin datos personales para verificar trazabilidad de agentes, consentimientos y bajas Ley N.º 8968.
+          Vista de solo lectura sin datos personales para verificar trazabilidad de asistentes, consentimientos y bajas conforme a la Ley N.º 8968.
         </p>
       </div>
 
       <div className="tab-bar" role="tablist">
-        <button type="button" className={`tab-btn ${tab === 'bitacora' ? 'active' : ''}`} onClick={() => setTab('bitacora')}>
-          Bitácora de agentes
+        <button type="button" className={`tab-btn ${tab === 'bitacora' ? 'active' : ''}`} onClick={() => cambiarPestana('bitacora')}>
+          Bitácora de asistentes
         </button>
-        <button type="button" className={`tab-btn ${tab === 'consentimientos' ? 'active' : ''}`} onClick={() => setTab('consentimientos')}>
+        <button type="button" className={`tab-btn ${tab === 'consentimientos' ? 'active' : ''}`} onClick={() => cambiarPestana('consentimientos')}>
           Consentimientos legales
         </button>
-        <button type="button" className={`tab-btn ${tab === 'eliminaciones' ? 'active' : ''}`} onClick={() => setTab('eliminaciones')}>
+        <button type="button" className={`tab-btn ${tab === 'eliminaciones' ? 'active' : ''}`} onClick={() => cambiarPestana('eliminaciones')}>
           Solicitudes de baja
         </button>
-        <button type="button" className={`tab-btn ${tab === 'cumplimiento' ? 'active' : ''}`} onClick={() => setTab('cumplimiento')}>
+        <button type="button" className={`tab-btn ${tab === 'cumplimiento' ? 'active' : ''}`} onClick={() => cambiarPestana('cumplimiento')}>
           Informe de cumplimiento
         </button>
       </div>
@@ -83,11 +97,11 @@ export default function AuditorPanelPage() {
       {cargando ? (
         <p className="field-help">Cargando registros de gobernanza...</p>
       ) : tab === 'bitacora' ? (
-        <div className="table-wrap">
+        <div className="table-wrapper">
           <table className="solon-table">
             <thead>
               <tr>
-                <th>Agente</th>
+                <th>Asistente</th>
                 <th>Modelo</th>
                 <th>Estado</th>
                 <th>Latencia</th>
@@ -96,21 +110,29 @@ export default function AuditorPanelPage() {
               </tr>
             </thead>
             <tbody>
-              {bitacora.map((b) => (
-                <tr key={b.id}>
-                  <td className="font-mono">{b.codigo_agente}</td>
-                  <td className="font-mono" style={{ fontSize: '0.8rem' }}>{b.modelo_groq}</td>
-                  <td><span className="badge">{b.estado}</span></td>
-                  <td className="font-mono">{b.latencia_ms} ms</td>
-                  <td>{b.resumen_sin_pii}</td>
-                  <td className="font-mono" style={{ fontSize: '0.8rem' }}>{formatearFecha(b.created_at)}</td>
+              {bitacora.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="field-help">
+                    Aún no se registran ejecuciones en la bitácora de asistentes.
+                  </td>
                 </tr>
-              ))}
+              ) : (
+                bitacora.map((b) => (
+                  <tr key={b.id}>
+                    <td style={{ fontWeight: 600 }}>{etiquetaAgenteIa(b.codigo_agente)}</td>
+                    <td className="font-mono cell-nowrap" style={{ fontSize: '0.8rem' }}>{b.modelo_groq}</td>
+                    <td className="cell-nowrap"><span className="badge">{etiquetaEstadoBitacora(b.estado)}</span></td>
+                    <td className="font-mono cell-nowrap">{formatearNumero(b.latencia_ms, { maxDecimales: 0 })} ms</td>
+                    <td>{limpiarTextoVisibleAuditoria(b.resumen_sin_pii)}</td>
+                    <td className="font-mono cell-nowrap" style={{ fontSize: '0.8rem' }}>{formatearFecha(b.created_at)}</td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
       ) : tab === 'consentimientos' ? (
-        <div className="table-wrap">
+        <div className="table-wrapper">
           <table className="solon-table">
             <thead>
               <tr>
@@ -118,51 +140,79 @@ export default function AuditorPanelPage() {
                 <th>Versión</th>
                 <th>Otorgado</th>
                 <th>Fecha otorgamiento</th>
-                <th>Revocado</th>
-                <th>Hash anónimo</th>
+                <th>Estado y revocación</th>
+                <th>Identificador anónimo</th>
               </tr>
             </thead>
             <tbody>
-              {consentimientos.map((c) => (
-                <tr key={c.id}>
-                  <td>{c.tipo}</td>
-                  <td className="font-mono">{c.version_documento}</td>
-                  <td>{c.otorgado ? 'Sí' : 'No'}</td>
-                  <td className="font-mono" style={{ fontSize: '0.8rem' }}>{formatearFecha(c.otorgado_en)}</td>
-                  <td className="font-mono" style={{ fontSize: '0.8rem' }}>{c.revocado_en ? formatearFecha(c.revocado_en) : 'Vigente'}</td>
-                  <td className="font-mono" style={{ fontSize: '0.76rem' }}>{c.hash_usuario_anonimo || 'Cuenta activa'}</td>
+              {consentimientos.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="field-help">
+                    Aún no se registran consentimientos legales.
+                  </td>
                 </tr>
-              ))}
+              ) : (
+                consentimientos.map((c) => {
+                  const estadoConsentimiento = c.hash_usuario_anonimo
+                    ? 'Anonimizado por baja'
+                    : c.revocado_en
+                      ? formatearFecha(c.revocado_en)
+                      : 'Vigente';
+
+                  return (
+                    <tr key={c.id}>
+                      <td style={{ fontWeight: 600 }}>{etiquetaTipoConsentimiento(c.tipo)}</td>
+                      <td className="font-mono cell-nowrap">{c.version_documento}</td>
+                      <td className="cell-nowrap">{c.otorgado ? 'Sí' : 'No'}</td>
+                      <td className="font-mono cell-nowrap" style={{ fontSize: '0.8rem' }}>{formatearFecha(c.otorgado_en)}</td>
+                      <td className="cell-nowrap">{estadoConsentimiento}</td>
+                      <td className="font-mono cell-nowrap" style={{ fontSize: '0.76rem' }}>
+                        {c.hash_usuario_anonimo ? `${c.hash_usuario_anonimo.slice(0, 12)}…` : 'Cuenta activa'}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
       ) : tab === 'eliminaciones' ? (
-        <div className="table-wrap">
+        <div className="table-wrapper">
           <table className="solon-table">
             <thead>
               <tr>
-                <th>ID Solicitud</th>
-                <th>Hash anónimo</th>
+                <th>Solicitud</th>
+                <th>Identificador anónimo</th>
                 <th>Estado</th>
                 <th>Notificación automatizada</th>
                 <th>Fecha de ejecución</th>
               </tr>
             </thead>
             <tbody>
-              {eliminaciones.map((e) => (
-                <tr key={e.id}>
-                  <td className="font-mono">#{e.id}</td>
-                  <td className="font-mono" style={{ fontSize: '0.78rem' }}>{e.hash_usuario_anonimo}</td>
-                  <td><span className="badge">{e.estado}</span></td>
-                  <td>{e.webhook_n8n_enviado ? 'Confirmada' : 'Pendiente'}</td>
-                  <td className="font-mono" style={{ fontSize: '0.8rem' }}>{formatearFecha(e.ejecutada_en)}</td>
+              {eliminaciones.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="field-help">
+                    Aún no se registran solicitudes de eliminación.
+                  </td>
                 </tr>
-              ))}
+              ) : (
+                eliminaciones.map((e) => (
+                  <tr key={e.id}>
+                    <td className="font-mono cell-nowrap">#{e.id}</td>
+                    <td className="font-mono cell-nowrap" style={{ fontSize: '0.78rem' }}>
+                      {e.hash_usuario_anonimo ? `${e.hash_usuario_anonimo.slice(0, 16)}…` : 'Anonimizado'}
+                    </td>
+                    <td className="cell-nowrap"><span className="badge">{etiquetaEstadoBaja(e.estado)}</span></td>
+                    <td className="cell-nowrap">{e.webhook_n8n_enviado ? 'Confirmada' : 'Pendiente'}</td>
+                    <td className="font-mono cell-nowrap" style={{ fontSize: '0.8rem' }}>{formatearFecha(e.ejecutada_en)}</td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
       ) : (
-        <div className="surface-1" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <div className="surface-aero" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <p style={{ margin: 0, color: 'var(--mu)' }}>
             Genera una evaluación agregada de cumplimiento técnico y protección de datos personales.
           </p>
@@ -174,12 +224,14 @@ export default function AuditorPanelPage() {
 
           {reporteCumplimiento && (
             <div className="surface-2" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              <span className="badge">Estado general: {reporteCumplimiento.reporte.estado_general}</span>
+              <span className="badge">
+                Estado general: {etiquetaEstadoCumplimiento(reporteCumplimiento.reporte.estado_general)}
+              </span>
               <div>
                 <h2 style={{ margin: '0 0 0.4rem 0', fontSize: '1rem' }}>Hallazgos</h2>
                 <ul style={{ margin: '0 0 0 1.2rem', padding: 0 }}>
                   {(reporteCumplimiento.reporte.hallazgos || []).map((h, i) => (
-                    <li key={i}>{h}</li>
+                    <li key={`hallazgo-${i}-${String(h).slice(0, 24)}`}>{limpiarTextoVisibleAuditoria(h)}</li>
                   ))}
                 </ul>
               </div>
@@ -187,7 +239,7 @@ export default function AuditorPanelPage() {
                 <h2 style={{ margin: '0 0 0.4rem 0', fontSize: '1rem' }}>Recomendaciones de gobernanza</h2>
                 <ul style={{ margin: '0 0 0 1.2rem', padding: 0, color: 'var(--mu)' }}>
                   {(reporteCumplimiento.reporte.recomendaciones_gobernanza || []).map((r, i) => (
-                    <li key={i}>{r}</li>
+                    <li key={`rec-${i}-${String(r).slice(0, 24)}`}>{limpiarTextoVisibleAuditoria(r)}</li>
                   ))}
                 </ul>
               </div>
