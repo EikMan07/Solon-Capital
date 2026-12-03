@@ -6,7 +6,7 @@ Reglas obligatorias que todo agente de código debe leer antes de tocar este rep
 
 Solón Capital es una plataforma web responsiva (PC y móvil) de análisis determinista de endeudamiento y defensa financiera del consumidor en Costa Rica (autor: Eiker Manuel Abarca Murillo, `@EikMan07`, programa académico FWD Costa Rica).
 
-- **Stack cerrado**: Frontend React + Vite en **Vercel** (rewrite mismo origen `/api/:path*` y `server.proxy` local), Backend Node.js 20 LTS (CommonJS) + Express + Sequelize v6 en **Render** (`TRUST_PROXY_HOPS=2`), Base de Datos PostgreSQL (14 tablas en 3FN, 4 migraciones por dominio) en **Neon** (esquema `public` + esquema `n8n`), 8 agentes sobre **Groq API** (`groq-sdk`), 3 workflows en **n8n** Docker en **Railway** con **cero PII**, correo vía **Resend API HTTPS** (puerto 443) y cron diario BCCR en **GitHub Actions** (`14:00 UTC` / `8:00 a. m. CST`).
+- **Stack cerrado**: Frontend React + Vite en **Vercel** (rewrite mismo origen `/api/:path*` y `server.proxy` local), Backend Node.js 20 LTS (CommonJS) + Express + Sequelize v6 en **Render** (`TRUST_PROXY_HOPS=2`), Base de Datos PostgreSQL (15 tablas de dominio en 3FN en 8 migraciones reversibles dentro del esquema `public` + esquema `n8n`) en **Neon**, 8 agentes sobre **Groq API** (`groq-sdk`), 3 workflows en **n8n** Docker en **Railway** con **cero PII**, correo vía **Resend API HTTPS** (puerto 443) y cron diario BCCR en **GitHub Actions** (`14:00 UTC` / `8:00 a. m. CST`).
 - **Identidad visual oficial (Libro de Marca v3.0)**: Paleta helénica-fintech **Mar Egeo, Mármol Pentélico y Oro Ático** (`#070B14` Obsidiana Egea, `#0F2942` Azul Ágora, `#1B5E8A` Zafiro Egeo, `#38BDF8` Azul Egeo, `#C99A3B` / `#E0B44E` Oro Ático, `#F4F6F9` Mármol Pentélico) y tipografías Sora, Inter, JetBrains Mono y Newsreader.
 
 ## Antes de escribir código
@@ -37,8 +37,8 @@ Solón Capital es una plataforma web responsiva (PC y móvil) de análisis deter
 
 ## Reglas propias de este proyecto
 
-- **Cálculo 100% determinista**: `motorFinancieroService.js` calcula costo total real, intereses, TIR implícita (TNA y TEA), tasas escalonadas, abonos extra a capital, los 4 tramos continuos de DTI (`<= 25.00%`, `25.01%–35.00%`, `35.01%–50.00%`, `> 50.00%`) y el Excedente Libre Residual.
-- **Verificación estricta de URLs en Agente 3**: conservar únicamente URLs `https://` presentes literalmente en los metadatos `executed_tools` de Groq (descartando el resto sin mostrar enlaces fabricados) y usar `catalogo_precios_referenciales` como respaldo SQL con `CHECK`.
+- **Cálculo 100% determinista**: `motorFinancieroService.js` calcula costo total real, intereses, TIR implícita (TNA y TEA), tasas escalonadas, abonos extra a capital, penalización anticipada, los 4 tramos continuos de DTI (`<= 25.00%`, `25.01%–35.00%`, `35.01%–50.00%`, `> 50.00%`) y el Excedente Libre Residual.
+- **Verificación estricta en Agente 3**: conservar únicamente URLs `https://` de fichas individuales de producto (PDP) presentes literalmente en los metadatos `executed_tools` de Groq y validadas en vivo (anti-SSRF, bloqueo de listados genéricos con `esUrlListadoGenerico` y `detectarHtmlListadoGenerico`, y filtrado fail-closed por categoría con `detectarCategoriaProducto` y `esAccesorioORepuesto`), usando `catalogo_precios_referenciales` como respaldo SQL con `CHECK`.
 - **Uso acotado de `[DATO POR VALIDAR]`**: reservar esa etiqueta exclusivamente para (1) APIs externas degradadas (Hacienda `> 4 s` o sin cédula jurídica, BCCR `> 72 h` calendario), (2) campos extraídos con confianza `baja` por el Agente 1 antes del cálculo manual, y (3) precios del catálogo SQL con más de 30 días desde `verificado_en`.
 - **Defensa contra prompt injection (OWASP LLM01)**: en `groqClient.js`, escapar cualquier secuencia de cierre previa antes de envolver datos externos dentro de delimitadores `` `<UNTRUSTED_DATA>` `` y validar toda respuesta con Zod `.strict()`.
 - **Prevención XSS y CSRF**: prohibido `dangerouslySetInnerHTML`, HTML crudo en `react-markdown` y `localStorage`/`sessionStorage` para sesión; `AuthContext` vive solo en memoria con cookie `__Host-sid` (`HttpOnly`, `SameSite=Lax`), `verificarOrigen` global (tras webhooks n8n), `verificarCsrf` (`src/middlewares/csrf.js`) después de `authMiddleware`, `token_version` y tope absoluto de 8 h.
@@ -47,8 +47,8 @@ Solón Capital es una plataforma web responsiva (PC y móvil) de análisis deter
 ## Excepciones documentadas frente a `backend-postgres-guardian`
 
 - **Cuatro roles con RBAC estricto**: la rúbrica de FWD Costa Rica exige los roles `deudor`, `asesor_financiero`, `administrador` y `auditor_gobernanza` validados en servidor y frontend (prevalece sobre la regla genérica de omitir roles).
-- **Borrado físico en `usuarios` (Ley N.º 8968)**: `DELETE /api/cuenta` ejecuta `DELETE` físico irreversible en `usuarios` (`ON DELETE CASCADE` en análisis, deudas, simulaciones, comparaciones y casos) junto con anonimización irreversible (`usuario_id = NULL` + hash) en bitácoras y consentimientos, en lugar de `paranoid: true`.
-- **Precisión monetaria `DECIMAL(12,2)`**: se utiliza `DECIMAL(12,2)` en lugar de `DECIMAL(10,2)` para soportar montos elevados en colones costarricenses sin desbordamiento.
+- **Borrado físico en `usuarios` (Ley N.º 8968)**: `DELETE /api/cuenta` ejecuta `DELETE` físico irreversible en `usuarios` (`ON DELETE CASCADE` en análisis, deudas, simulaciones, comparaciones, casos y preferencias) junto con anonimización irreversible (`usuario_id = NULL` + hash) en bitácoras y consentimientos, en lugar de `paranoid: true`.
+- **Precisión monetaria `DECIMAL(12,2)` / `DECIMAL(14,2)`**: se utilizan `DECIMAL(12,2)` y `DECIMAL(14,2)` en lugar de `DECIMAL(10,2)` para soportar montos elevados en colones costarricenses sin desbordamiento.
 - **Instantánea en `comparaciones_precio`**: la columna `comercio_nombre` se conserva como instantánea histórica del precio observado al momento de comparar tanto para búsquedas web (`catalogo_id IS NULL`) como para respaldos del catálogo SQL.
 
 ## Skills obligatorias del repositorio (`.agents/skills/`)
@@ -56,6 +56,7 @@ Solón Capital es una plataforma web responsiva (PC y móvil) de análisis deter
 - `spec-driven-development`: flujo `spec-anchored` usando [docs/designs/solon-capital.md](docs/designs/solon-capital.md) y `docs/entregables/` como fuente primaria verificable (sin duplicar carpeta `specs/`).
 - `seguridad-web-express`: endurecimiento Express/web (OWASP Top 10:2025, `bcryptjs`, cookies `HttpOnly`, anti-IDOR `404`, Zod `.strict()`, `helmet`, CORS, `rateLimit` y manejo de errores).
 - `backend-postgres-guardian`: ORM único Sequelize v6, normalización 3FN, migraciones reversibles, `src/middlewares/csrf.js`, `src/middlewares/validaciones.js` y pipeline estricto de middlewares.
+- `frontend-react-structure`: estructura modular obligatoria de `frontend/` (`components -> pages -> routes -> App.jsx -> main.jsx`), convenciones de nombres, control de flujo en JSX y rutas protegidas.
 - `bitacora-agente`: registro cronológico obligatorio de cada indicación y respuesta en `./bitacora_agente.md` en la raíz del proyecto.
 - `design-taste-frontend`: aplicada exclusivamente a la página pública (`LandingPage.jsx`).
 - `frontend-desing`: aplicada exclusivamente a las vistas autenticadas de los 4 roles.

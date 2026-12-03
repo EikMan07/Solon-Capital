@@ -1,11 +1,11 @@
 # Diccionario de Datos 3FN — Solón Capital
 
-* **Motor:** PostgreSQL (Neon) · **ORM:** Sequelize v6 (`underscored: true`)
-* **Convención:** nombres en `snake_case`, timestamps `created_at` y `updated_at` (`TIMESTAMPTZ`), dinero en `DECIMAL(12,2)`, tasas en `DECIMAL(7,4)`/`DECIMAL(10,4)`, catálogos en `VARCHAR` + `CHECK` (sin tipos `ENUM`).
+* **Motor:** PostgreSQL · **ORM:** Sequelize v6 (`underscored: true`) · **Migraciones:** `20261126000001`–`20261203000001` (15 tablas de dominio en esquema `public` + esquema `n8n`)
+* **Convención:** nombres en `snake_case`, timestamps `created_at` y `updated_at` (`TIMESTAMPTZ`), dinero en `DECIMAL(12,2)`/`DECIMAL(14,2)`, tasas en `DECIMAL(7,4)`/`DECIMAL(10,4)`, catálogos en `VARCHAR` + `CHECK` (sin tipos `ENUM`).
 
 ---
 
-## Dominio 1 — Usuarios y Deudas (`20261126000001-usuarios-y-deudas.js`)
+## Dominio 1 — Usuarios, Preferencias y Deudas (`20261126000001`, `20261127000001`, `20261202000001`, `20261203000001`)
 
 ### 1. Tabla `usuarios`
 | Columna | Tipo SQL | Nulabilidad | Default | Restricciones / Índices | Ley N.º 8968 |
@@ -22,23 +22,49 @@
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 
-### 2. Tabla `deudas_actuales`
+### 2. Tabla `preferencias_usuario` (`20261127000001-preferencias-y-avatar-usuario.js`)
+| Columna | Tipo SQL | Nulabilidad | Default | Restricciones / Índices | Ley N.º 8968 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `id` | `INTEGER` | `NOT NULL` | Auto | `PRIMARY KEY` | Interno |
+| `usuario_id` | `INTEGER` | `NOT NULL` | — | `FK -> usuarios(id) ON UPDATE CASCADE ON DELETE CASCADE`, índice único `uq_preferencias_usuario_usuario_id` | Restringido |
+| `tema` | `VARCHAR(16)` | `NOT NULL` | `'dark'` | `CHECK (tema IN ('dark','light'))` | Operativo |
+| `tamano_fuente` | `VARCHAR(16)` | `NOT NULL` | `'normal'` | `CHECK (tamano_fuente IN ('pequeno','normal','grande'))` | Operativo |
+| `daltonismo` | `VARCHAR(24)` | `NOT NULL` | `'ninguno'` | `CHECK (daltonismo IN ('ninguno','protanopia','protanomalia','deuteranopia','deuteranomalia','tritanopia','tritanomalia','acromatopsia'))` | Operativo |
+| `idioma` | `VARCHAR(8)` | `NOT NULL` | `'es'` | `CHECK (idioma IN ('es','en','ja','pt','de'))` | Operativo |
+| `cursor_interactivo` | `BOOLEAN` | `NOT NULL` | `true` | — | Operativo |
+| `fondo_animado` | `BOOLEAN` | `NOT NULL` | `true` | — | Operativo |
+| `efecto_spotlight` | `BOOLEAN` | `NOT NULL` | `true` | — | Operativo |
+| `animaciones_interfaz` | `BOOLEAN` | `NOT NULL` | `true` | — | Operativo |
+| `densidad_interfaz` | `VARCHAR(16)` | `NOT NULL` | `'comoda'` | `CHECK (densidad_interfaz IN ('comoda','compacta'))` | Operativo |
+| `avatar_mime` | `VARCHAR(32)` | `NULL` | `NULL` | `CHECK (avatar_mime IS NULL OR avatar_mime IN ('image/jpeg','image/png','image/webp'))` y coherencia mutua con `avatar_base64` | Restringido |
+| `avatar_base64` | `TEXT` | `NULL` | `NULL` | `<= 512 KB`, validado por firma binaria real; `NULL` conjunto con `avatar_mime` | Restringido |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
+| `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
+
+### 3. Tabla `deudas_actuales` (`20261126000001`, `20261202000001`, `20261203000001`)
 | Columna | Tipo SQL | Nulabilidad | Default | Restricciones / Índices | Ley N.º 8968 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `id` | `INTEGER` (IDENTITY) | `NOT NULL` | Auto | `PRIMARY KEY` | Interno |
-| `usuario_id` | `INTEGER` | `NOT NULL` | — | `FK -> usuarios(id) ON DELETE CASCADE`, índice `idx_deudas_actuales_usuario_id` | Restringido |
+| `usuario_id` | `INTEGER` | `NOT NULL` | — | `FK -> usuarios(id) ON DELETE CASCADE`, índices `idx_deudas_actuales_usuario_id`, `idx_deudas_actuales_usuario_estado` | Restringido |
 | `descripcion` | `VARCHAR(160)` | `NOT NULL` | — | — | Crediticio / Sensible |
 | `cuota_mensual` | `DECIMAL(12,2)` | `NOT NULL` | — | `CHECK (cuota_mensual > 0)` | Sensible / Crediticio |
 | `moneda` | `VARCHAR(3)` | `NOT NULL` | — | `CHECK (moneda IN ('CRC','USD'))` | Crediticio |
-| `activa` | `BOOLEAN` | `NOT NULL` | `true` | — | Crediticio |
+| `activa` | `BOOLEAN` | `NOT NULL` | `true` | `CHECK (NOT (archivada = true AND activa = true))` | Crediticio |
+| `plazo_total_meses` | `INTEGER` | `NULL` | `NULL` | `CHECK (plazo_total_meses IS NULL OR (plazo_total_meses >= 1 AND plazo_total_meses <= 600))` | Crediticio |
+| `meses_restantes` | `INTEGER` | `NULL` | `NULL` | `CHECK (meses_restantes IS NULL OR (meses_restantes >= 0 AND meses_restantes <= 600))` y `<= plazo_total_meses` | Crediticio |
+| `saldo_pendiente` | `DECIMAL(14,2)` | `NULL` | `NULL` | `CHECK (saldo_pendiente IS NULL OR saldo_pendiente >= 0)` | Sensible / Crediticio |
+| `saldo_inicial` | `DECIMAL(14,2)` | `NULL` | `NULL` | `CHECK (saldo_inicial IS NULL OR saldo_inicial >= 0)` | Sensible / Crediticio |
+| `pagos_registrados` | `INTEGER` | `NOT NULL` | `0` | `CHECK (pagos_registrados >= 0)` | Crediticio |
+| `archivada` | `BOOLEAN` | `NOT NULL` | `false` | Parte de índice `idx_deudas_actuales_usuario_estado` | Crediticio |
+| `archivada_en` | `TIMESTAMPTZ` | `NULL` | `NULL` | Fecha de liquidación/archivo automático | Operativo |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 
 ---
 
-## Dominio 2 — Créditos, Tipos de Cambio, Comercios y Comparaciones (`20261126000002-creditos-y-comercios.js`)
+## Dominio 2 — Créditos, Tipos de Cambio, Comercios y Comparaciones (`20261126000002`, `20261202000002`)
 
-### 3. Tabla `tipos_cambio`
+### 4. Tabla `tipos_cambio`
 | Columna | Tipo SQL | Nulabilidad | Default | Restricciones / Índices | Ley N.º 8968 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `id` | `INTEGER` (IDENTITY) | `NOT NULL` | Auto | `PRIMARY KEY` | Irrestricto |
@@ -49,7 +75,7 @@
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 
-### 4. Tabla `comercios_conocidos`
+### 5. Tabla `comercios_conocidos`
 | Columna | Tipo SQL | Nulabilidad | Default | Restricciones / Índices | Ley N.º 8968 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `id` | `INTEGER` (IDENTITY) | `NOT NULL` | Auto | `PRIMARY KEY` | Irrestricto |
@@ -62,7 +88,7 @@
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 
-### 5. Tabla `analisis_creditos`
+### 6. Tabla `analisis_creditos`
 | Columna | Tipo SQL | Nulabilidad | Default | Restricciones / Índices | Ley N.º 8968 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `id` | `INTEGER` (IDENTITY) | `NOT NULL` | Auto | `PRIMARY KEY` | Interno |
@@ -97,19 +123,21 @@
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 
-### 6. Tabla `simulaciones_amortizacion`
+### 7. Tabla `simulaciones_amortizacion` (`20261126000002`, `20261202000002`)
 | Columna | Tipo SQL | Nulabilidad | Default | Restricciones / Índices | Ley N.º 8968 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `id` | `INTEGER` (IDENTITY) | `NOT NULL` | Auto | `PRIMARY KEY` | Interno |
 | `analisis_id` | `INTEGER` | `NOT NULL` | — | `FK -> analisis_creditos(id) ON DELETE CASCADE`, índice `idx_simulaciones_amortizacion_analisis_id` | Crediticio |
 | `abono_extra_mensual` | `DECIMAL(12,2)` | `NOT NULL` | — | `CHECK (abono_extra_mensual > 0)` | Crediticio |
+| `penalizacion_anticipada_pct` | `DECIMAL(5,2)` | `NOT NULL` | `0` | `CHECK (penalizacion_anticipada_pct >= 0 AND penalizacion_anticipada_pct <= 50)` | Crediticio |
+| `monto_penalizacion_estimada` | `DECIMAL(14,2)` | `NOT NULL` | `0` | `CHECK (monto_penalizacion_estimada >= 0)` | Crediticio |
 | `meses_reducidos` | `INTEGER` | `NOT NULL` | — | `CHECK (meses_reducidos >= 0)` | Crediticio |
 | `intereses_ahorrados` | `DECIMAL(12,2)` | `NOT NULL` | — | `CHECK (intereses_ahorrados >= 0)` | Crediticio |
 | `estrategia_ia` | `TEXT` | `NULL` | `NULL` | Generado por Agente 4 | Crediticio |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 
-### 7. Tabla `catalogo_precios_referenciales`
+### 8. Tabla `catalogo_precios_referenciales`
 | Columna | Tipo SQL | Nulabilidad | Default | Restricciones / Índices | Ley N.º 8968 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `id` | `INTEGER` (IDENTITY) | `NOT NULL` | Auto | `PRIMARY KEY` | Irrestricto |
@@ -118,18 +146,21 @@
 | `categoria` | `VARCHAR(80)` | `NOT NULL` | — | — | Irrestricto |
 | `precio_contado` | `DECIMAL(12,2)` | `NOT NULL` | — | `CHECK (precio_contado > 0)` | Irrestricto |
 | `moneda` | `VARCHAR(3)` | `NOT NULL` | — | `CHECK (moneda IN ('CRC','USD'))` | Irrestricto |
-| `url_fuente` | `TEXT` | `NOT NULL` | — | `CHECK (url_fuente ~ '^https://')` | Irrestricto |
+| `url_fuente` | `TEXT` | `NOT NULL` | — | `CHECK (url_fuente ~ '^https://')`; URL directa a ficha individual de producto (PDP) verificada | Irrestricto |
 | `verificado_en` | `TIMESTAMPTZ` | `NOT NULL` | — | Marca `[DATO POR VALIDAR]` si > 30 días | Operativo |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 
-### 8. Tabla `comparaciones_precio`
+### 9. Tabla `comparaciones_precio` (`20261126000002`, `20261202000002`)
 | Columna | Tipo SQL | Nulabilidad | Default | Restricciones / Índices | Ley N.º 8968 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `id` | `INTEGER` (IDENTITY) | `NOT NULL` | Auto | `PRIMARY KEY` | Irrestricto |
-| `analisis_id` | `INTEGER` | `NOT NULL` | — | `FK -> analisis_creditos(id) ON DELETE CASCADE`, índice `idx_comparaciones_precio_analisis_id` | Crediticio |
+| `analisis_id` | `INTEGER` | `NOT NULL` | — | `FK -> analisis_creditos(id) ON DELETE CASCADE`, índices `idx_comparaciones_precio_analisis_id`, `idx_comparaciones_analisis_nivel` | Crediticio |
 | `catalogo_id` | `INTEGER` | `NULL` | `NULL` | `FK -> catalogo_precios_referenciales(id) ON DELETE SET NULL`, índice `idx_comparaciones_precio_catalogo_id` | Irrestricto |
 | `comercio_nombre` | `VARCHAR(120)` | `NOT NULL` | — | Instantánea histórica (excepción documentada en `AGENTS.md`) | Irrestricto |
+| `nivel_coincidencia` | `VARCHAR(20)` | `NOT NULL` | `'similar'` | `CHECK (nivel_coincidencia IN ('modelo_exacto','similar'))` | Operativo |
+| `producto_encontrado` | `VARCHAR(220)` | `NULL` | `NULL` | Título comercial verificado del artículo en tienda | Irrestricto |
+| `motivo_clasificacion` | `VARCHAR(240)` | `NULL` | `NULL` | Trazabilidad de emparejamiento del Agente 3 | Operativo |
 | `precio_contado` | `DECIMAL(12,2)` | `NOT NULL` | — | `CHECK (precio_contado > 0)` | Irrestricto |
 | `moneda` | `VARCHAR(3)` | `NOT NULL` | — | `CHECK (moneda IN ('CRC','USD'))` | Irrestricto |
 | `url_fuente` | `TEXT` | `NOT NULL` | — | `CHECK (url_fuente ~ '^https://')` | Irrestricto |
@@ -142,7 +173,7 @@
 
 ## Dominio 3 — Asesoría y Corpus RAG (`20261126000003-asesoria-y-rag.js`)
 
-### 9. Tabla `consentimientos_legales`
+### 10. Tabla `consentimientos_legales`
 | Columna | Tipo SQL | Nulabilidad | Default | Restricciones / Índices | Ley N.º 8968 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `id` | `INTEGER` (IDENTITY) | `NOT NULL` | Auto | `PRIMARY KEY` | Interno |
@@ -156,7 +187,7 @@
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 
-### 10. Tabla `casos_asesoria`
+### 11. Tabla `casos_asesoria`
 | Columna | Tipo SQL | Nulabilidad | Default | Restricciones / Índices | Ley N.º 8968 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `id` | `INTEGER` (IDENTITY) | `NOT NULL` | Auto | `PRIMARY KEY` | Interno |
@@ -169,7 +200,7 @@
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 
-### 11. Tabla `documentos_rag`
+### 12. Tabla `documentos_rag`
 | Columna | Tipo SQL | Nulabilidad | Default | Restricciones / Índices | Ley N.º 8968 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `id` | `INTEGER` (IDENTITY) | `NOT NULL` | Auto | `PRIMARY KEY` | Irrestricto |
@@ -185,7 +216,7 @@
 
 ## Dominio 4 — Gobernanza y Auditoría (`20261126000004-gobernanza-y-auditoria.js`)
 
-### 12. Tabla `bitacora_agentes_ia`
+### 13. Tabla `bitacora_agentes_ia`
 | Columna | Tipo SQL | Nulabilidad | Default | Restricciones / Índices | Ley N.º 8968 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `id` | `INTEGER` (IDENTITY) | `NOT NULL` | Auto | `PRIMARY KEY` | Interno |
@@ -201,7 +232,7 @@
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 
-### 13. Tabla `solicitudes_eliminacion`
+### 14. Tabla `solicitudes_eliminacion`
 | Columna | Tipo SQL | Nulabilidad | Default | Restricciones / Índices | Ley N.º 8968 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `id` | `INTEGER` (IDENTITY) | `NOT NULL` | Auto | `PRIMARY KEY` | Interno |
@@ -212,7 +243,7 @@
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 
-### 14. Tabla `parametros_sistema`
+### 15. Tabla `parametros_sistema`
 | Columna | Tipo SQL | Nulabilidad | Default | Restricciones / Índices | Ley N.º 8968 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `clave` | `VARCHAR(60)` | `NOT NULL` | — | `PRIMARY KEY` | Irrestricto |

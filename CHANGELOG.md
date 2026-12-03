@@ -5,9 +5,23 @@ Todos los cambios notables de este proyecto se documentarán en este archivo sig
 ## [Unreleased]
 
 ### Added
-- Especificación técnica y plan de implementación aprobados tras revisión EGM/Goldfish en `docs/designs/solon-capital.md` (11 blockers resueltos, 14 tablas en 3FN, 4 migraciones por dominio, 8 agentes sobre Groq API y 3 workflows n8n sin PII).
-- Governance Pack completado en rama `docs/governance-pack` (`AGENTS.md`, `docs/adr/0001`–`0003`, `docs/gobernanza/inventario-de-datos.md`, `docs/gobernanza/registro-de-riesgos.md` y `.github/pull_request_template.md`).
-- Archivos base de higiene y documentación operativa: `.gitignore`, `README.md`, `CHANGELOG.md`, `SECURITY.md` y `bitacora_agente.md`.
+- Especificación arquitectónica maestra en `docs/designs/solon-capital.md` y Governance Pack completo (`AGENTS.md`, ADRs `0001`–`0003`, `docs/gobernanza/inventario-de-datos.md`, `docs/gobernanza/registro-de-riesgos.md`, `.github/workflows/governance-pack.yml` y `verificar-pack.mjs`).
+- Esquema PostgreSQL 3FN completo con 15 tablas de dominio a través de 8 migraciones reversibles (`20261126000001`–`20261203000001`) sin tipos `ENUM`, añadiendo `preferencias_usuario`, ciclo de vida de `deudas_actuales` (`saldo_inicial`, `saldo_pendiente`, `plazo_total_meses`, `meses_restantes`, `pagos_registrados`, `archivada`, `archivada_en`), clasificación en `comparaciones_precio` y penalización anticipada en `simulaciones_amortizacion`.
+- Seeder `20261126000002-comercios-y-catalogo-cr.js` actualizado con 12 fichas individuales de producto (PDP) activas en Costa Rica verificadas HTTP `200` (Unimart, Walmart Costa Rica, Samsung Costa Rica e Intelec Costa Rica).
+- Backend Node.js 20 LTS + Express 4.21: motor financiero determinista (`motorFinancieroService.js`), 8 agentes IA sobre Groq (`groq-sdk`) con delimitadores anti-prompt-injection y `piiMasker.js`, Asistente Financiero Personal (`asistenteFinancieroService.js`), Consejero RAG de 2 pasos fail-closed (`ragService.js`), BCCR SDDE + Hacienda + Resend HTTPS, gestión de deudas, edición `PATCH` y eliminación `DELETE /api/analisis/:id`, baja atómica Ley N.º 8968 (`DELETE /api/cuenta`), y suite Jest + Supertest de 15 suites y 78 pruebas.
+- Orquestación asíncrona `workflows-n8n/` con Docker Compose (`n8nio/n8n:1.80.3`, esquema `n8n`), WF1 Onboarding, WF2 Cron BCCR y WF3 Baja Ley N.º 8968 con cero PII y retención máxima de 1 hora, junto a `.github/workflows/cron-bccr-diario.yml`.
+- Frontend React 19 + Vite 6 bajo Libro de Marca v3.0 (Mar Egeo, Mármol Pentélico y Oro Ático) y arquitectura `frontend-react-structure`: 18 páginas para los 4 roles (`deudor`, `asesor_financiero`, `administrador`, `auditor_gobernanza`), sesión estrictamente en memoria, Centro de Perfil Global con avatar, 5 idiomas (`es`, `en`, `ja`, `pt`, `de` con `416` llaves), 7 filtros SVG de daltonismo, 3 tamaños de fuente, pantallas HTTP `401`/`403`/`404`/`429`, ciclo de vida orbital de deudas, panel inteligente por moneda y modales de edición/eliminación de análisis.
 
 ### Changed
-- Corregida la skill `.agents/skills/bitacora-agente/` (`SKILL.md` y `scripts/append-bitacora.js`) para resolver dinámicamente hacia `./bitacora_agente.md` en la raíz de `Solon-Capital`.
+- Reforzado `comparadorComerciosAgent.js` con bloqueo de URLs de listado genérico o buscadores (`esUrlListadoGenerico`, `detectarHtmlListadoGenerico`), taxonomía ampliada de Costa Rica (`detectarCategoriaProducto`, `esAccesorioORepuesto`), validación fail-closed en `evaluarCoincidenciaProducto` y pre-filtrado estricto en respaldo SQL previo a la deduplicación por dominio.
+- Actualizada la documentación técnica de entregables (`README.md`, `SECURITY.md`, `AGENTS.md`, `docs/entregables/diagrama-er.md`, `docs/entregables/diccionario-de-datos-3fn.md` y `workflows-n8n/README.md`) reflejando el estado real del Primer Avance verificado en local.
+- Corregida la skill `.agents/skills/bitacora-agente/` (`SKILL.md` y `scripts/append-bitacora.js`) e incorporada `.agents/skills/frontend-react-structure/`.
+
+### Fixed
+- Corregida la preservación de tasa implícita al editar cuotas temporalmente incoherentes en `FormularioConfirmacionEscaneo.jsx` y desacoplado el reinicio completo entre escaneos/ediciones.
+- Corregidos ciclos de bloqueo de scroll, pérdida de signo negativo en déficit dentro de `CountUpNumero`, truncado responsivo en `.kpi-grid` e idempotencia de cierre en modales orbitales.
+- Eliminadas filas históricas de listados genéricos y categorías cruzadas en `catalogo_precios_referenciales` y `comparaciones_precio` locales.
+
+### Security
+- Endurecida la defensa anti-SSRF por DNS en cada salto de redirección HTTP dentro de `verificarUrlEnVivo`, lectura acotada `<= 24576` bytes, detección soft-404 y exclusión de categorías cruzadas/accesorios por marca compartida.
+- Validados `0` secretos reales en el índice e historial de Git y `0` alertas en `audit-web-security.mjs` tanto en `backend/` como en `frontend/`.
