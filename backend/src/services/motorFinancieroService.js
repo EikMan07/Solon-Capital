@@ -238,7 +238,8 @@ function simularAbonoExtra(
   tasaInicialAnual,
   tasaEscalonadaAnual,
   mesInicioEscalonada,
-  abonoExtraMensual
+  abonoExtraMensual,
+  penalizacionAnticipadaPct = 0
 ) {
   const principalVal = asegurarNumero(principal, 'principal');
   const meses = asegurarNumero(plazoMeses, 'plazoMeses');
@@ -248,6 +249,14 @@ function simularAbonoExtra(
   if (principalVal <= 0 || !Number.isInteger(meses) || meses <= 0 || tasa1 < 0 || abonoExtra < 0) {
     throw new ValidationError('Parametros invalidos para simular abono extra.', 'SIMULACION_INVALIDA');
   }
+
+  const pctPenalizacion =
+    penalizacionAnticipadaPct !== null &&
+    penalizacionAnticipadaPct !== undefined &&
+    penalizacionAnticipadaPct !== '' &&
+    Number.isFinite(Number(penalizacionAnticipadaPct))
+      ? Math.min(50, Math.max(0, Number(penalizacionAnticipadaPct)))
+      : 0;
 
   const tieneEscalonada =
     mesInicioEscalonada !== undefined &&
@@ -287,6 +296,7 @@ function simularAbonoExtra(
 
   let saldo = principalVal;
   let interesesConAbonoRaw = 0;
+  let totalAbonoExtraAplicado = 0;
   let mesCancelacion = 0;
 
   for (let mes = 1; mes <= meses && saldo > 0.005; mes += 1) {
@@ -296,7 +306,10 @@ function simularAbonoExtra(
     interesesConAbonoRaw += interesMes;
 
     const amortizacionOrdinaria = Math.max(0, cuotaOrdinaria - interesMes);
-    const pagoCapital = Math.min(saldo, amortizacionOrdinaria + abonoExtra);
+    const saldoDespuesOrdinario = Math.max(0, saldo - amortizacionOrdinaria);
+    const extraAplicadoMes = Math.min(saldoDespuesOrdinario, abonoExtra);
+    totalAbonoExtraAplicado += extraAplicadoMes;
+    const pagoCapital = Math.min(saldo, amortizacionOrdinaria + extraAplicadoMes);
     saldo -= pagoCapital;
     mesCancelacion = mes;
   }
@@ -306,11 +319,26 @@ function simularAbonoExtra(
   const interesesAhorrados = redondearHalfUp(Math.max(0, interesesSinAbono - interesesConAbono), 2);
   const mesesReducidos = Math.max(0, meses - mesCancelacion);
 
+  const penalizacionRedondeada = redondearHalfUp(pctPenalizacion, 2);
+  const montoPenalizacionEstimada = redondearHalfUp(
+    totalAbonoExtraAplicado * (penalizacionRedondeada / 100),
+    2
+  );
+  const ahorroNetoIntereses = redondearHalfUp(
+    interesesAhorrados - montoPenalizacionEstimada,
+    2
+  );
+  const convieneAbonoNeto = ahorroNetoIntereses > 0;
+
   return {
     mesCancelacion,
     mesesReducidos,
     interesesConAbono,
     interesesAhorrados,
+    penalizacion_anticipada_pct: penalizacionRedondeada,
+    monto_penalizacion_estimada: montoPenalizacionEstimada,
+    ahorro_neto_intereses: ahorroNetoIntereses,
+    conviene_abono_neto: convieneAbonoNeto,
   };
 }
 
@@ -376,7 +404,7 @@ function calcularCapacidadPago({
 
   let deudasMensualesRaw = 0;
   for (const deuda of deudasActuales) {
-    if (deuda && deuda.activa !== false) {
+    if (deuda && deuda.activa !== false && deuda.archivada !== true) {
       const monto = asegurarNumero(deuda.cuota_mensual, 'deuda.cuota_mensual');
       const monedaDeuda = deuda.moneda || monedaPerfil;
       deudasMensualesRaw += convertirMoneda(monto, monedaDeuda, monedaPerfil, tipoCambio);
@@ -407,6 +435,7 @@ module.exports = {
   normalizarCuotaMensual,
   calcularCostoTotal,
   despejarTirImplicita,
+  calcularCuotaAnualidad,
   proyectarTasaEscalonada,
   simularAbonoExtra,
   convertirMoneda,

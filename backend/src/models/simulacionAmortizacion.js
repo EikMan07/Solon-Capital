@@ -29,6 +29,18 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: false,
         validate: { min: 0 },
       },
+      penalizacion_anticipada_pct: {
+        type: DataTypes.DECIMAL(5, 2),
+        allowNull: false,
+        defaultValue: 0,
+        validate: { min: 0, max: 50 },
+      },
+      monto_penalizacion_estimada: {
+        type: DataTypes.DECIMAL(14, 2),
+        allowNull: false,
+        defaultValue: 0,
+        validate: { min: 0 },
+      },
       estrategia_ia: {
         type: DataTypes.TEXT,
         allowNull: true,

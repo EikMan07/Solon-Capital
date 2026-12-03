@@ -5,19 +5,21 @@ const { establecerCookieSesion, limpiarCookieSesion } = require('../utils/cookie
 const authService = require('../services/authService');
 
 const registro = asyncHandler(async (req, res) => {
-  const { usuario, sesionToken, csrfToken } = await authService.registrarUsuario(req.body);
+  const { usuario, sesionToken, csrfToken, preferencias, avatar_data_url } =
+    await authService.registrarUsuario(req.body);
   establecerCookieSesion(res, sesionToken);
-  return res.status(201).json({ usuario, csrfToken });
+  return res.status(201).json({ usuario, csrfToken, preferencias, avatar_data_url });
 });
 
 const login = asyncHandler(async (req, res) => {
-  const { usuario, sesionToken, csrfToken } = await authService.iniciarSesion(req.body);
+  const { usuario, sesionToken, csrfToken, preferencias, avatar_data_url } =
+    await authService.iniciarSesion(req.body);
   establecerCookieSesion(res, sesionToken);
-  return res.status(200).json({ usuario, csrfToken });
+  return res.status(200).json({ usuario, csrfToken, preferencias, avatar_data_url });
 });
 
 const yo = asyncHandler(async (req, res) => {
-  const sesion = authService.obtenerSesionActual(req.usuario);
+  const sesion = await authService.obtenerSesionActual(req.usuario);
   return res.status(200).json(sesion);
 });
 

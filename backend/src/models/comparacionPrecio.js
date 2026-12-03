@@ -50,6 +50,20 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: false,
         defaultValue: false,
       },
+      nivel_coincidencia: {
+        type: DataTypes.STRING(20),
+        allowNull: false,
+        defaultValue: 'similar',
+        validate: { isIn: [['modelo_exacto', 'similar']] },
+      },
+      producto_encontrado: {
+        type: DataTypes.STRING(220),
+        allowNull: true,
+      },
+      motivo_clasificacion: {
+        type: DataTypes.STRING(240),
+        allowNull: true,
+      },
     },
     {
       sequelize,

@@ -15,6 +15,23 @@ function escaparHtml(texto) {
     .replace(/'/g, '&#39;');
 }
 
+function envolverHtmlCorreo(titulo, contenidoHtml) {
+  const tituloSeguro = escaparHtml(titulo);
+  return `<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>${tituloSeguro}</title>
+  </head>
+  <body style="margin: 0; padding: 24px; background-color: #F4F6F9; font-family: Inter, Arial, sans-serif; color: #0F2942;">
+    <div style="background-color: #FFFFFF; border: 1px solid #D9E2EC; border-radius: 10px; max-width: 560px; margin: 0 auto; padding: 24px;">
+      ${contenidoHtml}
+    </div>
+  </body>
+</html>`;
+}
+
 async function enviarCorreoResend({ to, subject, html }) {
   const apiKey = process.env.EMAIL_API_KEY;
   if (!apiKey) {
@@ -64,35 +81,33 @@ async function enviarCorreoResend({ to, subject, html }) {
 
 async function enviarCorreoBienvenida(email, nombre) {
   const nombreSeguro = escaparHtml(nombre || 'Usuario');
-  const html = `
-    <div style="font-family: Inter, Arial, sans-serif; color: #0F2942; max-width: 560px; margin: 0 auto;">
-      <h2 style="color: #0F2942;">Bienvenido a Solon Capital</h2>
-      <p>Hola ${nombreSeguro},</p>
-      <p>Tu cuenta en <strong>Solon Capital</strong> fue creada correctamente bajo tu consentimiento expreso conforme a la Ley N.º 8968 de Costa Rica.</p>
-      <p>Puedes revisar tu capacidad real de pago, analizar cuotas y gestionar tus preferencias de privacidad en cualquier momento.</p>
-    </div>
-  `;
+  const html = envolverHtmlCorreo(
+    'Bienvenido a Solón Capital',
+    `<h2 style="color: #0F2942; margin-top: 0;">Bienvenido a Solón Capital</h2>
+     <p>Hola ${nombreSeguro},</p>
+     <p>Tu cuenta en <strong>Solón Capital</strong> fue creada correctamente bajo tu consentimiento expreso conforme a la Ley N.º 8968 de Costa Rica.</p>
+     <p>Puedes revisar tu capacidad real de pago, analizar cuotas y gestionar tus preferencias de privacidad en cualquier momento.</p>`
+  );
 
   return enviarCorreoResend({
     to: email,
-    subject: 'Bienvenido a Solon Capital',
+    subject: 'Bienvenido a Solón Capital',
     html,
   });
 }
 
 async function enviarCorreoConfirmacionBaja(email, nombre) {
   const nombreSeguro = escaparHtml(nombre || 'Usuario');
-  const html = `
-    <div style="font-family: Inter, Arial, sans-serif; color: #0F2942; max-width: 560px; margin: 0 auto;">
-      <h2 style="color: #0F2942;">Confirmacion de eliminacion de cuenta</h2>
-      <p>Hola ${nombreSeguro},</p>
-      <p>Confirmamos que tu cuenta y tus datos personales fueron eliminados y anonimizados en <strong>Solon Capital</strong> conforme al derecho de supresion de la Ley N.º 8968.</p>
-    </div>
-  `;
+  const html = envolverHtmlCorreo(
+    'Confirmación de baja definitiva - Solón Capital',
+    `<h2 style="color: #0F2942; margin-top: 0;">Confirmación de eliminación de cuenta</h2>
+     <p>Hola ${nombreSeguro},</p>
+     <p>Confirmamos que tu cuenta y tus datos personales fueron eliminados y anonimizados en <strong>Solón Capital</strong> conforme al derecho de supresión de la Ley N.º 8968.</p>`
+  );
 
   return enviarCorreoResend({
     to: email,
-    subject: 'Confirmacion de baja definitiva - Solon Capital',
+    subject: 'Confirmación de baja definitiva - Solón Capital',
     html,
   });
 }
@@ -100,19 +115,22 @@ async function enviarCorreoConfirmacionBaja(email, nombre) {
 async function enviarAlertaCambiaria(email, nombre, { fecha, compra_usd, venta_usd, variacion_pct }) {
   const nombreSeguro = escaparHtml(nombre || 'Usuario');
   const fechaSegura = escaparHtml(fecha);
-  const html = `
-    <div style="font-family: Inter, Arial, sans-serif; color: #0F2942; max-width: 560px; margin: 0 auto;">
-      <h2 style="color: #0F2942;">Alerta cambiaria BCCR - Solon Capital</h2>
-      <p>Hola ${nombreSeguro},</p>
-      <p>El tipo de cambio de venta del dolar (USD) registrado por el BCCR el <strong>${fechaSegura}</strong> presento una variacion de <strong>${Number(variacion_pct)}%</strong>.</p>
-      <p>Compra USD: <strong>${Number(compra_usd)} CRC</strong> | Venta USD: <strong>${Number(venta_usd)} CRC</strong>.</p>
-      <p>Si posees obligaciones activas en dolares y recibes ingresos en colones, te recomendamos revisar tu capacidad de pago proyectada.</p>
-    </div>
-  `;
+  const compraFormateada = Number.isFinite(Number(compra_usd)) ? Number(compra_usd).toFixed(2) : '0.00';
+  const ventaFormateada = Number.isFinite(Number(venta_usd)) ? Number(venta_usd).toFixed(2) : '0.00';
+  const variacionFormateada = Number.isFinite(Number(variacion_pct)) ? Number(variacion_pct).toFixed(2) : '0.00';
+
+  const html = envolverHtmlCorreo(
+    'Alerta de variación cambiaria BCCR - Solón Capital',
+    `<h2 style="color: #0F2942; margin-top: 0;">Alerta cambiaria BCCR - Solón Capital</h2>
+     <p>Hola ${nombreSeguro},</p>
+     <p>El tipo de cambio de venta del dólar (USD) registrado por el BCCR el <strong>${fechaSegura}</strong> presentó una variación de <strong>${variacionFormateada}%</strong>.</p>
+     <p>Compra USD: <strong>${compraFormateada} CRC</strong> | Venta USD: <strong>${ventaFormateada} CRC</strong>.</p>
+     <p>Si posees obligaciones activas en dólares y recibes ingresos en colones, te recomendamos revisar tu capacidad de pago proyectada.</p>`
+  );
 
   return enviarCorreoResend({
     to: email,
-    subject: 'Alerta de variacion cambiaria BCCR - Solon Capital',
+    subject: 'Alerta de variación cambiaria BCCR - Solón Capital',
     html,
   });
 }

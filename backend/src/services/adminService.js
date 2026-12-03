@@ -95,7 +95,7 @@ async function sincronizarBccrYAlertar() {
   let alertasEnviadas = 0;
   if (Math.abs(variacionPct) >= umbralPct) {
     const deudasUsd = await DeudaActual.findAll({
-      where: { activa: true, moneda: 'USD' },
+      where: { activa: true, archivada: false, moneda: 'USD' },
       include: [
         {
           model: Usuario,

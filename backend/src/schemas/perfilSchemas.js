@@ -19,6 +19,9 @@ const crearDeudaSchema = z
     cuota_mensual: z.number().positive('La cuota mensual debe ser mayor a 0').finite(),
     moneda: z.enum(['CRC', 'USD']),
     activa: z.boolean().optional().default(true),
+    plazo_total_meses: z.number().int().min(1).max(600).nullable().optional(),
+    meses_restantes: z.number().int().min(0).max(600).nullable().optional(),
+    saldo_pendiente: z.number().finite().min(0).max(999999999999.99).nullable().optional(),
   })
   .strict();
 
@@ -28,11 +31,24 @@ const actualizarDeudaSchema = z
     cuota_mensual: z.number().positive('La cuota mensual debe ser mayor a 0').finite().optional(),
     moneda: z.enum(['CRC', 'USD']).optional(),
     activa: z.boolean().optional(),
+    plazo_total_meses: z.number().int().min(1).max(600).nullable().optional(),
+    meses_restantes: z.number().int().min(0).max(600).nullable().optional(),
+    saldo_pendiente: z.number().finite().min(0).max(999999999999.99).nullable().optional(),
+    archivada: z.boolean().optional(),
   })
   .strict()
   .refine((data) => Object.keys(data).length > 0, {
     message: 'Debe enviar al menos un campo de deuda para actualizar',
   });
+
+const registrarPagoDeudaSchema = z.preprocess(
+  (val) => (val === undefined || val === null ? {} : val),
+  z
+    .object({
+      monto_pago: z.number().finite().positive().max(999999999999.99).optional(),
+    })
+    .strict()
+);
 
 const idParamSchema = z
   .object({
@@ -44,5 +60,6 @@ module.exports = {
   actualizarPerfilSchema,
   crearDeudaSchema,
   actualizarDeudaSchema,
+  registrarPagoDeudaSchema,
   idParamSchema,
 };

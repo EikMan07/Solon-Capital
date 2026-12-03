@@ -34,6 +34,41 @@ module.exports = (sequelize, DataTypes) => {
         allowNull: false,
         defaultValue: true,
       },
+      plazo_total_meses: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+        validate: { min: 1, max: 600 },
+      },
+      meses_restantes: {
+        type: DataTypes.INTEGER,
+        allowNull: true,
+        validate: { min: 0, max: 600 },
+      },
+      saldo_inicial: {
+        type: DataTypes.DECIMAL(14, 2),
+        allowNull: true,
+        validate: { min: 0 },
+      },
+      saldo_pendiente: {
+        type: DataTypes.DECIMAL(14, 2),
+        allowNull: true,
+        validate: { min: 0 },
+      },
+      pagos_registrados: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 0,
+        validate: { min: 0 },
+      },
+      archivada: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false,
+      },
+      archivada_en: {
+        type: DataTypes.DATE,
+        allowNull: true,
+      },
     },
     {
       sequelize,

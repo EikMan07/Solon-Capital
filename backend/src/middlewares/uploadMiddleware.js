@@ -4,6 +4,7 @@ const multer = require('multer');
 const { ValidationError } = require('../utils/errors');
 
 const MAX_IMAGEN_BYTES = Math.floor(1.5 * 1024 * 1024);
+const MAX_AVATAR_BYTES = 512 * 1024;
 
 const uploadImagen = multer({
   storage: multer.memoryStorage(),
@@ -12,6 +13,14 @@ const uploadImagen = multer({
     files: 1,
   },
 }).single('imagen');
+
+const uploadAvatar = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: MAX_AVATAR_BYTES,
+    files: 1,
+  },
+}).single('avatar');
 
 function detectarMimePorMagicBytes(buffer) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 12) {
@@ -68,9 +77,35 @@ function validarMagicBytesImagen(req, res, next) {
   return next();
 }
 
+/**
+ * Valida la firma binaria real (magic bytes) de la foto de perfil (JPEG, PNG o WebP; nunca SVG).
+ */
+function validarMagicBytesAvatar(req, res, next) {
+  if (!req.file || !Buffer.isBuffer(req.file.buffer) || req.file.buffer.length === 0) {
+    return next(new ValidationError('Debe adjuntar una imagen en el campo "avatar".', 'AVATAR_REQUERIDO'));
+  }
+
+  const mimeReal = detectarMimePorMagicBytes(req.file.buffer);
+  if (!mimeReal) {
+    req.file.buffer = null;
+    return next(
+      new ValidationError(
+        'El archivo no corresponde a una imagen JPEG, PNG o WebP valida.',
+        'AVATAR_FORMATO_INVALIDO'
+      )
+    );
+  }
+
+  req.imagenMimeDetectado = mimeReal;
+  return next();
+}
+
 module.exports = {
   uploadImagen,
   validarMagicBytesImagen,
+  uploadAvatar,
+  validarMagicBytesAvatar,
   detectarMimePorMagicBytes,
   MAX_IMAGEN_BYTES,
+  MAX_AVATAR_BYTES,
 };

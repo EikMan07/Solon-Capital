@@ -4,8 +4,9 @@ const { getEnv } = require('../config/env');
 const { TipoCambio } = require('../models');
 const { ExternalServiceError } = require('../utils/errors');
 
-const BCCR_WS_URL =
-  'https://gee.bccr.fi.cr/Indicadores/Suscripciones/WS/wsindicadoreseconomicos.asmx/ObtenerIndicadoresEconomicosXML';
+const BCCR_SDDE_BASE_URL =
+  'https://apim.bccr.fi.cr/SDDE/api/Bccr.GE.SDDE.Publico.Indicadores.API/indicadoresEconomicos';
+const HACIENDA_TC_URL = 'https://api.hacienda.go.cr/indicadores/tc/dolar';
 const INDICADOR_COMPRA = '317';
 const INDICADOR_VENTA = '318';
 const TIMEOUT_BCCR_MS = 4000;
@@ -20,48 +21,58 @@ function obtenerFechasCostaRica(ahora = new Date()) {
   });
   const fechaIso = formatter.format(ahora); // YYYY-MM-DD
   const [anio, mes, dia] = fechaIso.split('-');
+
+  const inicioVentana = new Date(ahora.getTime() - 3 * 24 * 60 * 60 * 1000);
+  const fechaInicioIso = formatter.format(inicioVentana);
+  const [anioIni, mesIni, diaIni] = fechaInicioIso.split('-');
+
   return {
     fechaIso,
     fechaDdMmYyyy: `${dia}/${mes}/${anio}`,
+    fechaYyyyMmDd: `${anio}/${mes}/${dia}`,
+    fechaInicioVentanaYyyyMmDd: `${anioIni}/${mesIni}/${diaIni}`,
   };
 }
 
-async function consultarIndicadorBccr(indicador, fechaDdMmYyyy, { BCCR_EMAIL, BCCR_TOKEN }) {
+async function consultarIndicadorBccrSdde(indicador, fechaInicioYyyyMmDd, fechaFinYyyyMmDd, { BCCR_TOKEN }) {
   const params = new URLSearchParams({
-    Indicador: indicador,
-    FechaInicio: fechaDdMmYyyy,
-    FechaFinal: fechaDdMmYyyy,
-    Nombre: 'SolonCapital',
-    SubNiveles: 'N',
-    CorreoElectronico: BCCR_EMAIL,
-    Token: BCCR_TOKEN,
+    fechaInicio: fechaInicioYyyyMmDd,
+    fechaFin: fechaFinYyyyMmDd,
+    idioma: 'ES',
   });
 
+  const url = `${BCCR_SDDE_BASE_URL}/${indicador}/series?${params.toString()}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_BCCR_MS);
 
   try {
-    const response = await fetch(`${BCCR_WS_URL}?${params.toString()}`, {
+    const response = await fetch(url, {
       method: 'GET',
+      headers: {
+        Authorization: `Bearer ${BCCR_TOKEN}`,
+        Accept: 'application/json',
+      },
       signal: controller.signal,
     });
 
     if (!response.ok) {
-      throw new ExternalServiceError(`BCCR respondio HTTP ${response.status}.`, 502, 'BCCR_HTTP_ERROR');
+      throw new ExternalServiceError(`BCCR SDDE respondio HTTP ${response.status}.`, 502, 'BCCR_HTTP_ERROR');
     }
 
-    const xml = await response.text();
-    const match = xml.match(/<(?:[\w-]+:)?NUM_VALOR>\s*([\d.]+)\s*<\/(?:[\w-]+:)?NUM_VALOR>/i);
-    if (!match) {
-      throw new ExternalServiceError('Respuesta XML de BCCR sin NUM_VALOR valido.', 502, 'BCCR_XML_INVALIDO');
+    const payload = await response.json();
+    const indicadorData = Array.isArray(payload?.datos) ? payload.datos[0] : null;
+    const series = Array.isArray(indicadorData?.series) ? indicadorData.series : [];
+
+    const validas = series
+      .filter((item) => Number.isFinite(Number(item?.valorDatoPorPeriodo)) && Number(item.valorDatoPorPeriodo) > 0)
+      .sort((a, b) => String(a.fecha || '').localeCompare(String(b.fecha || '')));
+
+    if (!payload?.estado || validas.length === 0) {
+      throw new ExternalServiceError('Respuesta JSON de BCCR SDDE sin series validas.', 502, 'BCCR_JSON_INVALIDO');
     }
 
-    const valor = Number.parseFloat(match[1]);
-    if (!Number.isFinite(valor) || valor <= 0) {
-      throw new ExternalServiceError('Valor numerico de BCCR invalido.', 502, 'BCCR_VALOR_INVALIDO');
-    }
-
-    return Number(valor.toFixed(4));
+    const ultimoValor = Number(validas[validas.length - 1].valorDatoPorPeriodo);
+    return Number(ultimoValor.toFixed(4));
   } catch (err) {
     if (err instanceof ExternalServiceError) {
       throw err;
@@ -75,20 +86,95 @@ async function consultarIndicadorBccr(indicador, fechaDdMmYyyy, { BCCR_EMAIL, BC
   }
 }
 
+async function consultarTipoCambioHacienda() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_BCCR_MS);
+
+  try {
+    const response = await fetch(HACIENDA_TC_URL, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      throw new ExternalServiceError(
+        `API Hacienda tipo de cambio respondio HTTP ${response.status}.`,
+        502,
+        'HACIENDA_TC_HTTP_ERROR'
+      );
+    }
+
+    const data = await response.json();
+    const compra = Number(data?.compra?.valor);
+    const venta = Number(data?.venta?.valor);
+
+    if (!Number.isFinite(compra) || compra <= 0 || !Number.isFinite(venta) || venta <= 0) {
+      throw new ExternalServiceError(
+        'Respuesta de Hacienda sin compra/venta validos.',
+        502,
+        'HACIENDA_TC_INVALIDO'
+      );
+    }
+
+    return {
+      compraUsd: Number(compra.toFixed(4)),
+      ventaUsd: Number(venta.toFixed(4)),
+    };
+  } catch (err) {
+    if (err instanceof ExternalServiceError) {
+      throw err;
+    }
+    if (err?.name === 'AbortError') {
+      throw new ExternalServiceError(
+        'Tiempo de espera agotado consultando respaldo de tipo de cambio en Hacienda (4 s).',
+        503,
+        'HACIENDA_TC_TIMEOUT'
+      );
+    }
+    throw new ExternalServiceError(
+      'Error de red al consultar respaldo de tipo de cambio en Hacienda.',
+      503,
+      'HACIENDA_TC_RED_ERROR'
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function sincronizarTipoCambioDiario(fechaReferencia = new Date()) {
   const env = getEnv();
-  const { fechaIso, fechaDdMmYyyy } = obtenerFechasCostaRica(fechaReferencia);
+  const { fechaIso, fechaYyyyMmDd, fechaInicioVentanaYyyyMmDd } = obtenerFechasCostaRica(fechaReferencia);
 
-  const [compraUsd, ventaUsd] = await Promise.all([
-    consultarIndicadorBccr(INDICADOR_COMPRA, fechaDdMmYyyy, env),
-    consultarIndicadorBccr(INDICADOR_VENTA, fechaDdMmYyyy, env),
-  ]);
+  let compraUsd;
+  let ventaUsd;
+  let fuente = 'BCCR';
+
+  try {
+    [compraUsd, ventaUsd] = await Promise.all([
+      consultarIndicadorBccrSdde(INDICADOR_COMPRA, fechaInicioVentanaYyyyMmDd, fechaYyyyMmDd, env),
+      consultarIndicadorBccrSdde(INDICADOR_VENTA, fechaInicioVentanaYyyyMmDd, fechaYyyyMmDd, env),
+    ]);
+  } catch (errBccr) {
+    try {
+      const respaldo = await consultarTipoCambioHacienda();
+      compraUsd = respaldo.compraUsd;
+      ventaUsd = respaldo.ventaUsd;
+      fuente = 'HACIENDA_BCCR';
+    } catch (errHacienda) {
+      throw new ExternalServiceError(
+        `No fue posible sincronizar tipo de cambio (BCCR: ${errBccr.code || 'ERROR'}, Hacienda: ${errHacienda.code || 'ERROR'}).`,
+        503,
+        'TIPO_CAMBIO_SYNC_FALLIDA'
+      );
+    }
+  }
 
   await TipoCambio.upsert({
     fecha: fechaIso,
     compra_usd: compraUsd,
     venta_usd: ventaUsd,
-    fuente: 'BCCR',
+    fuente,
   });
 
   const registro = await TipoCambio.findOne({ where: { fecha: fechaIso } });
@@ -123,6 +209,7 @@ async function obtenerTipoCambioVigente(ahora = new Date()) {
 
 module.exports = {
   obtenerFechasCostaRica,
+  consultarTipoCambioHacienda,
   sincronizarTipoCambioDiario,
   sincronizarTipoCambioBccr: sincronizarTipoCambioDiario,
   obtenerTipoCambioVigente,

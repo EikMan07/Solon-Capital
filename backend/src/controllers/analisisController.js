@@ -34,6 +34,18 @@ const obtenerPorId = asyncHandler(async (req, res) => {
   return res.status(200).json({ analisis });
 });
 
+const actualizar = asyncHandler(async (req, res) => {
+  const analisisId = Number(req.params.id);
+  const resultado = await analisisService.actualizarAnalisis(req.usuario, analisisId, req.body);
+  return res.status(200).json(resultado);
+});
+
+const eliminar = asyncHandler(async (req, res) => {
+  const analisisId = Number(req.params.id);
+  const resultado = await analisisService.eliminarAnalisis(req.usuario.id, analisisId);
+  return res.status(200).json(resultado);
+});
+
 const resumenSalud = asyncHandler(async (req, res) => {
   const analisisId = Number(req.params.id);
   const resultado = await analisisService.generarResumenSalud(req.usuario, analisisId);
@@ -61,7 +73,8 @@ const simularAmortizacion = asyncHandler(async (req, res) => {
   const resultado = await analisisService.simularAmortizacionAnalisis(
     req.usuario,
     analisisId,
-    req.body.abono_extra_mensual
+    req.body.abono_extra_mensual,
+    req.body.penalizacion_anticipada_pct
   );
   return res.status(201).json(resultado);
 });
@@ -71,6 +84,8 @@ module.exports = {
   calcular,
   listar,
   obtenerPorId,
+  actualizar,
+  eliminar,
   resumenSalud,
   auditarClausulas,
   compararPrecios,

@@ -203,4 +203,86 @@ describe('motorFinancieroService - Worked Examples SDD y cobertura determinista'
       })
     ).toThrow(ValidationError);
   });
+
+  test('Parte 3: simularAbonoExtra con penalizacion por pago anticipado (0%, 5% y penalizacion alta) y extractor Agente 2', () => {
+    const {
+      extraerPorcentajePenalizacionTexto,
+      construirRespaldoAuditor,
+    } = require('../../src/services/ia/auditorContratosAgent');
+
+    // 1. Caso 0% penalizacion (retrocompatible)
+    const simSinMulta = motor.simularAbonoExtra(400000, 18, 41.09, null, null, 15000, 0);
+    expect(simSinMulta.penalizacion_anticipada_pct).toBe(0);
+    expect(simSinMulta.monto_penalizacion_estimada).toBe(0);
+    expect(simSinMulta.ahorro_neto_intereses).toBe(simSinMulta.interesesAhorrados);
+    expect(simSinMulta.conviene_abono_neto).toBe(true);
+
+    // 2. Caso real 5% penalizacion (15,000 extra sobre 400,000 al 41.09%)
+    const sim5Pct = motor.simularAbonoExtra(400000, 18, 41.09, null, null, 15000, 5);
+    expect(sim5Pct.penalizacion_anticipada_pct).toBe(5);
+    expect(sim5Pct.monto_penalizacion_estimada).toBeGreaterThan(0);
+    expect(sim5Pct.ahorro_neto_intereses).toBe(
+      Number((sim5Pct.interesesAhorrados - sim5Pct.monto_penalizacion_estimada).toFixed(2))
+    );
+    expect(sim5Pct.ahorro_neto_intereses).toBeLessThan(sim5Pct.interesesAhorrados);
+
+    // 3. Penalizacion alta (30%) supera el ahorro bruto en tasa baja -> conviene_abono_neto: false
+    const simNoConviene = motor.simularAbonoExtra(500000, 12, 8, null, null, 40000, 30);
+    expect(simNoConviene.ahorro_neto_intereses).toBeLessThanOrEqual(0);
+    expect(simNoConviene.conviene_abono_neto).toBe(false);
+
+    // 4. Extractor determinista de penalizacion en clausulas (Agente 2) y casos adversarios
+    expect(
+      extraerPorcentajePenalizacionTexto(
+        'Tasa promocional del 18% anual durante 6 meses, luego tasa corriente del 41.5% anual, IVA 13% y comision por liquidacion anticipada del 5% sobre capital.'
+      )
+    ).toBe(5);
+    expect(extraerPorcentajePenalizacionTexto('Penalizacion por pago anticipado del 2.5%.')).toBe(2.5);
+    expect(extraerPorcentajePenalizacionTexto('Aplica comision por cancelacion adelantada del 3,5%.')).toBe(3.5);
+    expect(
+      extraerPorcentajePenalizacionTexto('Sin penalizacion por pago anticipado aunque la tasa anual es del 32%.')
+    ).toBeNull();
+    expect(
+      extraerPorcentajePenalizacionTexto('0% de penalizacion por cancelacion anticipada; tasa anual del 24%.')
+    ).toBeNull();
+    expect(extraerPorcentajePenalizacionTexto('Tasa anual del 28% con seguro obligatorio del 4%.')).toBeNull();
+
+    const respaldoPositivo = construirRespaldoAuditor('Incluye comision por liquidacion anticipada del 5%.');
+    expect(respaldoPositivo.riesgo_penalizacion_anticipada).toBe(true);
+    expect(respaldoPositivo.porcentaje_penalizacion_detectado).toBe(5);
+
+    const respaldoNegado = construirRespaldoAuditor('Sin penalizacion por pago anticipado aunque la tasa es 32%.');
+    expect(respaldoNegado.riesgo_penalizacion_anticipada).toBe(false);
+    expect(respaldoNegado.porcentaje_penalizacion_detectado).toBeNull();
+
+    // 5. Penalizacion 25% y 50% en tasa baja 6% con respaldo Agente 4 advirtiendo que supera ahorro + schema estricto
+    const sim25 = motor.simularAbonoExtra(400000, 18, 41.09, null, null, 15000, 25);
+    expect(sim25.penalizacion_anticipada_pct).toBe(25);
+    expect(sim25.monto_penalizacion_estimada).toBeGreaterThan(0);
+
+    const sim50Excesiva = motor.simularAbonoExtra(500000, 12, 6, null, null, 40000, 50);
+    expect(sim50Excesiva.penalizacion_anticipada_pct).toBe(50);
+    expect(sim50Excesiva.ahorro_neto_intereses).toBeLessThan(0);
+    expect(sim50Excesiva.conviene_abono_neto).toBe(false);
+
+    const { construirRespaldoEstratega } = require('../../src/services/ia/estrategaAmortizacionAgent');
+    const avisoEstratega = construirRespaldoEstratega({
+      moneda: 'CRC',
+      abonoExtraMensual: 40000,
+      mesesReducidos: sim50Excesiva.mesesReducidos,
+      interesesAhorrados: sim50Excesiva.interesesAhorrados,
+      penalizacionAnticipadaPct: sim50Excesiva.penalizacion_anticipada_pct,
+      montoPenalizacionEstimada: sim50Excesiva.monto_penalizacion_estimada,
+      ahorroNetoIntereses: sim50Excesiva.ahorro_neto_intereses,
+      convieneAbonoNeto: sim50Excesiva.conviene_abono_neto,
+      deficitFlujo: false,
+    });
+    expect(avisoEstratega.recomendacion_principal.toLowerCase()).toContain('supera');
+
+    const { simularAmortizacionSchema } = require('../../src/schemas/analisisSchemas');
+    expect(simularAmortizacionSchema.safeParse({ abono_extra_mensual: 15000, penalizacion_anticipada_pct: -1 }).success).toBe(false);
+    expect(simularAmortizacionSchema.safeParse({ abono_extra_mensual: 15000, penalizacion_anticipada_pct: 50.01 }).success).toBe(false);
+    expect(simularAmortizacionSchema.safeParse({ abono_extra_mensual: 15000, penalizacion_anticipada_pct: Number.NaN }).success).toBe(false);
+    expect(simularAmortizacionSchema.safeParse({ abono_extra_mensual: 15000, extra_field: true }).success).toBe(false);
+  });
 });

@@ -29,6 +29,12 @@ const actualizarDeuda = asyncHandler(async (req, res) => {
   return res.status(200).json({ deuda });
 });
 
+const registrarPagoDeuda = asyncHandler(async (req, res) => {
+  const deudaId = Number(req.params.id);
+  const resultado = await perfilService.registrarPagoDeuda(req.usuario.id, deudaId, req.body);
+  return res.status(200).json(resultado);
+});
+
 const eliminarDeuda = asyncHandler(async (req, res) => {
   const deudaId = Number(req.params.id);
   await perfilService.eliminarDeuda(req.usuario.id, deudaId);
@@ -41,5 +47,6 @@ module.exports = {
   listarDeudas,
   crearDeuda,
   actualizarDeuda,
+  registrarPagoDeuda,
   eliminarDeuda,
 };

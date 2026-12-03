@@ -13,6 +13,7 @@ const router = express.Router();
 router.post('/registro', rateLimitAuth, validar({ body: registroSchema }), authController.registro);
 router.post('/login', rateLimitAuth, validar({ body: loginSchema }), authController.login);
 router.get('/yo', authMiddleware, authController.yo);
+router.get('/me', authMiddleware, authController.yo);
 router.post('/logout', authMiddleware, verificarCsrf, authController.logout);
 
 module.exports = router;

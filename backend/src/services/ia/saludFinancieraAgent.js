@@ -3,30 +3,36 @@
 const { getEnv } = require('../../config/env');
 const { AGENTES_TEXTO_CONFIG } = require('./agentesConfig');
 const { ejecutarAgenteTexto, registrarBitacoraIa } = require('./groqClient');
+const { formatearMonto, formatearPorcentaje } = require('../../utils/formatters');
 
 const DESCRIPCION_TRAMOS = Object.freeze({
-  saludable: 'tramo saludable (hasta 25.00%)',
-  precaucion: 'tramo de precaucion (entre 25.01% y 35.00%)',
-  riesgo_alto: 'tramo de riesgo alto (entre 35.01% y 50.00%)',
-  sobreendeudamiento_critico: 'tramo de sobreendeudamiento critico (superior a 50.00%)',
+  saludable: 'tramo saludable, hasta 25.00%',
+  precaucion: 'tramo de precaución, entre 25.01% y 35.00%',
+  riesgo_alto: 'tramo de riesgo alto, entre 35.01% y 50.00%',
+  sobreendeudamiento_critico: 'tramo de sobreendeudamiento crítico, superior a 50.00%',
 });
 
 function construirPlantillaRespaldo(metricas) {
-  const tramoTexto = DESCRIPCION_TRAMOS[metricas.tramo_dti] || metricas.tramo_dti;
-  const simbolo = metricas.moneda === 'USD' ? 'USD ' : 'CRC ';
+  const tramoTexto = DESCRIPCION_TRAMOS[metricas.tramo_dti] || 'tramo en revisión';
+  const moneda = metricas.moneda === 'USD' ? 'USD' : 'CRC';
+  const dtiTexto = formatearPorcentaje(metricas.dti_porcentaje);
+  const costoTexto = formatearMonto(metricas.costo_total_real, moneda);
+  const interesesTexto = formatearMonto(metricas.intereses_totales, moneda);
+  const excedenteTexto = formatearMonto(metricas.excedente_libre_residual, moneda);
+
   const partes = [
-    `Tu nivel de endeudamiento proyectado es de ${metricas.dti_porcentaje}% (${tramoTexto}).`,
-    `El costo total real del financiamiento asciende a ${simbolo}${metricas.costo_total_real}, incluyendo ${simbolo}${metricas.intereses_totales} en intereses y cargos.`,
+    `Tu nivel de endeudamiento proyectado es de ${dtiTexto} (${tramoTexto}).`,
+    `El costo total real del financiamiento asciende a ${costoTexto}, incluyendo ${interesesTexto} en intereses y cargos.`,
     metricas.deficit_flujo
-      ? `Atencion: el excedente libre residual es negativo o cero (${metricas.excedente_libre_residual}), por lo que la cuota compromete tus gastos esenciales.`
-      : `Mantienes un excedente libre residual positivo estimado en ${metricas.excedente_libre_residual}.`,
+      ? `Atención: el excedente libre residual es negativo o cero (${excedenteTexto}), por lo que la cuota compromete tus gastos esenciales.`
+      : `Mantienes un excedente libre residual positivo estimado en ${excedenteTexto}.`,
   ];
 
   if (metricas.tipo_cambio_degradado) {
     partes.push('[DATO POR VALIDAR]: el tipo de cambio BCCR de referencia supera las 72 horas de vigencia.');
   }
   if (metricas.estado_validacion_tributaria === 'dato_por_validar') {
-    partes.push('[DATO POR VALIDAR]: la situacion tributaria del comercio no pudo validarse en vivo ante Hacienda.');
+    partes.push('[DATO POR VALIDAR]: la situación tributaria del comercio no pudo validarse en vivo ante Hacienda.');
   } else if (metricas.estado_validacion_tributaria === 'inactivo') {
     partes.push('Alerta comercial: el comercio figura como inactivo ante el Ministerio de Hacienda.');
   }
@@ -34,16 +40,28 @@ function construirPlantillaRespaldo(metricas) {
   return partes.join(' ');
 }
 
+function limpiarElementoLista(texto) {
+  return String(texto || '')
+    .trim()
+    .replace(/[.;,\s]+$/, '');
+}
+
 function formatearResumenEstructurado(salidaIa, metricas) {
   const lineas = [salidaIa.resumen_ejecutivo];
-  if (salidaIa.alertas_clave.length > 0) {
-    lineas.push(`Alertas clave: ${salidaIa.alertas_clave.join('; ')}.`);
+  const alertasLimpias = (salidaIa.alertas_clave || [])
+    .map(limpiarElementoLista)
+    .filter(Boolean);
+  if (alertasLimpias.length > 0) {
+    lineas.push(`Alertas clave: ${alertasLimpias.join('; ')}.`);
   }
-  if (salidaIa.recomendaciones_practicas.length > 0) {
-    lineas.push(`Siguientes pasos sugeridos: ${salidaIa.recomendaciones_practicas.join('; ')}.`);
+  const pasosLimpios = (salidaIa.recomendaciones_practicas || [])
+    .map(limpiarElementoLista)
+    .filter(Boolean);
+  if (pasosLimpios.length > 0) {
+    lineas.push(`Siguientes pasos sugeridos: ${pasosLimpios.join('; ')}.`);
   }
   if (metricas.tipo_cambio_degradado || metricas.estado_validacion_tributaria === 'dato_por_validar') {
-    lineas.push('Nota de validacion: existen referencias marcadas como [DATO POR VALIDAR].');
+    lineas.push('Nota de validación: existen referencias marcadas como [DATO POR VALIDAR].');
   }
   return lineas.join('\n\n');
 }
@@ -109,4 +127,6 @@ async function generarResumenSalud({ usuarioId, analisis }) {
 module.exports = {
   generarResumenSalud,
   construirPlantillaRespaldo,
+  formatearResumenEstructurado,
+  limpiarElementoLista,
 };

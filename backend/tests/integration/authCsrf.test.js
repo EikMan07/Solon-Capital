@@ -3,6 +3,8 @@
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
 const app = require('../../src/app');
+const emailService = require('../../src/services/emailService');
+const n8nClientService = require('../../src/services/n8nClientService');
 const { getEnv } = require('../../src/config/env');
 const { sequelize, Usuario } = require('../../src/models');
 const { generarTokenCsrf } = require('../../src/middlewares/csrf');
@@ -41,8 +43,21 @@ describeDb('Integracion Auth + Cookie HttpOnly + CSRF + Tope 8h (PostgreSQL vivo
   const passwordPrueba = 'ClaveSegura2026!';
   let csrfTokenActual;
   let cookiesSesion;
+  let spyEmail;
+  let spyN8n;
+
+  beforeAll(() => {
+    spyEmail = jest
+      .spyOn(emailService, 'enviarCorreoBienvenida')
+      .mockResolvedValue({ enviado: false, motivo: 'MOCK_INTEGRACION' });
+    spyN8n = jest
+      .spyOn(n8nClientService, 'notificarOnboarding')
+      .mockResolvedValue({ enviado: false, intentos: 0 });
+  });
 
   afterAll(async () => {
+    spyEmail?.mockRestore();
+    spyN8n?.mockRestore();
     await Usuario.destroy({ where: { email: emailPrueba } });
     await sequelize.close();
   });

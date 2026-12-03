@@ -16,10 +16,12 @@ const { NotFoundError } = require('./utils/errors');
 
 const authRoutes = require('./routes/authRoutes');
 const perfilRoutes = require('./routes/perfilRoutes');
+const usuarioRoutes = require('./routes/usuarioRoutes');
 const deudasRoutes = require('./routes/deudasRoutes');
 const analisisRoutes = require('./routes/analisisRoutes');
 const cuentaRoutes = require('./routes/cuentaRoutes');
 const ragRoutes = require('./routes/ragRoutes');
+const asistenteRoutes = require('./routes/asistenteRoutes');
 const asesoriaRoutes = require('./routes/asesoriaRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const auditoriaRoutes = require('./routes/auditoriaRoutes');
@@ -69,10 +71,12 @@ app.use(verificarOrigen);
 // 5. Rutas de negocio
 app.use('/api/auth', authRoutes);
 app.use('/api/perfil', perfilRoutes);
+app.use('/api/usuario', usuarioRoutes);
 app.use('/api/deudas', deudasRoutes);
 app.use('/api/analisis', analisisRoutes);
 app.use('/api/cuenta', cuentaRoutes);
 app.use('/api/rag', ragRoutes);
+app.use('/api/asistente', asistenteRoutes);
 app.use('/api/asesoria', asesoriaRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/auditoria', auditoriaRoutes);

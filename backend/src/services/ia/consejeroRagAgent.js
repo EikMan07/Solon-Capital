@@ -5,7 +5,7 @@ const { AGENTES_TEXTO_CONFIG } = require('./agentesConfig');
 const { ejecutarAgenteTexto, registrarBitacoraIa } = require('./groqClient');
 
 const RESPUESTA_FAIL_CLOSED =
-  'No encontre fichas normativas en la base documental de Solon Capital que respondan con certeza a tu consulta. Por principio de prudencia y gobernanza, no puedo extrapolar normas fuera del corpus verificado.';
+  'No encontré fichas normativas en la base documental de Solón Capital que respondan con certeza a tu consulta. Por principio de prudencia y gobernanza, no puedo extrapolar normas fuera del corpus verificado.';
 
 function construirRespaldoRag(documentos) {
   const citas = documentos.map((doc) => ({ codigo: doc.codigo, titulo: doc.titulo }));

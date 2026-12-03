@@ -7,15 +7,15 @@ const { ejecutarAgenteTexto, registrarBitacoraIa } = require('./groqClient');
 function construirRespaldoCumplimiento(metricasGobernanza) {
   const fallos = metricasGobernanza.ejecuciones_error_o_rate_limit || 0;
   return {
-    estado_general: fallos > 0 ? 'con_observaciones_operativas' : 'conforme_sin_incidentes_criticos',
+    estado_general: fallos > 0 ? 'Con observaciones operativas' : 'Conforme sin incidentes críticos',
     hallazgos: [
-      `Ejecuciones IA registradas: ${metricasGobernanza.total_ejecuciones_ia} (fallos/rate-limit: ${fallos}).`,
+      `Ejecuciones IA registradas: ${metricasGobernanza.total_ejecuciones_ia} (fallos o límite de tasa: ${fallos}).`,
       `Consentimientos legales anonimizados tras baja: ${metricasGobernanza.consentimientos_anonimizados}.`,
-      `Solicitudes de eliminacion ejecutadas: ${metricasGobernanza.total_eliminaciones}.`,
+      `Solicitudes de eliminación ejecutadas: ${metricasGobernanza.total_eliminaciones}.`,
     ],
     recomendaciones_gobernanza: [
-      'Verificar periodicamente la latencia y cuotas de Groq en bitacora_agentes_ia sin almacenar PII.',
-      'Confirmar que toda solicitud de eliminacion con estado completada_sin_correo sea auditada en control de calidad.',
+      'Verificar periódicamente la latencia y cuotas de Groq en bitácora de agentes IA sin almacenar datos personales.',
+      'Confirmar que toda solicitud de eliminación completada sin correo sea auditada en control de calidad.',
     ],
     degradado: true,
   };

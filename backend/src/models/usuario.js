@@ -14,6 +14,7 @@ module.exports = (sequelize, DataTypes) => {
       Usuario.hasMany(models.CasoAsesoria, { foreignKey: 'asesor_id', as: 'casosAsignados' });
       Usuario.hasMany(models.BitacoraAgenteIa, { foreignKey: 'usuario_id', as: 'ejecucionesIa' });
       Usuario.hasMany(models.ParametroSistema, { foreignKey: 'actualizado_por', as: 'parametrosActualizados' });
+      Usuario.hasOne(models.PreferenciaUsuario, { foreignKey: 'usuario_id', as: 'preferencias' });
     }
 
     async verificarPassword(passwordPlano) {

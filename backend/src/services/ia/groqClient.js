@@ -9,6 +9,51 @@ const { ExternalServiceError, ValidationError } = require('../../utils/errors');
 const MAX_REINTENTO_429_MS = 1500;
 let clienteGroqSingleton = null;
 
+const MODELOS_ACTIVOS_DEFECTO = Object.freeze({
+  texto: 'openai/gpt-oss-120b',
+  vision: 'qwen/qwen3.8-27b',
+  busqueda: 'openai/gpt-oss-120b',
+});
+
+const MODELOS_DEPRECADOS_GROQ = Object.freeze({
+  'llama-3.3-70b-versatile': 'openai/gpt-oss-120b',
+  'meta-llama/llama-4-scout-17b-16e-instruct': 'qwen/qwen3.8-27b',
+  'compound-beta': 'openai/gpt-oss-120b',
+  'groq/compound': 'openai/gpt-oss-120b',
+});
+
+function resolverModeloGroqActivo(modeloSolicitado, tipo = 'texto') {
+  const candidato = typeof modeloSolicitado === 'string' ? modeloSolicitado.trim() : '';
+  if (!candidato) {
+    return MODELOS_ACTIVOS_DEFECTO[tipo] || MODELOS_ACTIVOS_DEFECTO.texto;
+  }
+  return MODELOS_DEPRECADOS_GROQ[candidato] || candidato;
+}
+
+function esModeloRazonamientoGptOss(modelo) {
+  return typeof modelo === 'string' && modelo.startsWith('openai/gpt-oss');
+}
+
+function clasificarErrorGroqSinPii(err) {
+  if (!err) return 'ERROR_DESCONOCIDO';
+  if (err.name === 'ZodError' || Array.isArray(err.issues)) {
+    const campos = (err.issues || []).map((i) => i.path?.join('.') || 'root').slice(0, 3).join(',');
+    return `ZOD_SCHEMA_ERROR(${campos || 'schema'})`;
+  }
+  if (err.codigo === 'IA_JSON_INVALIDO' || err.codigo === 'IA_RESPUESTA_VACIA') {
+    return err.codigo;
+  }
+  const status = err?.status ?? err?.statusCode;
+  const code = err?.error?.error?.code || err?.error?.code || err?.code || '';
+  if (status) {
+    return code ? `HTTP_${status}_${String(code).slice(0, 40)}` : `HTTP_${status}`;
+  }
+  if (err?.name === 'AbortError' || /timeout/i.test(String(err?.message || ''))) {
+    return 'TIMEOUT_GROQ';
+  }
+  return 'ERROR_RED';
+}
+
 function obtenerClienteGroq() {
   if (!clienteGroqSingleton) {
     const { GROQ_API_KEY } = getEnv();
@@ -53,7 +98,11 @@ function extraerJsonRespuesta(contenido) {
     const inicio = limpio.indexOf('{');
     const fin = limpio.lastIndexOf('}');
     if (inicio !== -1 && fin > inicio) {
-      return JSON.parse(limpio.slice(inicio, fin + 1));
+      try {
+        return JSON.parse(limpio.slice(inicio, fin + 1));
+      } catch (innerErr) {
+        throw new ValidationError('La respuesta del modelo de IA no es JSON valido.', 'IA_JSON_INVALIDO');
+      }
     }
     throw new ValidationError('La respuesta del modelo de IA no es JSON valido.', 'IA_JSON_INVALIDO');
   }
@@ -105,30 +154,41 @@ async function ejecutarAgenteTexto({
   systemPrompt,
   datosEntrada,
   schemaSalida,
-  maxTokens = 500,
+  maxTokens = 750,
   temperature = 0.2,
   nombreUsuario,
 }) {
   const env = getEnv();
-  const modeloFinal = modelo || env.GROQ_MODEL_TEXT;
+  const modeloFinal = resolverModeloGroqActivo(modelo || env.GROQ_MODEL_TEXT, 'texto');
   const inicioMs = Date.now();
   const cliente = obtenerClienteGroq();
 
   const datosEnmascarados = enmascararObjetoPii(datosEntrada, { nombreUsuario });
-  const mensajeUsuario = `Analiza exclusivamente los datos dentro de los delimitadores y responde en JSON estricto.\n${envolverDatosNoConfiables(datosEnmascarados)}`;
+  const systemPromptJson = /json/i.test(String(systemPrompt || ''))
+    ? systemPrompt
+    : `${systemPrompt}\nResponde exclusivamente en formato JSON valido.`;
+  const mensajeUsuario = `Analiza exclusivamente los datos dentro de los delimitadores y responde en formato JSON estricto.\n${envolverDatosNoConfiables(datosEnmascarados)}`;
+
+  const payloadGroq = {
+    model: modeloFinal,
+    temperature,
+    response_format: { type: 'json_object' },
+    messages: [
+      { role: 'system', content: systemPromptJson },
+      { role: 'user', content: mensajeUsuario },
+    ],
+  };
+
+  if (esModeloRazonamientoGptOss(modeloFinal)) {
+    payloadGroq.max_completion_tokens = Math.max(maxTokens * 2, 1200);
+    payloadGroq.reasoning_effort = 'low';
+  } else {
+    payloadGroq.max_tokens = Math.max(maxTokens, 750);
+  }
 
   try {
     const completion = await invocarConReintento429(() =>
-      cliente.chat.completions.create({
-        model: modeloFinal,
-        temperature,
-        max_tokens: maxTokens,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: mensajeUsuario },
-        ],
-      })
+      cliente.chat.completions.create(payloadGroq)
     );
 
     const contenido = completion?.choices?.[0]?.message?.content || '';
@@ -151,6 +211,7 @@ async function ejecutarAgenteTexto({
   } catch (err) {
     const status = err?.status ?? err?.statusCode;
     const estado = status === 429 ? 'rate_limit' : 'error';
+    const detalleSinPii = clasificarErrorGroqSinPii(err);
 
     await registrarBitacoraIa({
       usuarioId,
@@ -158,7 +219,7 @@ async function ejecutarAgenteTexto({
       modeloGroq: modeloFinal,
       latenciaMs: Date.now() - inicioMs,
       estado,
-      resumenSinPii: `Fallo controlado (${estado}) en ${codigoAgente}`,
+      resumenSinPii: `Fallo controlado (${estado}: ${detalleSinPii}) en ${codigoAgente}`,
     });
 
     throw new ExternalServiceError(
@@ -178,29 +239,32 @@ async function ejecutarAgenteVision({
   bufferImagen,
   mimeType,
   schemaSalida,
-  maxTokens = 650,
+  maxTokens = 900,
   temperature = 0.1,
 }) {
   const env = getEnv();
-  const modeloFinal = modelo || env.GROQ_MODEL_VISION;
+  const modeloFinal = resolverModeloGroqActivo(modelo || env.GROQ_MODEL_VISION, 'vision');
   const inicioMs = Date.now();
   const cliente = obtenerClienteGroq();
 
   const dataUrl = `data:${mimeType};base64,${bufferImagen.toString('base64')}`;
+  const systemPromptJson = /json/i.test(String(systemPrompt || ''))
+    ? systemPrompt
+    : `${systemPrompt}\nResponde exclusivamente en formato JSON valido.`;
 
   try {
     const completion = await invocarConReintento429(() =>
       cliente.chat.completions.create({
         model: modeloFinal,
         temperature,
-        max_tokens: maxTokens,
+        max_tokens: Math.max(maxTokens, 900),
         response_format: { type: 'json_object' },
         messages: [
-          { role: 'system', content: systemPrompt },
+          { role: 'system', content: systemPromptJson },
           {
             role: 'user',
             content: [
-              { type: 'text', text: instruccionUsuario },
+              { type: 'text', text: `${instruccionUsuario}\nResponde unicamente en formato JSON valido.` },
               { type: 'image_url', image_url: { url: dataUrl } },
             ],
           },
@@ -228,6 +292,7 @@ async function ejecutarAgenteVision({
   } catch (err) {
     const status = err?.status ?? err?.statusCode;
     const estado = status === 429 ? 'rate_limit' : 'error';
+    const detalleSinPii = clasificarErrorGroqSinPii(err);
 
     await registrarBitacoraIa({
       usuarioId,
@@ -235,7 +300,7 @@ async function ejecutarAgenteVision({
       modeloGroq: modeloFinal,
       latenciaMs: Date.now() - inicioMs,
       estado,
-      resumenSinPii: `Fallo controlado (${estado}) en vision ${codigoAgente}`,
+      resumenSinPii: `Fallo controlado (${estado}: ${detalleSinPii}) en vision ${codigoAgente}`,
     });
 
     throw new ExternalServiceError(
@@ -253,30 +318,42 @@ async function ejecutarAgenteBusqueda({
   systemPrompt,
   datosEntrada,
   schemaSalida,
-  maxTokens = 700,
+  maxTokens = 900,
   temperature = 0.1,
   nombreUsuario,
 }) {
   const env = getEnv();
-  const modeloFinal = modelo || env.GROQ_MODEL_SEARCH;
+  const modeloFinal = resolverModeloGroqActivo(modelo || env.GROQ_MODEL_SEARCH, 'busqueda');
   const inicioMs = Date.now();
   const cliente = obtenerClienteGroq();
 
   const datosEnmascarados = enmascararObjetoPii(datosEntrada, { nombreUsuario });
-  const mensajeUsuario = `Busca unicamente en tiendas reales de Costa Rica y responde en JSON estricto.\n${envolverDatosNoConfiables(datosEnmascarados)}`;
+  const systemPromptJson = /json/i.test(String(systemPrompt || ''))
+    ? systemPrompt
+    : `${systemPrompt}\nResponde exclusivamente en formato JSON valido.`;
+  const mensajeUsuario = `Busca unicamente en tiendas reales de Costa Rica y responde en formato JSON estricto.\n${envolverDatosNoConfiables(datosEnmascarados)}`;
+
+  const payloadBusqueda = {
+    model: modeloFinal,
+    temperature,
+    messages: [
+      { role: 'system', content: systemPromptJson },
+      { role: 'user', content: mensajeUsuario },
+    ],
+  };
+
+  if (esModeloRazonamientoGptOss(modeloFinal)) {
+    payloadBusqueda.tools = [{ type: 'browser_search' }];
+    payloadBusqueda.reasoning_effort = 'low';
+    payloadBusqueda.max_completion_tokens = Math.max(maxTokens * 3, 2400);
+  } else {
+    payloadBusqueda.max_tokens = Math.max(maxTokens, 1000);
+    payloadBusqueda.response_format = { type: 'json_object' };
+  }
 
   try {
     const completion = await invocarConReintento429(() =>
-      cliente.chat.completions.create({
-        model: modeloFinal,
-        temperature,
-        max_tokens: maxTokens,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: mensajeUsuario },
-        ],
-      })
+      cliente.chat.completions.create(payloadBusqueda)
     );
 
     const mensajeRespuesta = completion?.choices?.[0]?.message || {};
@@ -306,6 +383,7 @@ async function ejecutarAgenteBusqueda({
   } catch (err) {
     const status = err?.status ?? err?.statusCode;
     const estado = status === 429 ? 'rate_limit' : 'error';
+    const detalleSinPii = clasificarErrorGroqSinPii(err);
 
     await registrarBitacoraIa({
       usuarioId,
@@ -313,7 +391,7 @@ async function ejecutarAgenteBusqueda({
       modeloGroq: modeloFinal,
       latenciaMs: Date.now() - inicioMs,
       estado,
-      resumenSinPii: `Fallo controlado (${estado}) en busqueda ${codigoAgente}`,
+      resumenSinPii: `Fallo controlado (${estado}: ${detalleSinPii}) en busqueda ${codigoAgente}`,
     });
 
     throw new ExternalServiceError(
@@ -327,9 +405,14 @@ async function ejecutarAgenteBusqueda({
 module.exports = {
   escaparDatosNoConfiables,
   envolverDatosNoConfiables,
+  extraerJsonRespuesta,
+  resolverModeloGroqActivo,
+  clasificarErrorGroqSinPii,
   ejecutarAgenteTexto,
   ejecutarAgenteVision,
   ejecutarAgenteBusqueda,
   registrarBitacoraIa,
+  MODELOS_ACTIVOS_DEFECTO,
+  MODELOS_DEPRECADOS_GROQ,
   MAX_REINTENTO_429_MS,
 };

@@ -7,6 +7,7 @@ const { firmarTokenSesion } = require('../middlewares/authMiddleware');
 const { generarTokenCsrf } = require('../middlewares/csrf');
 const emailService = require('./emailService');
 const n8nClientService = require('./n8nClientService');
+const preferenciasService = require('./preferenciasService');
 
 // Hash bcrypt valido de 12 rondas usado para mantener tiempo constante cuando el correo no existe.
 const DUMMY_BCRYPT_HASH = '$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW';
@@ -17,6 +18,7 @@ function serializarUsuario(usuario) {
     rol: usuario.rol,
     nombre: usuario.nombre,
     email: usuario.email,
+    creado_en: usuario.created_at || null,
     moneda_preferida: usuario.moneda_preferida,
     ingreso_neto_mensual:
       usuario.ingreso_neto_mensual !== null && usuario.ingreso_neto_mensual !== undefined
@@ -80,6 +82,8 @@ async function registrarUsuario({ nombre, email, password, version_documento = '
     usuario: serializarUsuario(usuarioCreado),
     sesionToken,
     csrfToken,
+    preferencias: { ...preferenciasService.PREFERENCIAS_DEFAULT },
+    avatar_data_url: null,
   };
 }
 
@@ -102,18 +106,28 @@ async function iniciarSesion({ email, password }) {
     token_version: usuario.token_version,
   });
   const csrfToken = generarTokenCsrf(usuario.id);
+  const { preferencias, avatar_data_url } = await preferenciasService.obtenerPreferenciasYAvatar(
+    usuario.id
+  );
 
   return {
     usuario: serializarUsuario(usuario),
     sesionToken,
     csrfToken,
+    preferencias,
+    avatar_data_url,
   };
 }
 
-function obtenerSesionActual(usuario) {
+async function obtenerSesionActual(usuario) {
+  const { preferencias, avatar_data_url } = await preferenciasService.obtenerPreferenciasYAvatar(
+    usuario.id
+  );
   return {
     usuario: serializarUsuario(usuario),
     csrfToken: generarTokenCsrf(usuario.id),
+    preferencias,
+    avatar_data_url,
   };
 }
 

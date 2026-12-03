@@ -7,8 +7,13 @@ const { verificarCsrf } = require('../middlewares/csrf');
 const { rateLimitIa } = require('../middlewares/rateLimitMiddleware');
 const { validar } = require('../middlewares/validaciones');
 const { uploadImagen, validarMagicBytesImagen } = require('../middlewares/uploadMiddleware');
-const { idParamSchema } = require('../schemas/perfilSchemas');
-const { calcularAnalisisSchema, auditarClausulasSchema, simularAmortizacionSchema } = require('../schemas/analisisSchemas');
+const {
+  analisisIdParamSchema,
+  calcularAnalisisSchema,
+  actualizarAnalisisSchema,
+  auditarClausulasSchema,
+  simularAmortizacionSchema,
+} = require('../schemas/analisisSchemas');
 const analisisController = require('../controllers/analisisController');
 
 const router = express.Router();
@@ -27,33 +32,46 @@ router.post(
 router.post('/calcular', verificarCsrf, validar({ body: calcularAnalisisSchema }), analisisController.calcular);
 router.get('/', analisisController.listar);
 
-router.get('/:id', validar({ params: idParamSchema }), analisisController.obtenerPorId);
+router.get('/:id', validar({ params: analisisIdParamSchema }), analisisController.obtenerPorId);
+router.patch(
+  '/:id',
+  verificarCsrf,
+  rateLimitIa,
+  validar({ params: analisisIdParamSchema, body: actualizarAnalisisSchema }),
+  analisisController.actualizar
+);
+router.delete(
+  '/:id',
+  verificarCsrf,
+  validar({ params: analisisIdParamSchema }),
+  analisisController.eliminar
+);
 router.post(
   '/:id/resumen-salud',
   verificarCsrf,
   rateLimitIa,
-  validar({ params: idParamSchema }),
+  validar({ params: analisisIdParamSchema }),
   analisisController.resumenSalud
 );
 router.post(
   '/:id/auditar-clausulas',
   verificarCsrf,
   rateLimitIa,
-  validar({ params: idParamSchema, body: auditarClausulasSchema }),
+  validar({ params: analisisIdParamSchema, body: auditarClausulasSchema }),
   analisisController.auditarClausulas
 );
 router.post(
   '/:id/comparar-precios',
   verificarCsrf,
   rateLimitIa,
-  validar({ params: idParamSchema }),
+  validar({ params: analisisIdParamSchema }),
   analisisController.compararPrecios
 );
 router.post(
   '/:id/simular-amortizacion',
   verificarCsrf,
   rateLimitIa,
-  validar({ params: idParamSchema, body: simularAmortizacionSchema }),
+  validar({ params: analisisIdParamSchema, body: simularAmortizacionSchema }),
   analisisController.simularAmortizacion
 );
 

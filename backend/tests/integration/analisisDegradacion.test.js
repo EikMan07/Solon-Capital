@@ -5,7 +5,8 @@ const request = require('supertest');
 const errorHandler = require('../../src/middlewares/errorHandler');
 const { uploadImagen, validarMagicBytesImagen } = require('../../src/middlewares/uploadMiddleware');
 const app = require('../../src/app');
-const { sequelize, Usuario, TipoCambio } = require('../../src/models');
+const groqClient = require('../../src/services/ia/groqClient');
+const { sequelize, Usuario, TipoCambio, ComparacionPrecio } = require('../../src/models');
 const { firmarTokenSesion } = require('../../src/middlewares/authMiddleware');
 const { generarTokenCsrf } = require('../../src/middlewares/csrf');
 
@@ -106,5 +107,205 @@ describeDb('Integracion Analisis, Degradacion BCCR/Hacienda/Groq y RAG 2 pasos +
 
     expect(resCalc.status).toBe(201);
     expect(resCalc.body.analisis.estado_validacion_tributaria).toBe('dato_por_validar');
+    expect(resCalc.body.analisis.proyeccion_escalonada).toBeNull();
+  });
+
+  test('RAG activa fail-closed en pregunta fuera de dominio (Japon), recupera fichas en Ley de Usura y expone proyeccion_escalonada', async () => {
+    const jwtUser = firmarTokenSesion(deudor);
+    const csrfUser = generarTokenCsrf(deudor.id);
+
+    const spyGroq = jest.spyOn(groqClient, 'ejecutarAgenteTexto').mockResolvedValue({
+      respuesta_markdown: 'La Ley N.º 9859 obliga al BCCR a fijar topes máximos de interés para prevenir la usura.',
+      citas: [{ codigo: 'RAG-007', titulo: 'Ley N.º 9859 (Ley de Usura)' }],
+    });
+
+    try {
+      const resJapon = await request(app)
+        .post('/api/rag/consultar')
+        .set('Cookie', [`sid=${jwtUser}`])
+        .set('X-CSRF-Token', csrfUser)
+        .send({ pregunta: '¿Cuáles son los impuestos vigentes para comprar acciones tecnológicas en la bolsa de Japón?' });
+
+      expect(resJapon.status).toBe(200);
+      expect(resJapon.body.fail_closed).toBe(true);
+      expect(resJapon.body.citas).toEqual([]);
+      expect(spyGroq).not.toHaveBeenCalled();
+
+      const resUsura = await request(app)
+        .post('/api/rag/consultar')
+        .set('Cookie', [`sid=${jwtUser}`])
+        .set('X-CSRF-Token', csrfUser)
+        .send({
+          pregunta: '¿Qué establece la Ley de Usura en Costa Rica sobre tasas máximas y cómo puedo proteger mis derechos al financiar una compra?',
+        });
+
+      expect(resUsura.status).toBe(200);
+      expect(resUsura.body.fail_closed).toBe(false);
+      expect(Array.isArray(resUsura.body.citas)).toBe(true);
+      expect(resUsura.body.citas.length).toBeGreaterThan(0);
+    } finally {
+      spyGroq.mockRestore();
+    }
+
+    const resEscalonada = await request(app)
+      .post('/api/analisis/calcular')
+      .set('Cookie', [`sid=${jwtUser}`])
+      .set('X-CSRF-Token', csrfUser)
+      .send({
+        nombre_producto: 'Motocicleta Tasa Escalonada',
+        moneda: 'CRC',
+        precio_contado: 1800000,
+        prima: 0,
+        cuota: 90000,
+        periodicidad: 'mensual',
+        plazo_meses: 24,
+        tasa_anual_nominal: 18,
+        tiene_tasa_escalonada: true,
+        tasa_escalonada_anual: 38,
+        mes_inicio_escalonada: 7,
+      });
+
+    expect(resEscalonada.status).toBe(201);
+    expect(resEscalonada.body.analisis.proyeccion_escalonada).toEqual({
+      cuota_promocional_mensual: expect.any(Number),
+      cuota_escalonada_mensual: expect.any(Number),
+      saldo_en_transicion: expect.any(Number),
+      mes_inicio_escalonada: 7,
+    });
+    expect(resEscalonada.body.analisis.proyeccion_escalonada.cuota_escalonada_mensual).toBeGreaterThan(
+      resEscalonada.body.analisis.proyeccion_escalonada.cuota_promocional_mensual
+    );
+  });
+
+  test('Parte 3: Simulador persiste penalizacion_anticipada_pct=5, GET calcula ahorro_neto_intereses en vuelo y comparaciones ordenan modelo_exacto antes que similar', async () => {
+    const jwtUser = firmarTokenSesion(deudor);
+    const csrfUser = generarTokenCsrf(deudor.id);
+
+    const resCalc = await request(app)
+      .post('/api/analisis/calcular')
+      .set('Cookie', [`sid=${jwtUser}`])
+      .set('X-CSRF-Token', csrfUser)
+      .send({
+        nombre_producto: 'Refrigeradora Samsung Inverter 14 pies RT38DG6224S9AP',
+        moneda: 'CRC',
+        precio_contado: 449000,
+        prima: 49000,
+        cuota: 30000,
+        periodicidad: 'mensual',
+        plazo_meses: 18,
+        tasa_anual_nominal: 41.09,
+        tiene_tasa_escalonada: false,
+      });
+
+    expect(resCalc.status).toBe(201);
+    const analisisId = resCalc.body.analisis.id;
+
+    // 1. Simular abono extraordinario con penalizacion_anticipada_pct = 5
+    const spyEstratega = jest.spyOn(groqClient, 'ejecutarAgenteTexto').mockRejectedValue(new Error('Simular degradacion controlada'));
+    let resSim;
+    try {
+      resSim = await request(app)
+        .post(`/api/analisis/${analisisId}/simular-amortizacion`)
+        .set('Cookie', [`sid=${jwtUser}`])
+        .set('X-CSRF-Token', csrfUser)
+        .send({
+          abono_extra_mensual: 15000,
+          penalizacion_anticipada_pct: 5,
+        });
+    } finally {
+      spyEstratega.mockRestore();
+    }
+
+    expect(resSim.status).toBe(201);
+    expect(resSim.body.simulacion.penalizacion_anticipada_pct).toBe(5);
+    expect(resSim.body.simulacion.monto_penalizacion_estimada).toBeGreaterThan(0);
+    expect(resSim.body.simulacion.ahorro_neto_intereses).toBe(
+      Number(
+        (resSim.body.simulacion.intereses_ahorrados - resSim.body.simulacion.monto_penalizacion_estimada).toFixed(2)
+      )
+    );
+    expect(typeof resSim.body.simulacion.conviene_abono_neto).toBe('boolean');
+
+    // 2. Persistir 1 similar mas barata y 1 modelo_exacto mas cara y verificar GET ordenado + ahorro en vuelo
+    await ComparacionPrecio.bulkCreate([
+      {
+        analisis_id: analisisId,
+        comercio_nombre: 'Gollo',
+        producto_encontrado: 'Refrigeradora Samsung RT42 15 pies',
+        precio_contado: 380000,
+        moneda: 'CRC',
+        url_fuente: 'https://www.gollo.com/refri-rt42',
+        origen: 'busqueda_web',
+        dato_por_validar: false,
+        nivel_coincidencia: 'similar',
+        motivo_clasificacion: 'Opción comparable dentro de la misma categoría',
+      },
+      {
+        analisis_id: analisisId,
+        comercio_nombre: 'M Express',
+        producto_encontrado: 'Refrigeradora Samsung RT38DG6224S9AP 14 pies',
+        precio_contado: 400000,
+        moneda: 'CRC',
+        url_fuente: 'https://mexpress.co.cr/refri-rt38',
+        origen: 'busqueda_web',
+        dato_por_validar: false,
+        nivel_coincidencia: 'modelo_exacto',
+        motivo_clasificacion: 'Coincidencia exacta de código de modelo',
+      },
+    ]);
+
+    const resGet = await request(app)
+      .get(`/api/analisis/${analisisId}`)
+      .set('Cookie', [`sid=${jwtUser}`]);
+
+    expect(resGet.status).toBe(200);
+    expect(resGet.body.analisis.simulaciones).toHaveLength(1);
+    expect(resGet.body.analisis.simulaciones[0].penalizacion_anticipada_pct).toBe(5);
+    expect(resGet.body.analisis.simulaciones[0].ahorro_neto_intereses).toBe(
+      resSim.body.simulacion.ahorro_neto_intereses
+    );
+
+    expect(resGet.body.analisis.comparaciones.map((c) => [c.comercio_nombre, c.nivel_coincidencia])).toEqual([
+      ['M Express', 'modelo_exacto'],
+      ['Gollo', 'similar'],
+    ]);
+    expect(resGet.body.analisis.comparaciones[0].ahorro_vs_contado).toBe(49000);
+    expect(resGet.body.analisis.comparaciones[0].ahorro_vs_credito_total).toBe(189000);
+
+    // 3. Validacion 400 en penalizacion_anticipada_pct fuera de rango (-1 y 55)
+    const resNeg = await request(app)
+      .post(`/api/analisis/${analisisId}/simular-amortizacion`)
+      .set('Cookie', [`sid=${jwtUser}`])
+      .set('X-CSRF-Token', csrfUser)
+      .send({ abono_extra_mensual: 15000, penalizacion_anticipada_pct: -1 });
+    expect(resNeg.status).toBe(400);
+
+    const resSobre = await request(app)
+      .post(`/api/analisis/${analisisId}/simular-amortizacion`)
+      .set('Cookie', [`sid=${jwtUser}`])
+      .set('X-CSRF-Token', csrfUser)
+      .send({ abono_extra_mensual: 15000, penalizacion_anticipada_pct: 55 });
+    expect(resSobre.status).toBe(400);
+
+    // 4. Conversion cambiaria BCCR en comparaciones USD sobre analisis CRC (no resta 449000 - 800 crudo)
+    await ComparacionPrecio.create({
+      analisis_id: analisisId,
+      comercio_nombre: 'Tienda USD',
+      producto_encontrado: 'Refrigeradora Samsung RT38D 14 pies',
+      precio_contado: 800,
+      moneda: 'USD',
+      url_fuente: 'https://www.unimart.com/refri-usd',
+      origen: 'busqueda_web',
+      dato_por_validar: false,
+      nivel_coincidencia: 'modelo_exacto',
+      motivo_clasificacion: 'Coincidencia directa de serie de modelo',
+    });
+
+    const resGetUsd = await request(app)
+      .get(`/api/analisis/${analisisId}`)
+      .set('Cookie', [`sid=${jwtUser}`]);
+    const compUsd = resGetUsd.body.analisis.comparaciones.find((c) => c.moneda === 'USD');
+    expect(compUsd).toBeTruthy();
+    expect(compUsd.ahorro_vs_contado).toBeLessThan(100000);
   });
 });

@@ -3,18 +3,20 @@
 const { getEnv } = require('../../config/env');
 const { AGENTES_TEXTO_CONFIG } = require('./agentesConfig');
 const { ejecutarAgenteTexto, registrarBitacoraIa } = require('./groqClient');
+const { formatearPorcentaje } = require('../../utils/formatters');
 
 function construirRespaldoEjecutivo(agregados) {
+  const dtiPromedioTexto = formatearPorcentaje(agregados.dti_promedio);
   return {
-    resumen_ejecutivo: `Resumen operativo agregado: ${agregados.total_analisis} analisis registrados con DTI promedio de ${agregados.dti_promedio}% y ${agregados.analisis_criticos} casos en sobreendeudamiento critico.`,
+    resumen_ejecutivo: `Resumen operativo agregado: ${agregados.total_analisis} análisis registrados con DTI promedio de ${dtiPromedioTexto} y ${agregados.analisis_criticos} casos en sobreendeudamiento crítico.`,
     tendencias: [
       `Total de usuarios registrados en plataforma: ${agregados.total_usuarios}.`,
-      `Casos de asesoria financiera registrados: ${agregados.total_casos_asesoria}.`,
+      `Casos de asesoría financiera registrados: ${agregados.total_casos_asesoria}.`,
     ],
     alertas_agregadas:
       agregados.analisis_criticos > 0
-        ? ['Se observa demanda relevante en el tramo critico (> 50% DTI); monitorear cobertura de asesoria opt-in.']
-        : ['Sin concentracion critica relevante en los agregados actuales.'],
+        ? ['Se observa demanda relevante en el tramo crítico (> 50.00% DTI); monitorear cobertura de asesoría opt-in.']
+        : ['Sin concentración crítica relevante en los agregados actuales.'],
     degradado: true,
   };
 }

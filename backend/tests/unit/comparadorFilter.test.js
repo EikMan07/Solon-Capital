@@ -1,33 +1,66 @@
 'use strict';
 
 const {
+  esIpPrivadaOReservada,
   esUrlPublicaHttpsValida,
+  esUrlPublicaSegura,
+  esDominioConocidoCr,
+  normalizarUrlCanonica,
+  detectarSoft404,
+  esUrlListadoGenerico,
+  detectarHtmlListadoGenerico,
+  extraerTituloHtml,
+  detectarCategoriaProducto,
+  esAccesorioORepuesto,
+  extraerPerfilProducto,
+  evaluarCoincidenciaProducto,
+  verificarUrlEnVivo,
   extraerUrlsDeExecutedTools,
   filtrarResultadosVerificados,
+  deduplicarPorComercioYUrl,
   esRegistroCatalogoDesactualizado,
   compararPreciosComercios,
 } = require('../../src/services/ia/comparadorComerciosAgent');
+const {
+  formatearResumenEstructurado,
+  limpiarElementoLista,
+} = require('../../src/services/ia/saludFinancieraAgent');
 
-describe('comparadorComerciosAgent - Anti-SSRF, interseccion executed_tools y respaldo SQL', () => {
-  test('esUrlPublicaHttpsValida acepta HTTPS publicos y rechaza HTTP, localhost e IPs privadas', () => {
-    expect(esUrlPublicaHttpsValida('https://www.tiendamonge.com/linea-blanca/refri')).toBe(true);
+function crearStreamHtml(htmlTexto) {
+  const bytes = Buffer.from(htmlTexto, 'utf8');
+  let leido = false;
+  return {
+    getReader() {
+      return {
+        async read() {
+          if (leido) return { done: true, value: undefined };
+          leido = true;
+          return { done: false, value: bytes };
+        },
+        async cancel() {},
+      };
+    },
+    async cancel() {},
+  };
+}
+
+describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consulta y Agente 6', () => {
+  test('esUrlPublicaHttpsValida y esIpPrivadaOReservada validan HTTPS publicos y bloquean IPs locales/privadas e IPv6', () => {
+    expect(esUrlPublicaHttpsValida('https://www.unimart.com/collections/refrigeradoras')).toBe(true);
     expect(esUrlPublicaHttpsValida('https://extremetechcr.com/tienda/laptops')).toBe(true);
-
-    // Entradas invalidas y esquemas inseguros
     expect(esUrlPublicaHttpsValida(null)).toBe(false);
     expect(esUrlPublicaHttpsValida('')).toBe(false);
     expect(esUrlPublicaHttpsValida('no-es-url')).toBe(false);
-    expect(esUrlPublicaHttpsValida('http://www.tiendamonge.com/refri')).toBe(false);
-    expect(esUrlPublicaHttpsValida('https://usuario:clave@www.tiendamonge.com/a')).toBe(false);
+    expect(esUrlPublicaHttpsValida('http://www.unimart.com/refri')).toBe(false);
+    expect(esUrlPublicaSegura('http://www.unimart.com/refri')).toBe(true);
+    expect(esUrlPublicaHttpsValida('https://usuario:clave@www.unimart.com/a')).toBe(false);
 
-    // Localhost y dominios internos
     expect(esUrlPublicaHttpsValida('https://localhost/api')).toBe(false);
     expect(esUrlPublicaHttpsValida('https://app.localhost/api')).toBe(false);
     expect(esUrlPublicaHttpsValida('https://servicio.local/api')).toBe(false);
     expect(esUrlPublicaHttpsValida('https://db.internal/api')).toBe(false);
     expect(esUrlPublicaHttpsValida('https://intranet/api')).toBe(false);
 
-    // Rangos IPv4 privados / metadata / reservados e IPv6
     expect(esUrlPublicaHttpsValida('https://127.0.0.1/admin')).toBe(false);
     expect(esUrlPublicaHttpsValida('https://10.0.0.1/admin')).toBe(false);
     expect(esUrlPublicaHttpsValida('https://192.168.1.5/admin')).toBe(false);
@@ -39,167 +72,342 @@ describe('comparadorComerciosAgent - Anti-SSRF, interseccion executed_tools y re
     expect(esUrlPublicaHttpsValida('https://999.1.1.1/admin')).toBe(false);
     expect(esUrlPublicaHttpsValida('https://8.8.8.8/dns')).toBe(true);
     expect(esUrlPublicaHttpsValida('https://[::1]/admin')).toBe(false);
+
+    expect(esIpPrivadaOReservada('')).toBe(true);
+    expect(esIpPrivadaOReservada('::1')).toBe(true);
+    expect(esIpPrivadaOReservada('fe80::1')).toBe(true);
+    expect(esIpPrivadaOReservada('fc00::1')).toBe(true);
+    expect(esIpPrivadaOReservada('::ffff:127.0.0.1')).toBe(true);
+    expect(esIpPrivadaOReservada('2606:4700:4700::1111')).toBe(false);
+    expect(esIpPrivadaOReservada('not-an-ip')).toBe(true);
+
+    expect(esDominioConocidoCr('https://www.walmart.co.cr/electronica')).toBe(true);
+    expect(esDominioConocidoCr('https://tienda-desconocida.example/a')).toBe(false);
+    expect(esDominioConocidoCr('invalida')).toBe(false);
   });
 
-  test('extraerUrlsDeExecutedTools recolecta URLs HTTPS publicas sin duplicados ni SSRF', () => {
+  test('detectarSoft404 y normalizarUrlCanonica identifican paginas inexistentes y limpian rastreo', () => {
+    expect(detectarSoft404('')).toBe(false);
+    expect(detectarSoft404('<html><body><h1>Refrigeradora Inverter 14 pies CRC 399,000</h1></body></html>')).toBe(false);
+    expect(detectarSoft404('<h1>La página que buscas no ha sido encontrada</h1>')).toBe(true);
+    expect(detectarSoft404('<div>Whoops, our bad... 404 Not Found</div>')).toBe(true);
+    expect(detectarSoft404('<title>Error 404 - Producto no disponible</title>')).toBe(true);
+
+    expect(
+      normalizarUrlCanonica('https://www.unimart.com/collections/refrigeradoras/?utm_source=x&fbclid=1&precio=1#top')
+    ).toBe('https://www.unimart.com/collections/refrigeradoras?precio=1');
+  });
+
+  test('verificarUrlEnVivo valida HTTP 200 y rechaza 404, 410, 500, soft-404, SSRF DNS/redirect y timeouts', async () => {
+    const dnsPublico = jest.fn().mockResolvedValue([{ address: '104.16.10.20', family: 4 }]);
+    const dnsPrivado = jest.fn().mockResolvedValue([{ address: '127.0.0.1', family: 4 }]);
+    const dnsMeta = jest.fn().mockResolvedValue([{ address: '169.254.169.254', family: 4 }]);
+    const dnsError = jest.fn().mockRejectedValue(new Error('ENOTFOUND'));
+
+    // 1. 200 OK via ReadableStream acotado
+    const fetchOk = jest.fn().mockResolvedValue({
+      status: 200,
+      body: crearStreamHtml('<html><title>Refrigeradora 14 pies</title><body>Disponible</body></html>'),
+    });
+    const resOk = await verificarUrlEnVivo('https://www.unimart.com/products/refrigeradora-samsung-rt38', {
+      fetchImpl: fetchOk,
+      lookupImpl: dnsPublico,
+    });
+    expect(resOk).toEqual({
+      valida: true,
+      status: 200,
+      urlFinal: 'https://www.unimart.com/products/refrigeradora-samsung-rt38',
+      motivo: 'ok',
+      tituloHtml: 'Refrigeradora 14 pies',
+    });
+
+    // 2. 200 OK con respaldo .text() y URL IP directa publica
+    const fetchText = jest.fn().mockResolvedValue({
+      status: 200,
+      text: async () => '<html><body>Producto disponible</body></html>',
+    });
+    const resIp = await verificarUrlEnVivo('https://8.8.8.8/prod', {
+      fetchImpl: fetchText,
+      lookupImpl: dnsPublico,
+    });
+    expect(resIp.valida).toBe(true);
+
+    const resSinCuerpo = await verificarUrlEnVivo('https://www.unimart.com/vacio', {
+      fetchImpl: jest.fn().mockResolvedValue({ status: 200 }),
+      lookupImpl: dnsPublico,
+    });
+    expect(resSinCuerpo.valida).toBe(true);
+
+    // 3. 404, 410, 500 rechazados
+    for (const code of [404, 410, 500]) {
+      const fetchErr = jest.fn().mockResolvedValue({ status: code, body: { cancel: jest.fn() } });
+      const resCode = await verificarUrlEnVivo('https://www.unimart.com/no-existe', {
+        fetchImpl: fetchErr,
+        lookupImpl: dnsPublico,
+      });
+      expect(resCode.valida).toBe(false);
+      expect(resCode.motivo).toBe(`http_${code}`);
+    }
+
+    // 4. Soft-404 rechazado aunque status sea 200
+    const fetchSoft = jest.fn().mockResolvedValue({
+      status: 200,
+      body: crearStreamHtml('<html><body>Whoops, our bad... Page not found</body></html>'),
+    });
+    const resSoft = await verificarUrlEnVivo('https://almacen.coopelesca.com/refri', {
+      fetchImpl: fetchSoft,
+      lookupImpl: dnsPublico,
+    });
+    expect(resSoft.valida).toBe(false);
+    expect(resSoft.motivo).toBe('soft_404');
+
+    // 5. Anti-SSRF directo, DNS privado y error DNS
+    expect((await verificarUrlEnVivo('https://127.0.0.1/x', { fetchImpl: fetchOk, lookupImpl: dnsPublico })).motivo).toBe('ssrf_url_invalida');
+    expect((await verificarUrlEnVivo('https://rebind.ejemplo.com/x', { fetchImpl: fetchOk, lookupImpl: dnsPrivado })).motivo).toBe('ssrf_ip_privada');
+    expect((await verificarUrlEnVivo('https://meta.ejemplo.com/x', { fetchImpl: fetchOk, lookupImpl: dnsMeta })).motivo).toBe('ssrf_ip_privada');
+    expect((await verificarUrlEnVivo('https://noexiste.ejemplo.com/x', { fetchImpl: fetchOk, lookupImpl: dnsError })).motivo).toBe('dns_error');
+
+    // 6. Redireccion 302 hacia localhost rechazada por SSRF; redireccion legitima aceptada
+    const fetchRedirectSsrf = jest.fn().mockResolvedValue({
+      status: 302,
+      headers: new Map([['location', 'http://localhost:8080/admin']]),
+      body: { cancel: jest.fn() },
+    });
+    const resRedirSsrf = await verificarUrlEnVivo('https://www.walmart.co.cr/redir', {
+      fetchImpl: fetchRedirectSsrf,
+      lookupImpl: dnsPublico,
+    });
+    expect(resRedirSsrf.valida).toBe(false);
+    expect(resRedirSsrf.motivo).toBe('ssrf_url_invalida');
+
+    const fetchRedirectOk = jest
+      .fn()
+      .mockResolvedValueOnce({
+        status: 301,
+        headers: new Map([['location', '/products/refrigeradora-samsung-rt38dg6224']]),
+        body: { cancel: jest.fn() },
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: async () => '<html><body>Producto vigente</body></html>',
+      });
+    const resRedirOk = await verificarUrlEnVivo('https://www.unimart.com/refri-rt38', {
+      fetchImpl: fetchRedirectOk,
+      lookupImpl: dnsPublico,
+    });
+    expect(resRedirOk.valida).toBe(true);
+    expect(resRedirOk.urlFinal).toBe('https://www.unimart.com/products/refrigeradora-samsung-rt38dg6224');
+
+    // 7. HTTP sin TLS rechazado tras 200 OK y error de red/timeout manejado
+    const resHttp = await verificarUrlEnVivo('http://www.unimart.com/prod', {
+      fetchImpl: fetchText,
+      lookupImpl: dnsPublico,
+    });
+    expect(resHttp.valida).toBe(false);
+    expect(resHttp.motivo).toBe('protocolo_no_https');
+
+    const fetchTimeout = jest.fn().mockRejectedValue(new Error('Aborted'));
+    expect((await verificarUrlEnVivo('https://www.unimart.com/slow', { fetchImpl: fetchTimeout, lookupImpl: dnsPublico })).motivo).toBe('red_o_timeout');
+
+    // 8. 403 WAF solo aceptado si permitirWaf403=true y dominio conocido CR
+    const fetch403 = jest.fn().mockResolvedValue({ status: 403, body: { cancel: jest.fn() } });
+    expect((await verificarUrlEnVivo('https://extremetechcr.com/producto/laptop-lenovo-ideapad', { fetchImpl: fetch403, lookupImpl: dnsPublico, permitirWaf403: true })).valida).toBe(true);
+    expect((await verificarUrlEnVivo('https://extremetechcr.com/producto/laptop-lenovo-ideapad', { fetchImpl: fetch403, lookupImpl: dnsPublico, permitirWaf403: false })).valida).toBe(false);
+    expect((await verificarUrlEnVivo('https://desconocido.com/x', { fetchImpl: fetch403, lookupImpl: dnsPublico, permitirWaf403: true })).valida).toBe(false);
+
+    // 9. Redireccion sin location o superando maxSaltos rechazada
+    const fetchMaxRedir = jest.fn().mockResolvedValue({
+      status: 302,
+      headers: new Map([['location', 'https://www.unimart.com/loop']]),
+      body: { cancel: jest.fn() },
+    });
+    expect((await verificarUrlEnVivo('https://www.unimart.com/loop', { fetchImpl: fetchMaxRedir, lookupImpl: dnsPublico, maxSaltos: 1 })).motivo).toBe('redireccion_invalida');
+  });
+
+  test('extraerUrlsDeExecutedTools y filtrarResultadosVerificados conservan unicamente URLs literales publicas', () => {
     expect(extraerUrlsDeExecutedTools(null).size).toBe(0);
+    expect(filtrarResultadosVerificados(null, new Set())).toEqual([]);
 
     const nodoCircular = { nota: 'Referencia https://www.gollo.com/celulares.' };
     nodoCircular.self = nodoCircular;
-
-    const executedTools = [
+    const urls = extraerUrlsDeExecutedTools([
       {
-        type: 'search',
-        output: 'Resultado en https://www.tiendamonge.com/tv y local https://127.0.0.1/x e http://inseguro.com/y',
+        output: 'https://www.tiendamonge.com/tv y https://127.0.0.1/x e http://inseguro.com/y',
         results: [nodoCircular, { url: 'https://cr.siman.com/tv' }, 42],
       },
-    ];
-
-    const urls = extraerUrlsDeExecutedTools(executedTools);
+    ]);
     expect(urls.has('https://www.tiendamonge.com/tv')).toBe(true);
     expect(urls.has('https://www.gollo.com/celulares')).toBe(true);
-    expect(urls.has('https://cr.siman.com/tv')).toBe(true);
     expect(urls.has('https://127.0.0.1/x')).toBe(false);
-    expect(urls.has('http://inseguro.com/y')).toBe(false);
-  });
 
-  test('filtrarResultadosVerificados descarta URLs inventadas y valida formato/duplicados', () => {
-    expect(filtrarResultadosVerificados(null, new Set())).toEqual([]);
+    const filtrados = filtrarResultadosVerificados(
+      [
+        { comercio_nombre: 'Walmart', precio_contado: 389900, moneda: 'CRC', url_fuente: 'https://www.walmart.co.cr/a' },
+        { comercio_nombre: 'Alucinada', precio_contado: 150000, moneda: 'CRC', url_fuente: 'https://inventada.com/x' },
+        { comercio_nombre: 'Cero', precio_contado: 0, moneda: 'CRC', url_fuente: 'https://www.gollo.com/b' },
+        null,
+      ],
+      ['https://www.walmart.co.cr/a', 'https://www.gollo.com/b'],
+      2
+    );
+    expect(filtrados).toHaveLength(1);
 
-    const urlsPermitidas = ['https://www.tiendamonge.com/a', 'https://www.gollo.com/b'];
-    const itemsModelo = [
-      {
-        comercio_nombre: 'Monge',
-        precio_contado: 389900,
-        moneda: 'CRC',
-        url_fuente: 'https://www.tiendamonge.com/a',
-      },
-      {
-        comercio_nombre: 'Monge Duplicado',
-        precio_contado: 385000,
-        moneda: 'CRC',
-        url_fuente: 'https://www.tiendamonge.com/a',
-      },
-      {
-        comercio_nombre: 'Tienda Inventada Alucinada',
-        precio_contado: 199000,
-        moneda: 'CRC',
-        url_fuente: 'https://tienda-inventada-no-en-tools.cr/oferta',
-      },
-      {
-        comercio_nombre: 'Gollo Precio Cero',
-        precio_contado: 0,
-        moneda: 'CRC',
-        url_fuente: 'https://www.gollo.com/b',
-      },
-      null,
-      {
-        comercio_nombre: 'Gollo',
-        precio_contado: 399000,
-        moneda: 'CRC',
-        url_fuente: 'https://www.gollo.com/b',
-      },
-    ];
-
-    const filtrados = filtrarResultadosVerificados(itemsModelo, urlsPermitidas);
-    expect(filtrados).toHaveLength(2);
-    expect(filtrados[0].origen).toBe('busqueda_web');
-    expect(filtrados[0].catalogo_id).toBeNull();
-    expect(filtrados[0].dato_por_validar).toBe(false);
-    expect(filtrados.map((x) => x.url_fuente)).toEqual([
-      'https://www.tiendamonge.com/a',
-      'https://www.gollo.com/b',
+    const dedup = deduplicarPorComercioYUrl([
+      { comercio_nombre: 'Unimart', precio_contado: 420000, moneda: 'CRC', url_fuente: 'https://www.unimart.com/a?utm_source=x' },
+      { comercio_nombre: 'Unimart', precio_contado: 390000, moneda: 'CRC', url_fuente: 'https://www.unimart.com/a' },
+      { comercio_nombre: 'Samsung CR', precio_contado: 448900, moneda: 'CRC', url_fuente: 'https://shop.samsung.com/cr/a' },
     ]);
-  });
-
-  test('filtrarResultadosVerificados limita a maximo 5 resultados', () => {
-    const urls = Array.from({ length: 6 }, (_, i) => `https://tienda${i}.co.cr/prod`);
-    const items = urls.map((u, i) => ({
-      comercio_nombre: `Comercio ${i}`,
-      precio_contado: 100000 + i,
-      moneda: 'CRC',
-      url_fuente: u,
-    }));
-    expect(filtrarResultadosVerificados(items, new Set(urls))).toHaveLength(5);
+    expect(dedup.map((d) => d.precio_contado)).toEqual([390000, 448900]);
   });
 
   test('esRegistroCatalogoDesactualizado marca true cuando supera 30 dias', () => {
     const ref = new Date('2026-11-26T12:00:00Z');
-    const hace15Dias = new Date('2026-11-11T12:00:00Z');
-    const hace30Dias = new Date('2026-10-27T12:00:00Z');
-    const hace31Dias = new Date('2026-10-26T11:00:00Z');
-
     expect(esRegistroCatalogoDesactualizado(null, ref)).toBe(true);
     expect(esRegistroCatalogoDesactualizado('fecha-invalida', ref)).toBe(true);
-    expect(esRegistroCatalogoDesactualizado(hace15Dias, ref)).toBe(false);
-    expect(esRegistroCatalogoDesactualizado(hace30Dias, ref)).toBe(false);
-    expect(esRegistroCatalogoDesactualizado(hace31Dias, ref)).toBe(true);
+    expect(esRegistroCatalogoDesactualizado(new Date('2026-11-11T12:00:00Z'), ref)).toBe(false);
+    expect(esRegistroCatalogoDesactualizado(new Date('2026-10-26T11:00:00Z'), ref)).toBe(true);
   });
 
-  test('compararPreciosComercios usa busqueda verificada o degrada a catalogo_precios_referenciales', async () => {
+  test('compararPreciosComercios consolida 3 consultas paralelas, descarta 404/soft-404, ordena y complementa con SQL verificado', async () => {
     const mockCatalogo = {
       findAll: jest.fn().mockResolvedValue([
         {
-          id: 7,
-          precio_contado: '315000.00',
+          id: 1,
+          precio_contado: '389900.00',
           moneda: 'CRC',
-          url_fuente: 'https://extremetechcr.com/tienda/laptops',
+          url_fuente: 'https://www.unimart.com/products/midea-refrigeradora-20-pies',
           verificado_en: new Date(Date.now() - 45 * 24 * 60 * 60 * 1000),
-          comercio: { nombre_comercial: 'ExtremeTech CR' },
+          comercio: { nombre_comercial: 'Unimart Costa Rica' },
         },
         {
-          id: 8,
-          precio_contado: '324000.00',
+          id: 2,
+          precio_contado: '399000.00',
           moneda: 'CRC',
-          url_fuente: 'https://www.intelec.co.cr/computadoras/portatiles',
+          url_fuente: 'https://www.walmart.co.cr/refrigeradora-oster-14-pies/p',
           verificado_en: new Date(),
-          comercio: { nombre_comercial: 'Intelec Costa Rica' },
+          comercio: { nombre_comercial: 'Walmart Costa Rica' },
+        },
+        {
+          id: 3,
+          precio_contado: '448900.00',
+          moneda: 'CRC',
+          url_fuente: 'https://shop.samsung.com/latin/cac/cr/rt6300d-freezer-superior-con-ai-energy-mode-387-l.html',
+          verificado_en: new Date(),
+          comercio: { nombre_comercial: 'Samsung Costa Rica' },
         },
       ]),
     };
 
-    // Caso 1: busqueda web verificada
-    const mockBusquedaOk = jest.fn().mockResolvedValue({
-      datos: {
-        resultados: [
-          {
-            comercio_nombre: 'ExtremeTech CR',
-            precio_contado: 315000,
-            moneda: 'CRC',
-            url_fuente: 'https://extremetechcr.com/tienda/laptops',
-          },
-          {
-            comercio_nombre: 'Falsa Alucinada',
-            precio_contado: 150000,
-            moneda: 'CRC',
-            url_fuente: 'https://inventada.com/x',
-          },
-        ],
-      },
-      executedTools: [{ url: 'https://extremetechcr.com/tienda/laptops' }],
+    const verificarMock = jest.fn(async (url) => {
+      if (url.includes('404') || url.includes('coopelesca')) {
+        return { valida: false, status: 404, urlFinal: url, motivo: 'http_404' };
+      }
+      return { valida: true, status: 200, urlFinal: url, motivo: 'ok' };
     });
 
-    const resWeb = await compararPreciosComercios({
+    // Caso 1: 3 consultas paralelas con 1 enlace roto 404 + 1 web valido -> complementa desde SQL hasta >= 3 resultados ordenados sin duplicar dominio
+    const mockBusquedaMulti = jest
+      .fn()
+      .mockResolvedValueOnce({
+        datos: {
+          resultados: [
+            {
+              comercio_nombre: 'Coopelesca',
+              precio_contado: 279900,
+              moneda: 'CRC',
+              url_fuente: 'https://almacen.coopelesca.com/refri-404',
+            },
+          ],
+        },
+        executedTools: [{ url: 'https://almacen.coopelesca.com/refri-404' }],
+      })
+      .mockResolvedValueOnce({
+        datos: {
+          resultados: [
+            {
+              comercio_nombre: 'Samsung Costa Rica',
+              precio_contado: 448900,
+              moneda: 'CRC',
+              url_fuente: 'https://shop.samsung.com/latin/cac/cr/rt6300d-freezer-superior-con-ai-energy-mode-387-l.html',
+            },
+          ],
+        },
+        executedTools: [{ url: 'https://shop.samsung.com/latin/cac/cr/rt6300d-freezer-superior-con-ai-energy-mode-387-l.html' }],
+      })
+      .mockResolvedValueOnce({
+        datos: { resultados: [] },
+        executedTools: [],
+      });
+
+    const resConsolidado = await compararPreciosComercios({
       usuarioId: 1,
-      nombreProducto: 'Laptop Lenovo IdeaPad',
+      nombreProducto: 'Refrigeradora Inverter 14 pies',
       moneda: 'CRC',
+      verificarUrlImpl: verificarMock,
       modelos: {
-        ejecutarAgenteBusqueda: mockBusquedaOk,
+        ejecutarAgenteBusqueda: mockBusquedaMulti,
         CatalogoPrecioReferencial: mockCatalogo,
       },
     });
-    expect(resWeb.fuente).toBe('busqueda_web');
-    expect(resWeb.degradado).toBe(false);
-    expect(resWeb.resultados).toHaveLength(1);
+
+    expect(mockBusquedaMulti).toHaveBeenCalledTimes(3);
+    expect(resConsolidado.busqueda_profunda).toBe(true);
+    expect(resConsolidado.fuente).toBe('busqueda_web_y_catalogo');
+    expect(resConsolidado.degradado).toBe(false);
+    expect(resConsolidado.enlaces_descartados).toBe(1);
+    expect(resConsolidado.resultados.map((r) => r.comercio_nombre)).toEqual([
+      'Unimart Costa Rica',
+      'Walmart Costa Rica',
+      'Samsung Costa Rica',
+    ]);
+    expect(resConsolidado.resultados[0].precio_contado).toBe(389900);
+    expect(resConsolidado.resultados[0].dato_por_validar).toBe(true);
+
+    // Caso 2: 3 comercios web distintos verificados -> no consulta catalogo SQL
+    mockCatalogo.findAll.mockClear();
+    const mockBusquedaCompleta = jest
+      .fn()
+      .mockResolvedValueOnce({
+        datos: {
+          resultados: [
+            { comercio_nombre: 'Gollo', precio_contado: 395000, moneda: 'CRC', url_fuente: 'https://www.gollo.com/refri' },
+            { comercio_nombre: 'Siman', precio_contado: 410000, moneda: 'CRC', url_fuente: 'https://cr.siman.com/refri' },
+          ],
+        },
+        executedTools: [{ url: 'https://www.gollo.com/refri' }, { url: 'https://cr.siman.com/refri' }],
+      })
+      .mockResolvedValueOnce({
+        datos: {
+          resultados: [
+            { comercio_nombre: 'Unimart', precio_contado: 389000, moneda: 'CRC', url_fuente: 'https://www.unimart.com/refri' },
+          ],
+        },
+        executedTools: [{ url: 'https://www.unimart.com/refri' }],
+      })
+      .mockResolvedValueOnce({ datos: { resultados: [] }, executedTools: [] });
+
+    const resWeb3 = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'Refrigeradora',
+      moneda: 'CRC',
+      verificarUrlImpl: verificarMock,
+      modelos: {
+        ejecutarAgenteBusqueda: mockBusquedaCompleta,
+        CatalogoPrecioReferencial: mockCatalogo,
+      },
+    });
+    expect(resWeb3.fuente).toBe('busqueda_web');
+    expect(resWeb3.resultados.map((r) => r.precio_contado)).toEqual([389000, 395000, 410000]);
     expect(mockCatalogo.findAll).not.toHaveBeenCalled();
 
-    // Caso 2: Groq falla (HTTP 429 / error) -> respaldo catalogo_sql con dato_por_validar segun antiguedad > 30 dias
+    // Caso 3: Todas las busquedas fallan -> degrada a catalogo_sql verificado
     const mockBusqueda429 = jest.fn().mockRejectedValue(Object.assign(new Error('429'), { status: 429 }));
     const resSql = await compararPreciosComercios({
       usuarioId: 1,
-      nombreProducto: 'Laptop Lenovo',
-      categoria: 'Computo',
+      nombreProducto: 'Refrigeradora',
+      categoria: 'Linea Blanca',
       moneda: 'CRC',
+      verificarUrlImpl: verificarMock,
       modelos: {
         ejecutarAgenteBusqueda: mockBusqueda429,
         CatalogoPrecioReferencial: mockCatalogo,
@@ -207,8 +415,771 @@ describe('comparadorComerciosAgent - Anti-SSRF, interseccion executed_tools y re
     });
     expect(resSql.fuente).toBe('catalogo_sql');
     expect(resSql.degradado).toBe(true);
-    expect(resSql.resultados).toHaveLength(2);
-    expect(resSql.resultados[0].dato_por_validar).toBe(true);
-    expect(resSql.resultados[1].dato_por_validar).toBe(false);
+    expect(resSql.resultados).toHaveLength(3);
+
+    // Cobertura adicional de bordes: IPv4 fuera de rango, exceso de redirecciones y limite en filtro
+    expect(esIpPrivadaOReservada('999.1.1.1')).toBe(true);
+    expect(esIpPrivadaOReservada('')).toBe(true);
+    expect(
+      filtrarResultadosVerificados(
+        [
+          { comercio_nombre: 'Unimart', precio_contado: 200000, moneda: 'CRC', url_fuente: 'https://www.unimart.com/a' },
+          { comercio_nombre: 'Gollo', precio_contado: 210000, moneda: 'CRC', url_fuente: 'https://www.gollo.com/b' },
+          { comercio_nombre: 'Siman', precio_contado: 220000, moneda: 'CRC', url_fuente: 'https://cr.siman.com/c' },
+        ],
+        new Set(['https://www.unimart.com/a', 'https://www.gollo.com/b', 'https://cr.siman.com/c']),
+        2
+      )
+    ).toHaveLength(2);
+
+    const fetchExcesoRedir = jest.fn().mockResolvedValue({
+      status: 302,
+      headers: { get: () => 'https://www.unimart.com/next' },
+      body: { cancel: jest.fn().mockResolvedValue(undefined) },
+    });
+    const resMaxRedir = await verificarUrlEnVivo('https://www.unimart.com/start', {
+      fetchImpl: fetchExcesoRedir,
+      lookupImpl: async () => [{ address: '104.21.10.2', family: 4 }],
+    });
+    expect(resMaxRedir).toEqual({
+      valida: false,
+      status: 302,
+      urlFinal: 'https://www.unimart.com/next',
+      motivo: 'redireccion_invalida',
+    });
+  });
+
+  test('saludFinancieraAgent limpia signos repetidos en siguientes_pasos y alertas_clave', () => {
+    expect(limpiarElementoLista('Mantén tu nivel saludable.; ')).toBe('Mantén tu nivel saludable');
+    const resumen = formatearResumenEstructurado(
+      {
+        resumen_ejecutivo: 'Tu cuota se encuentra dentro de parámetros manejables.',
+        alertas_clave: ['Evita atrasos en cuotas.,', 'Revisa el costo total.'],
+        recomendaciones_practicas: ['Mantén tu DTI saludable.;', 'Evita nuevos créditos futuros..'],
+      },
+      { tipo_cambio_degradado: false, estado_validacion_tributaria: 'verificado' }
+    );
+
+    expect(resumen).toContain('Alertas clave: Evita atrasos en cuotas; Revisa el costo total.');
+    expect(resumen).toContain('Siguientes pasos sugeridos: Mantén tu DTI saludable; Evita nuevos créditos futuros.');
+    expect(resumen).not.toContain('.;');
+    expect(resumen).not.toContain('..');
+  });
+
+  test('extraerTituloHtml, extraerPerfilProducto y evaluarCoincidenciaProducto bloquean categorias cruzadas y priorizan modelo exacto sobre similar', async () => {
+    expect(extraerTituloHtml('<html><body>Sin titulo</body></html>')).toBe('');
+    expect(
+      extraerTituloHtml('<html><head><title>  Samsung &amp; Co &quot;RT38DG6224S9AP&quot; &#39;14 pies&#39; </title></head></html>')
+    ).toBe('Samsung & Co "RT38DG6224S9AP" \'14 pies\'');
+
+    const perfilRefri = extraerPerfilProducto('Refrigeradora Samsung Inverter 14 pies RT38DG6224S9AP');
+    expect(perfilRefri.categoria).toBe('refrigeradora');
+    expect(perfilRefri.marca).toBe('samsung');
+    expect(perfilRefri.codigosModelo).toContain('rt38dg6224s9ap');
+    expect(perfilRefri.prefijosModelo).toEqual(expect.arrayContaining(['rt38d', 'rt38']));
+    expect(perfilRefri.atributosClave).toEqual(expect.arrayContaining(['14 pies', 'inverter']));
+
+    const perfilSinCodigo = extraerPerfilProducto('Refrigeradora Samsung 14 pies No Frost');
+    expect(perfilSinCodigo.codigosModelo).toEqual([]);
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilSinCodigo,
+        { producto_encontrado: 'Refrigeradora Samsung 14 pies Plateada', url_fuente: 'https://www.gollo.com/refri-samsung' },
+        ''
+      ).nivel_coincidencia
+    ).toBe('modelo_exacto');
+
+    const rechazoCelular = evaluarCoincidenciaProducto(
+      perfilRefri,
+      { producto_encontrado: 'Celular Samsung Galaxy A55 256GB', url_fuente: 'https://www.gollo.com/celular-samsung-a55' },
+      'Smartphone Samsung Galaxy A55'
+    );
+    expect(rechazoCelular).toEqual({
+      aceptado: false,
+      nivel_coincidencia: null,
+      motivo_clasificacion: 'categoria_cruzada',
+    });
+
+    const rechazoTv = evaluarCoincidenciaProducto(
+      perfilRefri,
+      { producto_encontrado: 'Smart TV Samsung 55 pulgadas', url_fuente: 'https://www.unimart.com/tv-samsung' },
+      ''
+    );
+    expect(rechazoTv.aceptado).toBe(false);
+
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilRefri,
+        { producto_encontrado: 'Refrigeradora Samsung RT38DG6224S9AP 14 pies', url_fuente: 'https://mexpress.co.cr/rt38' },
+        ''
+      ).nivel_coincidencia
+    ).toBe('modelo_exacto');
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilRefri,
+        { producto_encontrado: 'Refrigeradora Samsung RT38D Twin Cooling', url_fuente: 'https://www.unimart.com/rt38d' },
+        ''
+      ).nivel_coincidencia
+    ).toBe('modelo_exacto');
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilRefri,
+        { producto_encontrado: 'Refrigeradora Samsung RT42DG 15 pies', url_fuente: 'https://www.gollo.com/rt42' },
+        ''
+      ).nivel_coincidencia
+    ).toBe('similar');
+
+    const mockCatalogo = { findAll: jest.fn().mockResolvedValue([]) };
+    const verificarOk = jest.fn(async (url) => ({
+      valida: true,
+      status: 200,
+      urlFinal: url,
+      motivo: 'ok',
+      tituloHtml: '',
+    }));
+    const mockBusq = jest
+      .fn()
+      .mockResolvedValueOnce({
+        datos: {
+          resultados: [
+            {
+              comercio_nombre: 'Tienda Celulares',
+              producto_encontrado: 'Smartphone Samsung Galaxy S24 Ultra',
+              precio_contado: 350000,
+              moneda: 'CRC',
+              url_fuente: 'https://www.intelec.co.cr/galaxy-s24',
+            },
+            {
+              comercio_nombre: 'Gollo',
+              producto_encontrado: 'Refrigeradora Samsung RT42 Inverter',
+              precio_contado: 370000,
+              moneda: 'CRC',
+              url_fuente: 'https://www.gollo.com/refrigeradora-rt42',
+            },
+            {
+              comercio_nombre: 'M Express',
+              producto_encontrado: 'Refrigeradora Samsung RT38DG6224S9AP',
+              precio_contado: 400000,
+              moneda: 'CRC',
+              url_fuente: 'https://mexpress.co.cr/refrigeradora-rt38dg6224s9ap',
+            },
+          ],
+        },
+        executedTools: [
+          {
+            urls: [
+              'https://www.intelec.co.cr/galaxy-s24',
+              'https://www.gollo.com/refrigeradora-rt42',
+              'https://mexpress.co.cr/refrigeradora-rt38dg6224s9ap',
+            ],
+          },
+        ],
+      })
+      .mockResolvedValue({ datos: { resultados: [] }, executedTools: [] });
+
+    const resOrden = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'Refrigeradora Samsung Inverter 14 pies RT38DG6224S9AP',
+      moneda: 'CRC',
+      verificarUrlImpl: verificarOk,
+      modelos: {
+        ejecutarAgenteBusqueda: mockBusq,
+        CatalogoPrecioReferencial: mockCatalogo,
+      },
+    });
+
+    expect(resOrden.resumen_coincidencia).toEqual({
+      exactos: 1,
+      similares: 1,
+      descartados_categoria: 1,
+      descartados_enlace: 0,
+    });
+    expect(resOrden.resultados.map((r) => [r.comercio_nombre, r.nivel_coincidencia])).toEqual([
+      ['M Express', 'modelo_exacto'],
+      ['Gollo', 'similar'],
+    ]);
+
+    // Cobertura adicional de ramas: entidad numerica en titulo, producto generico sin categoria, orden exacto>similar al deduplicar
+    expect(extraerTituloHtml('<title>Televisor &#53;&#53; pulgadas &lt;4K&gt;</title>')).toBe('Televisor 55 pulgadas <4K>');
+    const perfilGenerico = extraerPerfilProducto('Articulo generico sin categoria');
+    expect(perfilGenerico.categoria).toBeNull();
+    expect(
+      evaluarCoincidenciaProducto(perfilGenerico, { url_fuente: 'no-url', producto_encontrado: 'Oferta tienda' }, '')
+    ).toEqual({
+      aceptado: true,
+      nivel_coincidencia: 'similar',
+      motivo_clasificacion: 'Opción comparable verificada en comercio',
+    });
+
+    const dedupExactoSobreSimilar = deduplicarPorComercioYUrl([
+      {
+        comercio_nombre: 'Gollo',
+        precio_contado: 350000,
+        moneda: 'CRC',
+        url_fuente: 'https://www.gollo.com/refri?utm_source=test',
+        nivel_coincidencia: 'similar',
+      },
+      {
+        comercio_nombre: 'Gollo',
+        precio_contado: 390000,
+        moneda: 'CRC',
+        url_fuente: 'https://www.gollo.com/refri',
+        nivel_coincidencia: 'modelo_exacto',
+      },
+      {
+        comercio_nombre: 'Gollo',
+        precio_contado: 360000,
+        moneda: 'CRC',
+        url_fuente: 'https://www.gollo.com/otro',
+        nivel_coincidencia: 'similar',
+      },
+      {
+        comercio_nombre: 'Unimart',
+        precio_contado: 340000,
+        moneda: 'CRC',
+        url_fuente: 'https://www.unimart.com/sim',
+        nivel_coincidencia: 'similar',
+      },
+      {
+        comercio_nombre: 'M Express',
+        precio_contado: 410000,
+        moneda: 'CRC',
+        url_fuente: 'https://mexpress.co.cr/exact',
+        nivel_coincidencia: 'modelo_exacto',
+      },
+    ]);
+    expect(dedupExactoSobreSimilar[0].nivel_coincidencia).toBe('modelo_exacto');
+    expect(dedupExactoSobreSimilar[0].comercio_nombre).toBe('Gollo');
+
+    // Cobertura adversaria completa Parte 3: categorias cruzadas (web y catalogo SQL) y RT38 vs RT40/RT42/Oster/Mabe
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilRefri,
+        { producto_encontrado: 'Lavadora Samsung 18 kg Inverter', url_fuente: 'https://www.gollo.com/lavadora-samsung' },
+        ''
+      ).aceptado
+    ).toBe(false);
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilRefri,
+        { producto_encontrado: 'Audifonos Samsung Buds', url_fuente: 'https://www.unimart.com/samsung-buds' },
+        ''
+      ).aceptado
+    ).toBe(false);
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilRefri,
+        { producto_encontrado: 'Refrigeradora Samsung RT40', url_fuente: 'https://www.gollo.com/rt40' },
+        ''
+      ).nivel_coincidencia
+    ).toBe('similar');
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilRefri,
+        { producto_encontrado: 'Refrigeradora Oster 14 pies Inverter', url_fuente: 'https://www.unimart.com/oster-14' },
+        ''
+      ).nivel_coincidencia
+    ).toBe('similar');
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilRefri,
+        { producto_encontrado: 'Refrigeradora Mabe 14 pies', url_fuente: 'https://www.walmart.co.cr/mabe-14' },
+        ''
+      ).nivel_coincidencia
+    ).toBe('similar');
+
+    // Catalogo SQL tambien filtra categorias cruzadas y conserva producto_encontrado
+    const mockCatalogoCruzado = {
+      findAll: jest.fn().mockResolvedValue([
+        {
+          id: 10,
+          nombre_producto: 'Samsung Galaxy Buds Pro',
+          precio_contado: '95000.00',
+          moneda: 'CRC',
+          url_fuente: 'https://www.unimart.com/samsung-buds',
+          verificado_en: new Date(),
+          comercio: { nombre_comercial: 'Unimart' },
+        },
+        {
+          id: 11,
+          nombre_producto: 'Refrigeradora Samsung RT38DG6224S9AP 14 pies',
+          precio_contado: '410000.00',
+          moneda: 'CRC',
+          url_fuente: 'https://mexpress.co.cr/refri-rt38',
+          verificado_en: new Date(),
+          comercio: { nombre_comercial: 'M Express' },
+        },
+      ]),
+    };
+    const resSqlFiltrado = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'Refrigeradora Samsung Inverter 14 pies RT38DG6224S9AP',
+      moneda: 'CRC',
+      verificarUrlImpl: verificarOk,
+      modelos: {
+        ejecutarAgenteBusqueda: jest.fn().mockRejectedValue(new Error('Sin red')),
+        CatalogoPrecioReferencial: mockCatalogoCruzado,
+      },
+    });
+    expect(resSqlFiltrado.resultados).toHaveLength(1);
+    expect(resSqlFiltrado.resultados[0].nivel_coincidencia).toBe('modelo_exacto');
+    expect(resSqlFiltrado.resultados[0].producto_encontrado).toBe('Refrigeradora Samsung RT38DG6224S9AP 14 pies');
+    expect(resSqlFiltrado.resumen_coincidencia.descartados_categoria).toBe(1);
+    expect(extraerTituloHtml(`<title>${'X'.repeat(220)}</title>`).length).toBe(180);
+  });
+
+  test('esUrlListadoGenerico y detectarHtmlListadoGenerico bloquean categorias, buscadores y redirecciones hacia catalogos', async () => {
+    // 1. Rechazo de categorias, buscadores internos y portada
+    expect(esUrlListadoGenerico('https://shop.samsung.com/latin/cac/cr/electrodomesticos/refrigeradoras.html')).toBe(true);
+    expect(esUrlListadoGenerico('https://www.tiendamonge.com/linea-blanca/refrigeradoras')).toBe(true);
+    expect(esUrlListadoGenerico('https://www.walmart.co.cr/search?q=refrigeradora')).toBe(true);
+    expect(esUrlListadoGenerico('https://www.walmart.co.cr/refrigeradoras?_q=refrigeradoras&map=ft')).toBe(true);
+    expect(esUrlListadoGenerico('https://www.unimart.com/collections/refrigeradoras')).toBe(true);
+    expect(esUrlListadoGenerico('https://tienda.cr/categoria/pantallas')).toBe(true);
+    expect(esUrlListadoGenerico('https://tienda.cr/c/electrodomesticos')).toBe(true);
+    expect(esUrlListadoGenerico('https://www.intelec.co.cr/?s=laptop&post_type=product')).toBe(true);
+    expect(esUrlListadoGenerico('https://shop.samsung.com/')).toBe(true);
+    expect(esUrlListadoGenerico('')).toBe(false);
+    expect(esUrlListadoGenerico('https://tienda.cr/%E0%A4%A/producto-test')).toBe(false);
+
+    // 2. Cero falsos positivos en PDPs reales
+    expect(
+      esUrlListadoGenerico('https://shop.samsung.com/latin/cac/cr/refrigerador-top-mount-freezer-rt42dg6734s9ap.html')
+    ).toBe(false);
+    expect(
+      esUrlListadoGenerico('https://shop.samsung.com/latin/cac/cr/rt6300d-freezer-superior-con-ai-energy-mode-387-l.html')
+    ).toBe(false);
+    expect(
+      esUrlListadoGenerico('https://www.walmart.co.cr/refrigeradora-oster-14-pies/p')
+    ).toBe(false);
+    expect(
+      esUrlListadoGenerico('https://gabastorecr.com/product/refrigeradora-automatica-mabe-14-pies/')
+    ).toBe(false);
+    expect(
+      esUrlListadoGenerico('https://mexpress.co.cr/producto/refrigeradora-samsung-rt38dg6224s9ap/')
+    ).toBe(false);
+    expect(esUrlListadoGenerico('https://www.unimart.com/products/samsung-tv-55')).toBe(false);
+
+    // 3. Deteccion HTML de grillas vs fichas PDP
+    expect(detectarHtmlListadoGenerico('')).toBe(false);
+    expect(detectarHtmlListadoGenerico('<html><body>Producto en stock CRC 399,500</body></html>')).toBe(false);
+    expect(
+      detectarHtmlListadoGenerico(
+        '<html><body><h1>Refrigeradoras</h1><span>38 artículos</span><div>Ordenar por</div><button>Opciones de compra</button></body></html>'
+      )
+    ).toBe(true);
+    expect(
+      detectarHtmlListadoGenerico(
+        '<html><body><div>120 resultados</div><aside>Filtrar por marca</aside></body></html>'
+      )
+    ).toBe(true);
+    expect(
+      detectarHtmlListadoGenerico(
+        '<html><head><meta property="og:type" content="product" /></head><body>38 artículos Ordenar por</body></html>'
+      )
+    ).toBe(false);
+    expect(
+      detectarHtmlListadoGenerico(
+        '<html><head><script type="application/ld+json">{"@type":"Product"}</script></head><body>38 artículos Filtrar por</body></html>'
+      )
+    ).toBe(false);
+
+    // 4. verificarUrlEnVivo: rechazo pre-red, redireccion a categoria y HTML listado generico
+    const dnsPublico = jest.fn().mockResolvedValue([{ address: '104.16.10.20', family: 4 }]);
+    const fetchNoLlamado = jest.fn();
+    const resPre = await verificarUrlEnVivo(
+      'https://shop.samsung.com/latin/cac/cr/electrodomesticos/refrigeradoras.html',
+      { fetchImpl: fetchNoLlamado, lookupImpl: dnsPublico }
+    );
+    expect(resPre).toEqual({
+      valida: false,
+      status: null,
+      urlFinal: 'https://shop.samsung.com/latin/cac/cr/electrodomesticos/refrigeradoras.html',
+      motivo: 'url_listado_generico',
+    });
+    expect(fetchNoLlamado).not.toHaveBeenCalled();
+
+    const fetchRedirCategoria = jest.fn().mockResolvedValueOnce({
+      status: 301,
+      headers: new Map([['location', '/latin/cac/cr/electrodomesticos/refrigeradoras.html']]),
+      body: { cancel: jest.fn() },
+    });
+    const resRedirCat = await verificarUrlEnVivo(
+      'https://shop.samsung.com/latin/cac/cr/refrigerador-descontinuado-rt35.html',
+      { fetchImpl: fetchRedirCategoria, lookupImpl: dnsPublico }
+    );
+    expect(resRedirCat).toEqual({
+      valida: false,
+      status: null,
+      urlFinal: 'https://shop.samsung.com/latin/cac/cr/electrodomesticos/refrigeradoras.html',
+      motivo: 'url_listado_generico',
+    });
+
+    const fetchHtmlGrid = jest.fn().mockResolvedValue({
+      status: 200,
+      body: crearStreamHtml(
+        '<html><body><h1>Refrigeradoras</h1><p>38 artículos disponibles</p><label>Ordenar por</label><button>Opciones de compra</button></body></html>'
+      ),
+    });
+    const resHtmlGrid = await verificarUrlEnVivo(
+      'https://tienda-ejemplo.cr/productos-hogar-especifico',
+      { fetchImpl: fetchHtmlGrid, lookupImpl: dnsPublico }
+    );
+    expect(resHtmlGrid).toEqual({
+      valida: false,
+      status: 200,
+      urlFinal: 'https://tienda-ejemplo.cr/productos-hogar-especifico',
+      motivo: 'html_listado_generico',
+    });
+
+    // 5. comparador rechaza categoria en catalogo SQL y redireccion a listado en verificarUrlImpl
+    const mockCatalogoConCategoria = {
+      findAll: jest.fn().mockResolvedValue([
+        {
+          id: 101,
+          nombre_producto: 'Refrigeradora Inverter 14 Pies',
+          precio_contado: '448900.00',
+          moneda: 'CRC',
+          url_fuente: 'https://shop.samsung.com/latin/cac/cr/electrodomesticos/refrigeradoras.html',
+          verificado_en: new Date(),
+          comercio: { nombre_comercial: 'Samsung Costa Rica' },
+        },
+        {
+          id: 102,
+          nombre_producto: 'Refrigeradora Samsung Top Mount Inverter RT38DG6224S9AP',
+          precio_contado: '449900.00',
+          moneda: 'CRC',
+          url_fuente: 'https://shop.samsung.com/latin/cac/cr/rt6300d-freezer-superior-con-ai-energy-mode-387-l.html',
+          verificado_en: new Date(),
+          comercio: { nombre_comercial: 'Samsung Costa Rica' },
+        },
+      ]),
+    };
+
+    const verificarSqlMock = jest.fn(async (url) => ({
+      valida: true,
+      status: 200,
+      urlFinal: url,
+      motivo: 'ok',
+    }));
+
+    const resWebYCatalogo = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'Refrigeradora Samsung RT38DG6224S9AP 14 pies',
+      moneda: 'CRC',
+      verificarUrlImpl: verificarSqlMock,
+      modelos: {
+        ejecutarAgenteBusqueda: jest
+          .fn()
+          .mockResolvedValueOnce({
+            datos: {
+              resultados: [
+                {
+                  comercio_nombre: 'Gollo',
+                  producto_encontrado: 'Refrigeradora Samsung RT38',
+                  precio_contado: 420000,
+                  moneda: 'CRC',
+                  url_fuente: 'https://www.gollo.com/refrigeradora-samsung-rt38',
+                },
+              ],
+            },
+            executedTools: [{ url: 'https://www.gollo.com/refrigeradora-samsung-rt38' }],
+          })
+          .mockResolvedValue({ datos: { resultados: [] }, executedTools: [] }),
+        CatalogoPrecioReferencial: mockCatalogoConCategoria,
+      },
+    });
+
+    // Asegurar que la fila de categoria (/electrodomesticos/refrigeradoras.html) fue descartada sin llamar a verificarSqlMock
+    expect(
+      verificarSqlMock.mock.calls.some(([u]) => String(u).includes('/electrodomesticos/refrigeradoras.html'))
+    ).toBe(false);
+    expect(resWebYCatalogo.resultados.map((r) => r.url_fuente)).toEqual([
+      'https://www.gollo.com/refrigeradora-samsung-rt38',
+      'https://shop.samsung.com/latin/cac/cr/rt6300d-freezer-superior-con-ai-energy-mode-387-l.html',
+    ]);
+    expect(resWebYCatalogo.enlaces_descartados).toBe(1);
+
+    // Tambien descarta si verificarUrlImpl devuelve urlFinal de listado generico tras verificar un item
+    const resRedirListado = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'Refrigeradora Samsung RT38DG6224S9AP',
+      moneda: 'CRC',
+      verificarUrlImpl: jest.fn(async () => ({
+        valida: true,
+        status: 200,
+        urlFinal: 'https://tienda.cr/categoria/refrigeradoras',
+        motivo: 'ok',
+      })),
+      modelos: {
+        ejecutarAgenteBusqueda: jest
+          .fn()
+          .mockResolvedValueOnce({
+            datos: {
+              resultados: [
+                {
+                  comercio_nombre: 'Tienda',
+                  producto_encontrado: 'Refrigeradora Samsung RT38DG6224S9AP',
+                  precio_contado: 415000,
+                  moneda: 'CRC',
+                  url_fuente: 'https://tienda.cr/prod-viejo',
+                },
+              ],
+            },
+            executedTools: [{ url: 'https://tienda.cr/prod-viejo' }],
+          })
+          .mockResolvedValue({ datos: { resultados: [] }, executedTools: [] }),
+        CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    expect(resRedirListado.resultados).toEqual([]);
+    expect(resRedirListado.enlaces_descartados).toBe(1);
+  });
+
+  test('blindaje fail-closed por categoria y taxonomia CR rechazan Pantalla Samsung 55, accesorios y marca sin categoria', async () => {
+    // 1. Taxonomia CR: televisor (pantalla/Crystal UHD/UN55), refrigeradora con pantalla tactil y accesorios
+    expect(
+      detectarCategoriaProducto('Pantalla Samsung 55 Pulgadas Crystal UHD 4K Smart UN55U8000HPXPA')
+    ).toBe('televisor');
+    expect(
+      detectarCategoriaProducto('Refrigeradora Oster OS NFMI1502ESDI 14 Pies Inverter con pantalla tactil')
+    ).toBe('refrigeradora');
+    expect(detectarCategoriaProducto('Producto generico sin categoria')).toBeNull();
+    expect(esAccesorioORepuesto('Filtro de agua para Refrigeradora Samsung')).toBe(true);
+    expect(esAccesorioORepuesto('Refrigeradora Samsung RT38DG6224S9AP 14 pies')).toBe(false);
+
+    const perfilRefri = extraerPerfilProducto('Refrigeradora Samsung RT38DG6224S9AP 14 pies');
+    expect(perfilRefri.categoria).toBe('refrigeradora');
+    expect(perfilRefri.esAccesorio).toBe(false);
+
+    // 2. Caso real exacto: rechaza Pantalla Samsung 55 UN55U8000HPXPA como categoria_cruzada
+    const rechazoPantallaReal = evaluarCoincidenciaProducto(
+      perfilRefri,
+      {
+        producto_encontrado: 'Pantalla Samsung 55 Pulgadas Crystal UHD 4K Smart UN55U8000HPXPA',
+        categoria_catalogo: 'Televisores',
+        url_fuente:
+          'https://www.unimart.com/products/samsung-pantalla-55-crystal-uhd-4k-smart-crystal-u8000h-2026-un55u8000hpxpa',
+      },
+      '▷ Samsung Pantalla 55" Crystal UHD 4K Smart U8000H 2026, UN55U8000HPXPA © Unimart.com'
+    );
+    expect(rechazoPantallaReal).toEqual({
+      aceptado: false,
+      nivel_coincidencia: null,
+      motivo_clasificacion: 'categoria_cruzada',
+    });
+
+    // 3. Fail-closed: misma marca sin categoria identificable -> categoria_no_verificada (salvo codigo exacto)
+    const rechazoSoloMarca = evaluarCoincidenciaProducto(
+      perfilRefri,
+      {
+        producto_encontrado: 'Samsung Oferta Especial 2026',
+        url_fuente: 'https://www.unimart.com/products/samsung-oferta-2026',
+      },
+      ''
+    );
+    expect(rechazoSoloMarca).toEqual({
+      aceptado: false,
+      nivel_coincidencia: null,
+      motivo_clasificacion: 'categoria_no_verificada',
+    });
+
+    const aceptaCodigoSinTextoCategoria = evaluarCoincidenciaProducto(
+      perfilRefri,
+      {
+        producto_encontrado: 'Samsung RT38DG6224S9AP Oferta',
+        url_fuente: 'https://mexpress.co.cr/producto/samsung-rt38dg6224s9ap',
+      },
+      ''
+    );
+    expect(aceptaCodigoSinTextoCategoria).toEqual({
+      aceptado: true,
+      nivel_coincidencia: 'modelo_exacto',
+      motivo_clasificacion: 'Coincidencia exacta de código de modelo',
+    });
+
+    // 4. Accesorios y repuestos rechazados aunque nombren Refrigeradora o el codigo de modelo
+    const rechazoFiltro = evaluarCoincidenciaProducto(
+      perfilRefri,
+      {
+        producto_encontrado: 'Filtro de agua para Refrigeradora Samsung RT38DG6224S9AP',
+        url_fuente: 'https://www.unimart.com/products/filtro-agua-refrigeradora-samsung',
+      },
+      ''
+    );
+    expect(rechazoFiltro).toEqual({
+      aceptado: false,
+      nivel_coincidencia: null,
+      motivo_clasificacion: 'accesorio_o_repuesto',
+    });
+
+    // 5. Aceptacion sin falsos positivos: refrigeradora Oster con pantalla tactil y modelo exacto
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilRefri,
+        {
+          producto_encontrado: 'Refrigeradora Oster OS NFMI1502ESDI 14 Pies Inverter con pantalla tactil',
+          url_fuente: 'https://www.walmart.co.cr/refrigeradora-oster-pantalla-tactil/p',
+        },
+        ''
+      ).nivel_coincidencia
+    ).toBe('similar');
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilRefri,
+        {
+          producto_encontrado: 'Refrigeradora SAMSUNG RT38DG6224S9AP 14 Pies',
+          url_fuente: 'https://mexpress.co.cr/producto/refrigeradora-samsung-rt38dg6224s9ap',
+        },
+        ''
+      ).nivel_coincidencia
+    ).toBe('modelo_exacto');
+
+    // 6. Sentido inverso: buscando Pantalla Samsung 55 acepta televisores y rechaza refrigeradora
+    const perfilTv = extraerPerfilProducto('Pantalla Samsung 55 Pulgadas Crystal UHD 4K');
+    expect(perfilTv.categoria).toBe('televisor');
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilTv,
+        {
+          producto_encontrado: 'Pantalla Samsung 55 Pulgadas Crystal UHD 4K Smart UN55U8000HPXPA',
+          url_fuente:
+            'https://www.unimart.com/products/samsung-pantalla-55-4k-uhd-smart-crystal-u8000h-2026-un55u8000hpxpa',
+        },
+        ''
+      ).nivel_coincidencia
+    ).toBe('modelo_exacto');
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilTv,
+        {
+          producto_encontrado: 'Refrigeradora Samsung 14 Pies',
+          url_fuente: 'https://shop.samsung.com/latin/cac/cr/rt6300d-freezer-superior-con-ai-energy-mode-387-l.html',
+        },
+        ''
+      )
+    ).toEqual({
+      aceptado: false,
+      nivel_coincidencia: null,
+      motivo_clasificacion: 'categoria_cruzada',
+    });
+
+    // 7. Integracion web + SQL: Pantalla Samsung barata en Unimart no oculta Refrigeradora Midea de Unimart,
+    // y filas SQL sin categoria verificable ni codigo exacto se descartan antes de llamar red
+    const mockCatalogoUnimartMix = {
+      findAll: jest.fn().mockResolvedValue([
+        {
+          id: 201,
+          nombre_producto: 'Pantalla Samsung 55 Pulgadas Crystal UHD 4K Smart UN55U8000HPXPA',
+          categoria: 'Televisores',
+          precio_contado: '271400.00',
+          moneda: 'CRC',
+          url_fuente:
+            'https://www.unimart.com/products/samsung-pantalla-55-crystal-uhd-4k-smart-crystal-u8000h-2026-un55u8000hpxpa',
+          verificado_en: new Date(),
+          comercio: { nombre_comercial: 'Unimart Costa Rica' },
+        },
+        {
+          id: 202,
+          nombre_producto: 'Samsung Combo Especial 2026',
+          categoria: 'Promociones',
+          precio_contado: '199000.00',
+          moneda: 'CRC',
+          url_fuente: 'https://cr.siman.com/samsung-combo-especial-2026',
+          verificado_en: new Date(),
+          comercio: { nombre_comercial: 'Siman Costa Rica' },
+        },
+        {
+          id: 203,
+          nombre_producto: 'Refrigeradora Midea Side by Side Inverter 20 Pies MDRS710FGM28W',
+          categoria: 'Linea Blanca',
+          precio_contado: '489400.00',
+          moneda: 'CRC',
+          url_fuente:
+            'https://www.unimart.com/products/midea-refrigeradora-side-by-side-inverter-20-pies-con-dispensador-mdrs710fgm28w',
+          verificado_en: new Date(),
+          comercio: { nombre_comercial: 'Unimart Costa Rica' },
+        },
+      ]),
+    };
+
+    const verificarLiveMock = jest.fn(async (url) => ({
+      valida: true,
+      status: 200,
+      urlFinal: url,
+      motivo: 'ok',
+      tituloHtml: url.includes('gollo-oferta') ? 'Gollo Promocion Temporada' : '',
+    }));
+
+    const resBlindado = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'Refrigeradora Samsung RT38DG6224S9AP 14 pies',
+      moneda: 'CRC',
+      verificarUrlImpl: verificarLiveMock,
+      modelos: {
+        ejecutarAgenteBusqueda: jest
+          .fn()
+          .mockResolvedValueOnce({
+            datos: {
+              resultados: [
+                {
+                  comercio_nombre: 'Unimart Costa Rica',
+                  producto_encontrado: 'Pantalla Samsung 55 Pulgadas Crystal UHD 4K Smart UN55U8000HPXPA',
+                  precio_contado: 271400,
+                  moneda: 'CRC',
+                  url_fuente:
+                    'https://www.unimart.com/products/samsung-pantalla-55-crystal-uhd-4k-smart-crystal-u8000h-2026-un55u8000hpxpa',
+                },
+                {
+                  comercio_nombre: 'Gollo',
+                  producto_encontrado: 'Oferta Samsung Especial',
+                  precio_contado: 310000,
+                  moneda: 'CRC',
+                  url_fuente: 'https://www.gollo.com/gollo-oferta-especial',
+                },
+                {
+                  comercio_nombre: 'Tienda Filtro',
+                  producto_encontrado: 'Filtro de agua para Refrigeradora Samsung',
+                  precio_contado: 25000,
+                  moneda: 'CRC',
+                  url_fuente: 'https://www.tiendamonge.com/filtro-agua-samsung',
+                },
+                {
+                  comercio_nombre: 'M Express',
+                  producto_encontrado: 'Refrigeradora SAMSUNG RT38DG6224S9AP 14 Pies',
+                  precio_contado: 399500,
+                  moneda: 'CRC',
+                  url_fuente: 'https://www.tiendamexpress.com/refrigeradora-samsung-rt38dg6224s9ap-14-pies',
+                },
+              ],
+            },
+            executedTools: [
+              {
+                urls: [
+                  'https://www.unimart.com/products/samsung-pantalla-55-crystal-uhd-4k-smart-crystal-u8000h-2026-un55u8000hpxpa',
+                  'https://www.gollo.com/gollo-oferta-especial',
+                  'https://www.tiendamonge.com/filtro-agua-samsung',
+                  'https://www.tiendamexpress.com/refrigeradora-samsung-rt38dg6224s9ap-14-pies',
+                ],
+              },
+            ],
+          })
+          .mockResolvedValue({ datos: { resultados: [] }, executedTools: [] }),
+        CatalogoPrecioReferencial: mockCatalogoUnimartMix,
+      },
+    });
+
+    expect(
+      verificarLiveMock.mock.calls.some(([u]) => String(u).includes('samsung-pantalla-55'))
+    ).toBe(false);
+    expect(
+      verificarLiveMock.mock.calls.some(([u]) => String(u).includes('siman.com/samsung-combo'))
+    ).toBe(false);
+    expect(resBlindado.resultados.map((r) => [r.comercio_nombre, r.nivel_coincidencia])).toEqual([
+      ['M Express', 'modelo_exacto'],
+      ['Unimart Costa Rica', 'similar'],
+    ]);
+    expect(resBlindado.resultados[1].producto_encontrado).toContain('Refrigeradora Midea');
+    expect(resBlindado.resumen_coincidencia.descartados_categoria).toBe(5);
   });
 });
