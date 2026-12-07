@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import { BookOpen, MessageSquareText, Send } from 'lucide-react';
 import { apiFetch } from '../services/apiClient';
-import { usePreferences } from '../context/PreferencesContext';
+import { usePreferences } from '../hooks/usePreferences';
 
 const COMPONENTES_MARKDOWN = {
   a: ({ href, children }) => (
@@ -25,7 +25,7 @@ export default function ConsejeroRagPage() {
     setError('');
     if (pregunta.trim().length < 5) {
       setRespuesta(null);
-      setError('Escriba una consulta de al menos 5 caracteres.');
+      setError(t('consejero.errorMinimo'));
       return;
     }
 
@@ -38,7 +38,7 @@ export default function ConsejeroRagPage() {
       setRespuesta(data);
     } catch (err) {
       setRespuesta(null);
-      setError(err?.mensaje || 'No se pudo consultar el consejero normativo.');
+      setError(err?.mensaje || t('consejero.errorConsulta'));
     } finally {
       setConsultando(false);
     }
@@ -50,11 +50,11 @@ export default function ConsejeroRagPage() {
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
           <BookOpen size={22} style={{ color: 'var(--gold)' }} />
           <h1 style={{ margin: 0, fontSize: 'clamp(1.5rem, 3vw, 2rem)' }}>
-            Consejero de derechos del consumidor financiero
+            {t('consejero.titulo')}
           </h1>
         </div>
         <p className="field-help" style={{ margin: '0.35rem 0 0 0' }}>
-          Respuestas educativas sustentadas exclusivamente en fichas normativas verificadas de Costa Rica.
+          {t('consejero.subtitulo')}
         </p>
       </div>
 
@@ -80,7 +80,7 @@ export default function ConsejeroRagPage() {
 
       <form onSubmit={manejarConsulta} className="surface-aero" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
         <label className="field-label" htmlFor="rag-pregunta">
-          ¿Qué aspecto de un crédito o derecho de privacidad desea consultar?
+          {t('consejero.labelPregunta')}
         </label>
         <textarea
           id="rag-pregunta"
@@ -89,26 +89,37 @@ export default function ConsejeroRagPage() {
           maxLength={600}
           value={pregunta}
           onChange={(e) => setPregunta(e.target.value)}
-          placeholder="Ejemplo: ¿Qué establece la Ley de Usura sobre tasas máximas y cobros ocultos?"
+          placeholder={t('consejero.placeholder')}
           required
         />
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-          <span className="field-help">Si el tema no está cubierto en las fichas documentales, el consejero no inventa normas.</span>
+          <span className="field-help">{t('consejero.notaFidelidad')}</span>
           <button type="submit" className="btn btn-primary" disabled={consultando}>
             <Send size={15} />
-            <span>{consultando ? 'Consultando fichas...' : 'Consultar normativa'}</span>
+            <span>{consultando ? t('consejero.btnConsultando') : t('consejero.btnConsultar')}</span>
           </button>
         </div>
       </form>
 
       {error && <div className="alert alert-error">{error}</div>}
 
+      {consultando && (
+        <div role="status" aria-live="polite" className="consejero-estado-carga">
+          <BookOpen size={16} aria-hidden="true" />
+          <span>{t('consejero.consultandoAviso')}</span>
+        </div>
+      )}
+
       {respuesta && (
-        <section className="surface-aero" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <section
+          className={`surface-aero consejero-resultado${consultando ? ' consejero-resultado--cargando' : ''}`}
+          aria-busy={consultando}
+          style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}
+        >
           {respuesta.fail_closed && (
             <div className="alert alert-warning">
-              Sin coincidencias suficientes en la base documental verificada.
+              {t('consejero.sinCoincidencias')}
             </div>
           )}
 
@@ -121,7 +132,7 @@ export default function ConsejeroRagPage() {
           {Array.isArray(respuesta.citas) && respuesta.citas.length > 0 && (
             <div style={{ borderTop: '1px solid var(--line)', paddingTop: '1rem' }}>
               <h2 style={{ margin: '0 0 0.65rem 0', fontSize: '0.95rem', color: 'var(--gold)' }}>
-                Fuentes normativas citadas
+                {t('consejero.fuentesTitulo')}
               </h2>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem' }}>
                 {respuesta.citas.map((c) => (

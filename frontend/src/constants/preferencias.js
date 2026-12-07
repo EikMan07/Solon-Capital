@@ -8,4 +8,5 @@ export const PREFERENCIAS_PREDETERMINADAS = Object.freeze({
   efecto_spotlight: true,
   animaciones_interfaz: true,
   densidad_interfaz: 'comoda',
+  mostrar_consejo_diario: true,
 });

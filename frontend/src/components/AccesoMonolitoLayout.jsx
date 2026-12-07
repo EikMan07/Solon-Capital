@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Cpu, Lock, Scale } from 'lucide-react';
+import { usePreferencesOpcional } from '../hooks/usePreferences';
 import SolonLogo from './SolonLogo';
 
 export default function AccesoMonolitoLayout({
@@ -9,6 +10,8 @@ export default function AccesoMonolitoLayout({
   maxWidth = '450px',
   children,
 }) {
+  const { t } = usePreferencesOpcional();
+
   return (
     <div className="monolith-stage">
       <section className="monolito-card" style={{ maxWidth }}>
@@ -28,29 +31,29 @@ export default function AccesoMonolitoLayout({
           </p>
         </div>
 
-        <nav className="monolith-tabs" aria-label="Modo de acceso">
+        <nav className="monolith-tabs" aria-label={t('acceso.tabsAria')}>
           <Link to="/login" className={`monolith-tab ${modo === 'login' ? 'active' : ''}`}>
-            Iniciar sesión
+            {t('acceso.tabLogin')}
           </Link>
           <Link to="/registro" className={`monolith-tab ${modo === 'registro' ? 'active' : ''}`}>
-            Crear cuenta
+            {t('acceso.tabRegistro')}
           </Link>
         </nav>
 
         {children}
 
-        <div className="monolith-guarantees" aria-label="Garantías de acceso">
+        <div className="monolith-guarantees" aria-label={t('acceso.garantiasAria')}>
           <span className="monolith-guarantee-item">
             <Lock size={13} style={{ color: 'var(--gold)' }} aria-hidden="true" />
-            <span>Conexión cifrada</span>
+            <span>{t('acceso.garantiaCifrado')}</span>
           </span>
           <span className="monolith-guarantee-item">
             <Cpu size={13} style={{ color: 'var(--gold)' }} aria-hidden="true" />
-            <span>Sesión en memoria</span>
+            <span>{t('acceso.garantiaMemoria')}</span>
           </span>
           <span className="monolith-guarantee-item">
             <Scale size={13} style={{ color: 'var(--gold)' }} aria-hidden="true" />
-            <span>Ley N.º 8968</span>
+            <span>{t('acceso.garantiaLey')}</span>
           </span>
         </div>
       </section>

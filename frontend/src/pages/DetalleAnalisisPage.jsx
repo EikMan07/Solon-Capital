@@ -21,6 +21,7 @@ import {
   obtenerAnalisisPorIdCuenta,
 } from '../services/analisisService';
 import { solicitarAcompanamientoAsesor } from '../services/asesoriaService';
+import { useAuth } from '../hooks/useAuth';
 import { usePreferences } from '../hooks/usePreferences';
 import DtiBadge from '../components/DtiBadge';
 import DatoPorValidarBadge from '../components/DatoPorValidarBadge';
@@ -30,9 +31,12 @@ import ModalConsentimientoAsesor from '../components/ModalConsentimientoAsesor';
 import MontoInput from '../components/MontoInput';
 import Error403Page from './Error403Page';
 import Error404Page from './Error404Page';
+import { emitirEstadoBoveda, mapearDtiANivelBoveda } from '../utils/estadoBoveda';
+import { obtenerEtiquetaMoneda, obtenerEtiquetaPeriodicidad } from '../utils/etiquetasI18n';
 import {
   formatearMoneda,
   formatearPorcentaje,
+  normalizarMoneda,
   parsearNumeroFormateado,
   tieneValorNumerico,
 } from '../utils/formatters';
@@ -41,6 +45,7 @@ export default function DetalleAnalisisPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { usuario } = useAuth();
   const { preferencias, t } = usePreferences();
   const prefersReducedSystem = useReducedMotion();
 
@@ -113,7 +118,7 @@ export default function DetalleAnalisisPage() {
             setResumenSalud(resIa.resumen_salud_ia || '');
           })
           .catch(() => {
-            setResumenSalud('Resumen narrativo no disponible temporalmente.');
+            setResumenSalud(t('analisis.saludNoDisponible'));
           })
           .finally(() => {
             setCargandoSalud(false);
@@ -123,11 +128,11 @@ export default function DetalleAnalisisPage() {
       if (err?.status === 403 || err?.status === 404) {
         setCodigoErrorCarga(err.status);
       }
-      setErrorGeneral(err?.mensaje || 'No se pudo cargar el análisis solicitado.');
+      setErrorGeneral(err?.mensaje || t('analisis.errorCarga'));
     } finally {
       setCargando(false);
     }
-  }, [id]);
+  }, [id, t]);
 
   useEffect(() => {
     cargarAnalisis();
@@ -230,7 +235,7 @@ export default function DetalleAnalisisPage() {
       setVersionEdicion((v) => v + 1);
       setSearchParams({}, { replace: true });
     } catch (err) {
-      setErrorEdicion(err?.mensaje || 'No se pudo actualizar el análisis de crédito.');
+      setErrorEdicion(err?.mensaje || t('analisis.editar.errorGuardar'));
       throw err;
     } finally {
       accionEnCursoRef.current = false;
@@ -256,7 +261,7 @@ export default function DetalleAnalisisPage() {
       });
     } catch (err) {
       setConfirmarEliminar(false);
-      setErrorEdicion(err?.mensaje || 'No se pudo eliminar el análisis de crédito.');
+      setErrorEdicion(err?.mensaje || t('analisis.eliminar.error'));
     } finally {
       accionEnCursoRef.current = false;
       setEliminandoAnalisis(false);
@@ -299,7 +304,7 @@ export default function DetalleAnalisisPage() {
     setErrorClausulas('');
     const limpio = textoClausulas.trim();
     if (limpio.length < 10) {
-      setErrorClausulas('Pegue un fragmento de al menos 10 caracteres del contrato o cotización antes de revisar.');
+      setErrorClausulas(t('analisis.clausulas.errorMinimo'));
       return;
     }
 
@@ -311,7 +316,7 @@ export default function DetalleAnalisisPage() {
       });
       setAuditoriaClausulas(res.auditoria_clausulas_ia);
     } catch (err) {
-      setErrorClausulas(err?.mensaje || 'No se pudo completar la revisión de cláusulas.');
+      setErrorClausulas(err?.mensaje || t('analisis.clausulas.errorRevision'));
     } finally {
       setAuditando(false);
     }
@@ -327,7 +332,7 @@ export default function DetalleAnalisisPage() {
       });
       setComparacionRes(res);
     } catch (err) {
-      setErrorComparador(err?.mensaje || 'No se pudo comparar precios de contado.');
+      setErrorComparador(err?.mensaje || t('comparador.errorGeneral'));
     } finally {
       setComparando(false);
     }
@@ -359,16 +364,37 @@ export default function DetalleAnalisisPage() {
       });
       setSimulacionRes(res);
     } catch (err) {
-      setErrorAbono(err?.mensaje || 'No se pudo simular el abono extraordinario.');
+      setErrorAbono(err?.mensaje || t('simulador.errorGeneral'));
     } finally {
       setSimulando(false);
     }
   };
 
+  useEffect(() => {
+    if (!analisis || codigoErrorCarga) return;
+    const excedenteAnalisis = analisis.deficit_flujo
+      ? -1
+      : tieneValorNumerico(analisis.excedente_libre_residual)
+        ? Number(analisis.excedente_libre_residual)
+        : null;
+    emitirEstadoBoveda({
+      mode: 'app',
+      temporal: true,
+      nivel: mapearDtiANivelBoveda(analisis.dti_porcentaje, excedenteAnalisis),
+      vaultLocked: false,
+    });
+  }, [analisis, codigoErrorCarga]);
+
+  useEffect(() => {
+    return () => {
+      emitirEstadoBoveda({ mode: 'app', restaurarBase: true, vaultLocked: false });
+    };
+  }, []);
+
   if (cargando) {
     return (
       <div className="solon-container solon-page">
-        <p className="field-help">Cargando diagnóstico financiero...</p>
+        <p className="field-help">{t('analisis.cargando')}</p>
       </div>
     );
   }
@@ -384,7 +410,7 @@ export default function DetalleAnalisisPage() {
   if (!analisis) {
     return (
       <div className="solon-container solon-page">
-        <div className="alert alert-error">{errorGeneral || 'Análisis no encontrado.'}</div>
+        <div className="alert alert-error">{errorGeneral || t('analisis.noEncontrado')}</div>
       </div>
     );
   }
@@ -397,20 +423,27 @@ export default function DetalleAnalisisPage() {
     analisis.proyeccion_escalonada !== undefined &&
     tieneValorNumerico(analisis.proyeccion_escalonada.cuota_promocional_mensual) &&
     tieneValorNumerico(analisis.proyeccion_escalonada.cuota_escalonada_mensual);
-  const etiquetaMonedaTexto = analisis.moneda === 'USD' ? 'dólares' : 'colones';
+  const etiquetaMonedaTexto = obtenerEtiquetaMoneda(analisis.moneda, t);
+  const monedaExcedente = normalizarMoneda(
+    analisis.moneda_perfil || usuario?.moneda_preferida || analisis.moneda
+  );
 
   return (
     <div className="solon-container solon-page" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem' }}>
         <div>
           <span className="font-mono" style={{ fontSize: '0.78rem', color: 'var(--ac)' }}>
-            Análisis financiero #{analisis.id} · {analisis.periodicidad} · {analisis.plazo_meses} meses
+            {t('analisis.encabezadoMeta')
+              .replace('{id}', String(analisis.id))
+              .replace('{periodicidad}', obtenerEtiquetaPeriodicidad(analisis.periodicidad, t))
+              .replace('{meses}', String(analisis.plazo_meses))}
           </span>
           <h1 style={{ margin: '0.25rem 0 0 0', fontSize: 'clamp(1.5rem, 3vw, 2.1rem)' }}>
             {analisis.nombre_producto}
           </h1>
           <p className="field-help" style={{ margin: '0.25rem 0 0 0' }}>
-            Comercio: {analisis.comercio_nombre_detectado || 'No especificado'}
+            {t('analisis.comercioEtiqueta')}{' '}
+            {analisis.comercio_nombre_detectado || t('analisis.modalEliminar.comercioNoIndicado')}
           </p>
         </div>
 
@@ -446,19 +479,19 @@ export default function DetalleAnalisisPage() {
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
             {analisis.estado_validacion_tributaria === 'dato_por_validar' ? (
-              <DatoPorValidarBadge detalle="Situación tributaria pendiente en Hacienda" />
+              <DatoPorValidarBadge detalle={t('analisis.haciendaPendiente')} />
             ) : analisis.estado_validacion_tributaria === 'inactivo' ? (
               <span className="badge" style={{ borderColor: 'var(--dti-critico)', color: 'var(--dti-critico)' }}>
-                Comercio inactivo en Hacienda
+                {t('analisis.haciendaInactivo')}
               </span>
             ) : (
               <span className="badge" style={{ borderColor: 'var(--ac)', color: 'var(--ac)' }}>
-                Comercio verificado en Hacienda
+                {t('analisis.haciendaVerificado')}
               </span>
             )}
 
             {analisis.tipo_cambio_degradado && (
-              <DatoPorValidarBadge detalle="Tipo de cambio BCCR con más de 72 horas" />
+              <DatoPorValidarBadge detalle={t('analisis.bccrAntiguo')} />
             )}
           </div>
         </div>
@@ -499,31 +532,34 @@ export default function DetalleAnalisisPage() {
 
       <div className="kpi-grid">
         <div className="surface-aero card-interactive" style={{ padding: '1.25rem' }}>
-          <span className="field-help">Costo total real</span>
+          <span className="field-help">{t('analisis.kpiCostoTotal')}</span>
           <div className="font-mono" style={{ fontSize: '1.45rem', fontWeight: 700, marginTop: '0.35rem' }}>
             {formatearMoneda(analisis.costo_total_real, analisis.moneda)}
           </div>
           <span className="field-help">
-            Prima aplicada:{' '}
+            {t('analisis.kpiPrimaAplicada')}{' '}
             <strong className="font-mono">{formatearMoneda(analisis.prima, analisis.moneda)}</strong>
           </span>
         </div>
 
         <div className="surface-aero card-interactive" style={{ padding: '1.25rem' }}>
-          <span className="field-help">Intereses y recargos totales</span>
+          <span className="field-help">{t('analisis.kpiIntereses')}</span>
           <div className="font-mono" style={{ fontSize: '1.45rem', fontWeight: 700, marginTop: '0.35rem', color: 'var(--dti-riesgo-alto)' }}>
             {formatearMoneda(analisis.intereses_totales, analisis.moneda)}
           </div>
           {tieneProyeccionEscalonada ? (
             <div className="field-help" style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', marginTop: '0.25rem' }}>
               <span>
-                Cuota promocional proyectada:{' '}
+                {t('analisis.cuotaPromocionalProyectada')}{' '}
                 <strong className="font-mono">
                   {formatearMoneda(analisis.proyeccion_escalonada.cuota_promocional_mensual, analisis.moneda)}
                 </strong>
               </span>
               <span>
-                Cuota desde mes {analisis.proyeccion_escalonada.mes_inicio_escalonada}:{' '}
+                {t('analisis.cuotaDesdeMes').replace(
+                  '{mes}',
+                  String(analisis.proyeccion_escalonada.mes_inicio_escalonada)
+                )}{' '}
                 <strong className="font-mono" style={{ color: 'var(--dti-precaucion)' }}>
                   {formatearMoneda(analisis.proyeccion_escalonada.cuota_escalonada_mensual, analisis.moneda)}
                 </strong>
@@ -531,7 +567,7 @@ export default function DetalleAnalisisPage() {
             </div>
           ) : (
             <span className="field-help">
-              {analisis.numero_cuotas} cuotas de{' '}
+              {t('analisis.cuotasDeResumen').replace('{n}', String(analisis.numero_cuotas))}{' '}
               <strong className="font-mono">{formatearMoneda(analisis.cuota, analisis.moneda)}</strong>
             </span>
           )}
@@ -539,20 +575,20 @@ export default function DetalleAnalisisPage() {
 
         <div className="surface-aero card-interactive" style={{ padding: '1.25rem' }}>
           <span className="field-help">
-            {analisis.es_tasa_implicita ? 'Tasa implícita calculada' : 'Tasa anual declarada'}
+            {analisis.es_tasa_implicita ? t('analisis.tasaImplicita') : t('analisis.tasaDeclarada')}
           </span>
           <div className="font-mono" style={{ fontSize: '1.45rem', fontWeight: 700, marginTop: '0.35rem', color: 'var(--gold)' }}>
             {tieneValorNumerico(analisis.tasa_anual_nominal)
-              ? `${formatearPorcentaje(analisis.tasa_anual_nominal)} TNA`
-              : 'Sin definir'}
+              ? `${formatearPorcentaje(analisis.tasa_anual_nominal)} ${t('analisis.sufijoTna')}`
+              : t('analisis.sinDefinir')}
           </div>
           <span className="field-help font-mono">
-            {formatearPorcentaje(analisis.tasa_efectiva_anual)} TEA efectiva
+            {formatearPorcentaje(analisis.tasa_efectiva_anual)} {t('analisis.sufijoTea')}
           </span>
         </div>
 
         <div className="surface-aero card-interactive" style={{ padding: '1.25rem' }}>
-          <span className="field-help">Excedente libre residual</span>
+          <span className="field-help">{t('analisis.kpiExcedente')}</span>
           <div
             className="font-mono"
             style={{
@@ -562,17 +598,17 @@ export default function DetalleAnalisisPage() {
               color: excedenteNegativo ? 'var(--dti-critico)' : 'var(--ac)',
             }}
           >
-            {formatearMoneda(analisis.excedente_libre_residual, analisis.moneda)}
+            {formatearMoneda(analisis.excedente_libre_residual, monedaExcedente)}
           </div>
           <span className="field-help">
-            {excedenteNegativo ? 'Flujo mensual insuficiente' : 'Flujo mensual positivo'}
+            {excedenteNegativo ? t('analisis.flujoInsuficiente') : t('analisis.flujoPositivo')}
           </span>
         </div>
       </div>
 
       <section className="surface-aero" style={{ padding: '1.5rem' }}>
         <h2 style={{ marginTop: 0, marginBottom: '0.85rem', fontSize: '1.15rem' }}>
-          Capacidad de pago y relación deuda sobre ingreso
+          {t('analisis.capacidadTitulo')}
         </h2>
         <DtiBadge
           dtiPorcentaje={analisis.dti_porcentaje}
@@ -582,10 +618,10 @@ export default function DetalleAnalisisPage() {
 
         <div className="surface-2" style={{ marginTop: '1.25rem', padding: '1rem' }}>
           <h3 style={{ margin: '0 0 0.45rem 0', fontSize: '0.96rem', color: 'var(--gold)' }}>
-            Explicación de salud financiera
+            {t('analisis.saludTitulo')}
           </h3>
           {cargandoSalud ? (
-            <p className="field-help" style={{ margin: 0 }}>Generando explicación personalizada...</p>
+            <p className="field-help" style={{ margin: 0 }}>{t('analisis.saludCargando')}</p>
           ) : (
             <p style={{ margin: 0, whiteSpace: 'pre-line', fontSize: '0.92rem' }}>{resumenSalud}</p>
           )}
@@ -606,16 +642,15 @@ export default function DetalleAnalisisPage() {
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
               <ShieldAlert size={20} style={{ color: 'var(--dti-critico)' }} />
-              <span>
-                Alerta privada: este crédito sitúa su nivel de endeudamiento por encima del 50%. Si lo desea,
-                puede solicitar revisión voluntaria con un asesor financiero.
-              </span>
+              <span>{t('analisis.alertaPrivadaCritico')}</span>
             </div>
             {casoAsesoriaCreado ? (
-              <span className="badge">Solicitud #{casoAsesoriaCreado.id} registrada</span>
+              <span className="badge">
+                {t('analisis.solicitudRegistrada').replace('{id}', String(casoAsesoriaCreado.id))}
+              </span>
             ) : (
               <button type="button" className="btn btn-primary" onClick={() => setModalAsesorAbierto(true)}>
-                Solicitar acompañamiento voluntario
+                {t('analisis.btnSolicitarAcompanamiento')}
               </button>
             )}
           </div>
@@ -780,7 +815,7 @@ export default function DetalleAnalisisPage() {
                                   <strong>{c.comercio_nombre}</strong>
                                   {c.dato_por_validar && (
                                     <div style={{ marginTop: '0.3rem' }}>
-                                      <DatoPorValidarBadge detalle="Referencia mayor a 30 días" />
+                                      <DatoPorValidarBadge detalle={t('comparador.referenciaMayor30')} />
                                     </div>
                                   )}
                                 </td>
@@ -878,7 +913,7 @@ export default function DetalleAnalisisPage() {
             <div className="form-grid">
               <div className="field">
                 <label className="field-label" htmlFor="sim-abono-extra">
-                  Abono adicional mensual al capital en {etiquetaMonedaTexto}
+                  {t('simulador.abonoMensualLabel').replace('{moneda}', etiquetaMonedaTexto)}
                 </label>
                 <MontoInput
                   id="sim-abono-extra"
@@ -887,7 +922,7 @@ export default function DetalleAnalisisPage() {
                     setAbonoExtra(valor);
                     if (errorAbono) setErrorAbono('');
                   }}
-                  placeholder="Ej. 25,000"
+                  placeholder={t('simulador.abonoMensualPlaceholder')}
                 />
               </div>
 
@@ -1027,7 +1062,7 @@ export default function DetalleAnalisisPage() {
         <section className="surface-aero" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <Scale size={18} style={{ color: 'var(--ac)' }} />
-            <h2 style={{ margin: 0, fontSize: '1.12rem' }}>Revisión informativa de cláusulas</h2>
+            <h2 style={{ margin: 0, fontSize: '1.12rem' }}>{t('analisis.clausulas.titulo')}</h2>
           </div>
 
           <form onSubmit={manejarAuditarClausulas} noValidate style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
@@ -1040,12 +1075,12 @@ export default function DetalleAnalisisPage() {
                 setTextoClausulas(e.target.value);
                 if (errorClausulas) setErrorClausulas('');
               }}
-              placeholder="Pegue aquí el extracto de condiciones o cláusulas del contrato para detectar penalizaciones o saltos de tasa..."
+              placeholder={t('analisis.clausulas.placeholder')}
             />
             {errorClausulas && <div className="alert alert-warning">{errorClausulas}</div>}
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button type="submit" className="btn btn-primary" disabled={auditando}>
-                {auditando ? 'Revisando...' : 'Revisar cláusulas'}
+                {auditando ? t('analisis.clausulas.revisando') : t('analisis.clausulas.btnRevisar')}
               </button>
             </div>
           </form>
@@ -1054,10 +1089,16 @@ export default function DetalleAnalisisPage() {
             <div className="surface-2" style={{ padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
                 <span className="badge">
-                  Penalización anticipada: {auditoriaClausulas.riesgo_penalizacion_anticipada ? 'Posible' : 'No detectada'}
+                  {t('analisis.clausulas.penalizacionEtiqueta')}{' '}
+                  {auditoriaClausulas.riesgo_penalizacion_anticipada
+                    ? t('analisis.clausulas.estadoPosible')
+                    : t('analisis.clausulas.estadoNoDetectada')}
                 </span>
                 <span className="badge">
-                  Salto de tasa: {auditoriaClausulas.salto_tasa_detectado ? 'Detectado' : 'No detectado'}
+                  {t('analisis.clausulas.saltoTasaEtiqueta')}{' '}
+                  {auditoriaClausulas.salto_tasa_detectado
+                    ? t('analisis.clausulas.estadoDetectado')
+                    : t('analisis.clausulas.estadoNoDetectado')}
                 </span>
               </div>
               <p style={{ margin: '0.3rem 0 0 0', fontSize: '0.88rem' }}>{auditoriaClausulas.resumen_sin_dictamen}</p>

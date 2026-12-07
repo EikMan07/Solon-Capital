@@ -5,6 +5,8 @@ node_modules/
 dist/
 build/
 coverage/
+frontend/coverage/
+frontend/.vite/
 .taste-skill/
 *.log
 .DS_Store

@@ -1,0 +1,957 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Solón Capital · Galería Oficial de Mockups</title>
+  <style>
+    :root,
+    :root[data-theme="dark"] {
+      --bg: #060D19;
+      --bg-grad: #0D1B2F;
+      --surface: #0B1627;
+      --surface-alt: #12213A;
+      --text: #F4F6FA;
+      --muted: #9EB2CC;
+      --line: rgba(148, 179, 214, 0.22);
+      --gold: #E0B354;
+      --gold-ink: #0B1526;
+      --accent: #38BDF8;
+      --frame-chrome: #091322;
+      --shadow: 0 24px 60px rgba(2, 6, 16, 0.6);
+      color-scheme: dark;
+    }
+
+    :root[data-theme="light"] {
+      --bg: #F4F6FA;
+      --bg-grad: #E7EEF8;
+      --surface: #FFFFFF;
+      --surface-alt: #EDF1F7;
+      --text: #0F2942;
+      --muted: #4B607A;
+      --line: rgba(15, 41, 66, 0.14);
+      --gold: #B68B2E;
+      --gold-ink: #FFFFFF;
+      --accent: #1B5E8A;
+      --frame-chrome: #E6ECF5;
+      --shadow: 0 18px 42px rgba(15, 41, 66, 0.12);
+      color-scheme: light;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--text);
+      background: radial-gradient(circle at 50% 10%, var(--bg-grad) 0%, var(--bg) 72%);
+      line-height: 1.55;
+      transition: background 0.25s ease, color 0.25s ease;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background-color: var(--surface);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 0 1.25rem;
+    }
+
+    .topbar-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.95rem 0;
+    }
+
+    .brand-block {
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+    }
+
+    .brand-eyebrow {
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--gold);
+    }
+
+    .brand-title {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.45rem;
+      min-height: 38px;
+      padding: 0.45rem 0.95rem;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background-color: var(--surface-alt);
+      color: var(--text);
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.15s ease;
+    }
+
+    .btn:hover {
+      border-color: var(--accent);
+      transform: translateY(-1px);
+    }
+
+    .btn-primary {
+      background-color: var(--gold);
+      color: var(--gold-ink);
+      border-color: var(--gold);
+    }
+
+    .btn-filter.active {
+      background-color: var(--gold);
+      color: var(--gold-ink);
+      border-color: var(--gold);
+    }
+
+    .hero-intro {
+      padding: 2rem 0 1.25rem 0;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    .hero-desc {
+      margin: 0;
+      max-width: 72ch;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    .stats-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+
+    .stat-pill {
+      padding: 0.4rem 0.8rem;
+      border-radius: 999px;
+      background-color: var(--surface);
+      border: 1px solid var(--line);
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    .stat-pill strong {
+      color: var(--gold);
+    }
+
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      padding: 0.5rem 0 1.5rem 0;
+    }
+
+    .section-heading {
+      margin: 1.5rem 0 1rem 0;
+      padding-bottom: 0.55rem;
+      border-bottom: 1px solid var(--line);
+      font-size: 1.15rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    .section-badge {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--accent);
+    }
+
+    .grid-desktop {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+      gap: 1.35rem;
+      margin-bottom: 2.25rem;
+    }
+
+    .grid-mobile {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 1.35rem;
+      margin-bottom: 3rem;
+    }
+
+    .mockup-card {
+      background-color: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 1rem;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 0.85rem;
+      transition: border-color 0.2s ease, transform 0.18s ease;
+    }
+
+    .mockup-card:hover {
+      border-color: var(--gold);
+      transform: translateY(-2px);
+    }
+
+    .browser-frame {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+      background-color: var(--frame-chrome);
+      cursor: pointer;
+    }
+
+    .browser-chrome {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.45rem 0.65rem;
+      background-color: var(--surface-alt);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .chrome-dots {
+      display: inline-flex;
+      gap: 0.28rem;
+      flex-shrink: 0;
+    }
+
+    .chrome-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background-color: var(--line);
+    }
+
+    .chrome-dot--gold {
+      background-color: var(--gold);
+    }
+
+    .chrome-url {
+      flex: 1;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.72rem;
+      color: var(--muted);
+      background-color: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 0.16rem 0.5rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .browser-frame img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      object-fit: cover;
+      object-position: top center;
+    }
+
+    .phone-frame {
+      width: 100%;
+      max-width: 240px;
+      margin: 0 auto;
+      padding: 0.55rem;
+      border-radius: 26px;
+      background-color: var(--surface-alt);
+      border: 2px solid var(--line);
+      box-shadow: var(--shadow);
+      cursor: pointer;
+    }
+
+    .phone-notch {
+      width: 64px;
+      height: 6px;
+      border-radius: 999px;
+      background-color: var(--line);
+      margin: 0 auto 0.45rem auto;
+    }
+
+    .phone-screen {
+      border-radius: 18px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      background-color: var(--frame-chrome);
+    }
+
+    .phone-screen img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 390 / 844;
+      object-fit: cover;
+      object-position: top center;
+    }
+
+    .card-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      font-size: 0.74rem;
+      font-weight: 700;
+    }
+
+    .card-id {
+      color: var(--gold);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    .card-role {
+      color: var(--accent);
+      padding: 0.15rem 0.55rem;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background-color: var(--surface-alt);
+    }
+
+    .card-title {
+      margin: 0;
+      font-size: 0.96rem;
+      font-weight: 700;
+    }
+
+    .card-desc {
+      margin: 0;
+      font-size: 0.83rem;
+      color: var(--muted);
+    }
+
+    .card-actions {
+      margin-top: auto;
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background-color: rgba(4, 9, 20, 0.86);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.25rem;
+    }
+
+    .modal-overlay[hidden] {
+      display: none;
+    }
+
+    .modal-box {
+      width: 100%;
+      max-width: 1120px;
+      max-height: 92vh;
+      background-color: var(--surface);
+      border: 1px solid var(--gold);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.9rem 1.2rem;
+      border-bottom: 1px solid var(--line);
+      background-color: var(--surface-alt);
+    }
+
+    .modal-title {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 700;
+    }
+
+    .modal-content {
+      padding: 1rem;
+      overflow: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.85rem;
+    }
+
+    .modal-content img {
+      max-width: 100%;
+      max-height: 74vh;
+      width: auto;
+      height: auto;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+    }
+
+    .modal-caption {
+      margin: 0;
+      font-size: 0.88rem;
+      color: var(--muted);
+      text-align: center;
+      max-width: 78ch;
+    }
+
+    @media (max-width: 640px) {
+      .grid-desktop {
+        grid-template-columns: 1fr;
+      }
+      .grid-mobile {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand-block">
+        <span class="brand-eyebrow">Solón Capital · Libro de Marca v3.0</span>
+        <h1 class="brand-title">Galería Oficial de Mockups</h1>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" id="btn-toggle-tema" class="btn">
+          Cambiar a modo claro
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero-intro">
+      <p class="hero-desc">
+        Recorrido visual interactivo por las 22 capturas oficiales de Solón Capital en escritorio y móvil, organizadas por rol operativo y validadas con cero desbordamiento horizontal y datos demostrativos libres de información personal real.
+      </p>
+      <div class="stats-row">
+        <span class="stat-pill"><strong>22</strong> vistas oficiales</span>
+        <span class="stat-pill"><strong>16</strong> capturas escritorio 1440x900</span>
+        <span class="stat-pill"><strong>6</strong> capturas móvil 390x844</span>
+        <span class="stat-pill"><strong>4</strong> roles RBAC completos</span>
+      </div>
+    </section>
+
+    <nav class="filter-bar" id="filter-bar" aria-label="Filtrar mockups por categoría"></nav>
+
+    <section id="sec-escritorio">
+      <h2 class="section-heading">
+        <span>Vistas de Escritorio · 1440x900</span>
+        <span class="section-badge" id="count-escritorio">16 capturas</span>
+      </h2>
+      <div class="grid-desktop" id="grid-escritorio"></div>
+    </section>
+
+    <section id="sec-movil">
+      <h2 class="section-heading">
+        <span>Vistas Responsivas Móviles · 390x844</span>
+        <span class="section-badge" id="count-movil">6 capturas</span>
+      </h2>
+      <div class="grid-mobile" id="grid-movil"></div>
+    </section>
+  </main>
+
+  <div class="modal-overlay" id="modal-visor" role="dialog" aria-modal="true" aria-labelledby="modal-titulo" hidden>
+    <div class="modal-box">
+      <div class="modal-header">
+        <h2 class="modal-title" id="modal-titulo">Vista ampliada</h2>
+        <button type="button" id="btn-cerrar-modal" class="btn btn-primary">Cerrar</button>
+      </div>
+      <div class="modal-content">
+        <img id="modal-imagen" src="" alt="" />
+        <p class="modal-caption" id="modal-descripcion"></p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const MOCKUPS = [
+        {
+          id: '01',
+          tipo: 'escritorio',
+          categoria: 'Portada y Acceso',
+          rol: 'Público',
+          ruta: '/',
+          titulo: 'Portada hero en estado saludable',
+          descripcion: 'Bóveda de Solón v3.0 en Azul Zafiro Nocturno y Oro Ático con anillo completo visible y simulador rápido interactivo.',
+          archivo: './img/01-portada-hero-escritorio-oscuro.png',
+        },
+        {
+          id: '02',
+          tipo: 'escritorio',
+          categoria: 'Portada y Acceso',
+          rol: 'Público',
+          ruta: '/',
+          titulo: 'Portada con simulador en tramo crítico',
+          descripcion: 'Paridad inmediata entre el medidor en sobreendeudamiento crítico y la atmósfera en Obsidiana Rubí y Oro Ático.',
+          archivo: './img/02-portada-critico-escritorio-oscuro.png',
+        },
+        {
+          id: '03',
+          tipo: 'escritorio',
+          categoria: 'Portada y Acceso',
+          rol: 'Público',
+          ruta: '/',
+          titulo: 'Portada en Mármol Pentélico claro',
+          descripcion: 'Modo claro arquitectónico alternable desde el modal de accesibilidad pública sin requerir sesión previa.',
+          archivo: './img/03-portada-escritorio-claro.png',
+        },
+        {
+          id: '04',
+          tipo: 'escritorio',
+          categoria: 'Portada y Acceso',
+          rol: 'Público',
+          ruta: '/login',
+          titulo: 'Acceso Monolito Orbital',
+          descripcion: 'Formulario de ingreso con sesión protegida en memoria y cumplimiento explícito de protección de datos.',
+          archivo: './img/04-acceso-monolito-escritorio.png',
+        },
+        {
+          id: '05',
+          tipo: 'escritorio',
+          categoria: 'Portada y Acceso',
+          rol: 'Público',
+          ruta: '/404',
+          titulo: 'Estado dedicado de ruta no localizada',
+          descripcion: 'Pantalla dedicada de estado 404 con retorno seguro al inicio sin exposición técnica del servidor.',
+          archivo: './img/05-estado-404-escritorio.png',
+        },
+        {
+          id: '06',
+          tipo: 'escritorio',
+          categoria: 'Deudor',
+          rol: 'Deudor',
+          ruta: '/panel',
+          titulo: 'Modal aeroespacial Consejo del Día',
+          descripcion: 'Recomendación contextual diaria con fecha localizada, categoría operativa y control de activación automática.',
+          archivo: './img/06-modal-consejo-diario-escritorio.png',
+        },
+        {
+          id: '07',
+          tipo: 'escritorio',
+          categoria: 'Deudor',
+          rol: 'Deudor',
+          ruta: '/panel',
+          titulo: 'Panel principal del deudor',
+          descripcion: 'Resumen financiero con ingreso neto, deudas activas multimoneda, dona de distribución y último compromiso medido.',
+          archivo: './img/07-panel-deudor-escritorio.png',
+        },
+        {
+          id: '08',
+          tipo: 'escritorio',
+          categoria: 'Deudor',
+          rol: 'Deudor',
+          ruta: '/cuenta?tab=deudas',
+          titulo: 'Finanzas y control de deudas vigentes',
+          descripcion: 'Filtros en tiempo real, registro de abonos y barra real de avance de liquidación por cada obligación.',
+          archivo: './img/08-finanzas-deudas-escritorio.png',
+        },
+        {
+          id: '09',
+          tipo: 'escritorio',
+          categoria: 'Deudor',
+          rol: 'Deudor',
+          ruta: '/escaner',
+          titulo: 'Escáner óptico y captura estructurada',
+          descripcion: 'Consentimiento de privacidad previo y formulario de confirmación con cálculo determinista en vivo.',
+          archivo: './img/09-escaner-credito-escritorio.png',
+        },
+        {
+          id: '10',
+          tipo: 'escritorio',
+          categoria: 'Deudor',
+          rol: 'Deudor',
+          ruta: '/analisis/22',
+          titulo: 'Detalle determinista del análisis',
+          descripcion: 'Costo total real con prima, intereses acumulados, tasa efectiva anual, excedente libre y diagnóstico integral.',
+          archivo: './img/10-detalle-analisis-escritorio.png',
+        },
+        {
+          id: '11',
+          tipo: 'escritorio',
+          categoria: 'Deudor',
+          rol: 'Deudor',
+          ruta: '/asistente',
+          titulo: 'Asistente financiero personal',
+          descripcion: 'Telemetría financiera personal en tiempo real combinada con simulación determinista de nuevas cuotas.',
+          archivo: './img/11-asistente-financiero-escritorio.png',
+        },
+        {
+          id: '12',
+          tipo: 'escritorio',
+          categoria: 'Deudor',
+          rol: 'Deudor',
+          ruta: '/consejero',
+          titulo: 'Consejero normativo costarricense',
+          descripcion: 'Consultas jurídicas en modo estricto sobre leyes costarricenses respaldadas con citas verificables del corpus oficial.',
+          archivo: './img/12-consejero-rag-escritorio.png',
+        },
+        {
+          id: '13',
+          tipo: 'escritorio',
+          categoria: 'Asesor',
+          rol: 'Asesor',
+          ruta: '/asesor',
+          titulo: 'Bandeja del asesor financiero',
+          descripcion: 'Expedientes anónimos con consentimiento informado del deudor, métricas deterministas y editor profesional.',
+          archivo: './img/13-bandeja-asesor-escritorio.png',
+        },
+        {
+          id: '14',
+          tipo: 'escritorio',
+          categoria: 'Administrador',
+          rol: 'Administrador',
+          ruta: '/admin',
+          titulo: 'Panel operativo y reporte ejecutivo',
+          descripcion: 'Control de roles, parámetros operativos, cotización oficial del Banco Central y métricas agregadas sin datos personales.',
+          archivo: './img/14-panel-administrador-escritorio.png',
+        },
+        {
+          id: '15',
+          tipo: 'escritorio',
+          categoria: 'Auditor',
+          rol: 'Auditor',
+          ruta: '/auditoria',
+          titulo: 'Bitácora técnica y selector de fechas',
+          descripcion: 'Auditoría cronológica con segundos exactos, filtros de estado y calendario aeroespacial integrado.',
+          archivo: './img/15-panel-auditor-escritorio.png',
+        },
+        {
+          id: '16',
+          tipo: 'escritorio',
+          categoria: 'Deudor',
+          rol: 'Usuario',
+          ruta: '/perfil?seccion=accesibilidad',
+          titulo: 'Centro global de perfil y accesibilidad',
+          descripcion: 'Selección instantánea de tema dual, escala tipográfica en vivo y siete filtros reales de adaptación cromática.',
+          archivo: './img/16-perfil-accesibilidad-escritorio.png',
+        },
+        {
+          id: '17',
+          tipo: 'movil',
+          categoria: 'Movil',
+          rol: 'Público',
+          ruta: '/',
+          titulo: 'Portada hero responsiva en móvil',
+          descripcion: 'Diseño apilado en 390px sin desbordamiento horizontal con Bóveda de Solón y simulador rápido accesibles.',
+          archivo: './img/17-portada-movil-oscuro.png',
+        },
+        {
+          id: '18',
+          tipo: 'movil',
+          categoria: 'Movil',
+          rol: 'Público',
+          ruta: '/login',
+          titulo: 'Acceso Monolito en pantalla móvil',
+          descripcion: 'Campos de autenticación táctiles y advertencias legales adaptadas limpiamente al formato vertical.',
+          archivo: './img/18-acceso-monolito-movil.png',
+        },
+        {
+          id: '19',
+          tipo: 'movil',
+          categoria: 'Movil',
+          rol: 'Deudor',
+          ruta: '/panel',
+          titulo: 'Panel principal del deudor móvil',
+          descripcion: 'Menú hamburguesa, tarjeta recordatorio del día y resumen financiero sin desplazamientos laterales.',
+          archivo: './img/19-panel-deudor-movil.png',
+        },
+        {
+          id: '20',
+          tipo: 'movil',
+          categoria: 'Movil',
+          rol: 'Deudor',
+          ruta: '/escaner',
+          titulo: 'Escáner óptico en dispositivo móvil',
+          descripcion: 'Confirmación de privacidad y visor óptico listos para capturar etiquetas desde el teléfono.',
+          archivo: './img/20-escaner-movil.png',
+        },
+        {
+          id: '21',
+          tipo: 'movil',
+          categoria: 'Movil',
+          rol: 'Deudor',
+          ruta: '/asistente',
+          titulo: 'Asistente financiero en móvil',
+          descripcion: 'Tarjetas de presupuesto y conversación financiera adaptadas con lectura nítida vertical.',
+          archivo: './img/21-asistente-movil.png',
+        },
+        {
+          id: '22',
+          tipo: 'movil',
+          categoria: 'Movil',
+          rol: 'Usuario',
+          ruta: '/perfil?seccion=configuracion',
+          titulo: 'Configuración visual e idiomas móvil',
+          descripcion: 'Interruptores táctiles para efectos del lienzo, selector de cinco idiomas y control de avisos diarios.',
+          archivo: './img/22-perfil-configuracion-movil.png',
+        },
+      ];
+
+      const CATEGORIAS = [
+        { clave: 'Todas', etiqueta: 'Todas' },
+        { clave: 'Portada y Acceso', etiqueta: 'Portada y Acceso' },
+        { clave: 'Deudor', etiqueta: 'Deudor' },
+        { clave: 'Asesor', etiqueta: 'Asesor' },
+        { clave: 'Administrador', etiqueta: 'Administrador' },
+        { clave: 'Auditor', etiqueta: 'Auditor' },
+        { clave: 'Movil', etiqueta: 'Móvil' },
+      ];
+
+      let temaActual = 'dark';
+      let categoriaActiva = 'Todas';
+      let elementoFocoPrevio = null;
+
+      const btnTema = document.getElementById('btn-toggle-tema');
+      const filterBar = document.getElementById('filter-bar');
+      const secEscritorio = document.getElementById('sec-escritorio');
+      const secMovil = document.getElementById('sec-movil');
+      const gridEscritorio = document.getElementById('grid-escritorio');
+      const gridMovil = document.getElementById('grid-movil');
+      const countEscritorio = document.getElementById('count-escritorio');
+      const countMovil = document.getElementById('count-movil');
+      const modalVisor = document.getElementById('modal-visor');
+      const modalTitulo = document.getElementById('modal-titulo');
+      const modalImagen = document.getElementById('modal-imagen');
+      const modalDescripcion = document.getElementById('modal-descripcion');
+      const btnCerrarModal = document.getElementById('btn-cerrar-modal');
+
+      function limpiarNodo(nodo) {
+        while (nodo.firstChild) {
+          nodo.removeChild(nodo.firstChild);
+        }
+      }
+
+      function abrirModal(item) {
+        elementoFocoPrevio = document.activeElement;
+        modalTitulo.textContent = item.id + ' · ' + item.titulo;
+        modalImagen.src = item.archivo;
+        modalImagen.alt = item.titulo;
+        modalDescripcion.textContent = item.descripcion;
+        modalVisor.hidden = false;
+        btnCerrarModal.focus();
+      }
+
+      function cerrarModal() {
+        modalVisor.hidden = true;
+        modalImagen.src = '';
+        if (elementoFocoPrevio && typeof elementoFocoPrevio.focus === 'function') {
+          elementoFocoPrevio.focus();
+        }
+      }
+
+      function construirTarjeta(item) {
+        const card = document.createElement('article');
+        card.className = 'mockup-card';
+
+        if (item.tipo === 'escritorio') {
+          const frame = document.createElement('div');
+          frame.className = 'browser-frame';
+          frame.setAttribute('role', 'button');
+          frame.setAttribute('tabindex', '0');
+          frame.setAttribute('aria-label', 'Ampliar ' + item.titulo);
+          frame.addEventListener('click', function () { abrirModal(item); });
+          frame.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Enter' || ev.key === ' ') {
+              ev.preventDefault();
+              abrirModal(item);
+            }
+          });
+
+          const chrome = document.createElement('div');
+          chrome.className = 'browser-chrome';
+
+          const dots = document.createElement('div');
+          dots.className = 'chrome-dots';
+          ['chrome-dot chrome-dot--gold', 'chrome-dot', 'chrome-dot'].forEach(function (cls) {
+            const dot = document.createElement('span');
+            dot.className = cls;
+            dots.appendChild(dot);
+          });
+
+          const urlBar = document.createElement('span');
+          urlBar.className = 'chrome-url';
+          urlBar.textContent = item.ruta;
+
+          chrome.appendChild(dots);
+          chrome.appendChild(urlBar);
+
+          const img = document.createElement('img');
+          img.src = item.archivo;
+          img.alt = item.titulo;
+          img.loading = 'lazy';
+
+          frame.appendChild(chrome);
+          frame.appendChild(img);
+          card.appendChild(frame);
+        } else {
+          const phone = document.createElement('div');
+          phone.className = 'phone-frame';
+          phone.setAttribute('role', 'button');
+          phone.setAttribute('tabindex', '0');
+          phone.setAttribute('aria-label', 'Ampliar ' + item.titulo);
+          phone.addEventListener('click', function () { abrirModal(item); });
+          phone.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Enter' || ev.key === ' ') {
+              ev.preventDefault();
+              abrirModal(item);
+            }
+          });
+
+          const notch = document.createElement('div');
+          notch.className = 'phone-notch';
+
+          const screen = document.createElement('div');
+          screen.className = 'phone-screen';
+
+          const img = document.createElement('img');
+          img.src = item.archivo;
+          img.alt = item.titulo;
+          img.loading = 'lazy';
+
+          screen.appendChild(img);
+          phone.appendChild(notch);
+          phone.appendChild(screen);
+          card.appendChild(phone);
+        }
+
+        const meta = document.createElement('div');
+        meta.className = 'card-meta';
+
+        const idEl = document.createElement('span');
+        idEl.className = 'card-id';
+        idEl.textContent = 'VISTA ' + item.id;
+
+        const roleEl = document.createElement('span');
+        roleEl.className = 'card-role';
+        roleEl.textContent = item.rol;
+
+        meta.appendChild(idEl);
+        meta.appendChild(roleEl);
+
+        const titleEl = document.createElement('h3');
+        titleEl.className = 'card-title';
+        titleEl.textContent = item.titulo;
+
+        const descEl = document.createElement('p');
+        descEl.className = 'card-desc';
+        descEl.textContent = item.descripcion;
+
+        const actions = document.createElement('div');
+        actions.className = 'card-actions';
+
+        const btnAmpliar = document.createElement('button');
+        btnAmpliar.type = 'button';
+        btnAmpliar.className = 'btn';
+        btnAmpliar.textContent = 'Ver ampliado';
+        btnAmpliar.addEventListener('click', function () { abrirModal(item); });
+
+        actions.appendChild(btnAmpliar);
+
+        card.appendChild(meta);
+        card.appendChild(titleEl);
+        card.appendChild(descEl);
+        card.appendChild(actions);
+
+        return card;
+      }
+
+      function renderizarFiltros() {
+        limpiarNodo(filterBar);
+        CATEGORIAS.forEach(function (cat) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn btn-filter' + (categoriaActiva === cat.clave ? ' active' : '');
+          btn.textContent = cat.etiqueta;
+          btn.addEventListener('click', function () {
+            categoriaActiva = cat.clave;
+            renderizarFiltros();
+            renderizarGalerias();
+          });
+          filterBar.appendChild(btn);
+        });
+      }
+
+      function renderizarGalerias() {
+        const filtrados = MOCKUPS.filter(function (item) {
+          if (categoriaActiva === 'Todas') return true;
+          return item.categoria === categoriaActiva;
+        });
+
+        const escritorio = filtrados.filter(function (item) { return item.tipo === 'escritorio'; });
+        const movil = filtrados.filter(function (item) { return item.tipo === 'movil'; });
+
+        limpiarNodo(gridEscritorio);
+        limpiarNodo(gridMovil);
+
+        escritorio.forEach(function (item) {
+          gridEscritorio.appendChild(construirTarjeta(item));
+        });
+        movil.forEach(function (item) {
+          gridMovil.appendChild(construirTarjeta(item));
+        });
+
+        secEscritorio.hidden = escritorio.length === 0;
+        secMovil.hidden = movil.length === 0;
+
+        countEscritorio.textContent = escritorio.length + (escritorio.length === 1 ? ' captura' : ' capturas');
+        countMovil.textContent = movil.length + (movil.length === 1 ? ' captura' : ' capturas');
+      }
+
+      btnTema.addEventListener('click', function () {
+        temaActual = temaActual === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', temaActual);
+        btnTema.textContent = temaActual === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro';
+      });
+
+      btnCerrarModal.addEventListener('click', cerrarModal);
+      modalVisor.addEventListener('click', function (ev) {
+        if (ev.target === modalVisor) cerrarModal();
+      });
+      window.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape' && !modalVisor.hidden) {
+          cerrarModal();
+        }
+      });
+
+      renderizarFiltros();
+      renderizarGalerias();
+    })();
+  </script>
+</body>
+</html>

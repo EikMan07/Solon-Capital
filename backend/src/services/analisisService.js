@@ -157,14 +157,23 @@ function serializarSimulacion(sim) {
   };
 }
 
-function serializarAnalisisConProyeccion(analisis) {
+function normalizarMonedaPerfil(valor) {
+  return String(valor ?? '').trim().toUpperCase() === 'USD' ? 'USD' : 'CRC';
+}
+
+function serializarAnalisisConProyeccion(analisis, monedaPerfil = null) {
   if (!analisis) return null;
   const plano = typeof analisis.toJSON === 'function' ? analisis.toJSON() : { ...analisis };
   const tipoCambio = plano.tipoCambio || null;
+  const monedaPerfilFinal = normalizarMonedaPerfil(
+    monedaPerfil || plano.moneda_perfil || plano.usuario?.moneda_preferida || 'CRC'
+  );
   const salida = {
     ...plano,
+    moneda_perfil: monedaPerfilFinal,
     proyeccion_escalonada: calcularProyeccionEscalonadaAnalisis(plano),
   };
+  delete salida.usuario;
 
   if (Array.isArray(plano.comparaciones)) {
     const ordenadas = [...plano.comparaciones].sort((a, b) => {
@@ -352,15 +361,19 @@ async function calcularYGuardarAnalisis(usuario, payload) {
     tipo_cambio_degradado: tipoCambioDegradado,
   });
 
-  return serializarAnalisisConProyeccion(analisisCreado);
+  return serializarAnalisisConProyeccion(analisisCreado, usuarioActual?.moneda_preferida || 'CRC');
 }
 
 async function listarAnalisisUsuario(usuarioId) {
-  const lista = await AnalisisCredito.findAll({
-    where: { usuario_id: usuarioId },
-    order: [['created_at', 'DESC']],
-  });
-  return lista.map(serializarAnalisisConProyeccion);
+  const [lista, usuarioMoneda] = await Promise.all([
+    AnalisisCredito.findAll({
+      where: { usuario_id: usuarioId },
+      order: [['created_at', 'DESC']],
+    }),
+    Usuario.findByPk(usuarioId, { attributes: ['moneda_preferida'] }),
+  ]);
+  const monedaPerfil = normalizarMonedaPerfil(usuarioMoneda?.moneda_preferida);
+  return lista.map((item) => serializarAnalisisConProyeccion(item, monedaPerfil));
 }
 
 async function obtenerInstanciaAnalisisPorId(usuarioId, analisisId) {
@@ -377,6 +390,12 @@ async function obtenerAnalisisPorId(usuarioId, analisisId) {
   const analisis = await AnalisisCredito.findOne({
     where: { id: analisisId, usuario_id: usuarioId },
     include: [
+      {
+        model: Usuario,
+        as: 'usuario',
+        attributes: ['moneda_preferida'],
+        required: false,
+      },
       {
         model: ComercioConocido,
         as: 'comercio',
@@ -534,17 +553,23 @@ async function actualizarAnalisis(usuario, analisisId, payload) {
   });
 
   // Regenera el resumen de salud financiera fuera de la transaccion SQL (sin PII)
+  const monedaPerfil = normalizarMonedaPerfil(usuarioActual?.moneda_preferida);
   try {
     const resultadoIa = await saludFinancieraAgent.generarResumenSalud({
       usuarioId: usuario.id,
       analisis,
+      monedaPerfil,
     });
     if (resultadoIa?.resumen) {
       analisis.resumen_salud_ia = resultadoIa.resumen;
       await analisis.save();
     }
   } catch {
-    const resumenRespaldo = saludFinancieraAgent.construirPlantillaRespaldo(analisis);
+    const analisisPlano = typeof analisis.toJSON === 'function' ? analisis.toJSON() : { ...analisis };
+    const resumenRespaldo = saludFinancieraAgent.construirPlantillaRespaldo({
+      ...analisisPlano,
+      moneda_perfil: monedaPerfil,
+    });
     if (resumenRespaldo) {
       analisis.resumen_salud_ia = resumenRespaldo;
       await analisis.save();
@@ -622,9 +647,17 @@ async function generarResumenSalud(usuario, analisisId) {
     };
   }
 
+  let monedaPerfilRaw = usuario?.moneda_preferida;
+  if (!monedaPerfilRaw) {
+    const usuarioMoneda = await Usuario.findByPk(usuario.id, { attributes: ['moneda_preferida'] });
+    monedaPerfilRaw = usuarioMoneda?.moneda_preferida;
+  }
+  const monedaPerfil = normalizarMonedaPerfil(monedaPerfilRaw);
+
   const resultado = await saludFinancieraAgent.generarResumenSalud({
     usuarioId: usuario.id,
     analisis,
+    monedaPerfil,
   });
 
   analisis.resumen_salud_ia = resultado.resumen;

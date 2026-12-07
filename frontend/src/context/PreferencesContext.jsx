@@ -1,8 +1,25 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { apiFetch } from '../services/apiClient';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  actualizarPerfilBasicoUsuario,
+  actualizarPreferenciasUsuario,
+  eliminarAvatarUsuario,
+  marcarConsejoDiarioVisto,
+  obtenerPreferenciasUsuario,
+  subirAvatarUsuario,
+} from '../services/usuarioService';
 import { useAuth } from './AuthContext';
 import { traducir } from '../i18n';
 import { PREFERENCIAS_PREDETERMINADAS } from '../constants/preferencias';
+import { obtenerConsejoDiarioPorIndice } from '../constants/consejosDiarios';
+import { obtenerLocalePorIdioma } from '../utils/formatters';
 
 export const PreferencesContext = createContext(null);
 
@@ -15,7 +32,9 @@ function aplicarAtributosHtml(prefs) {
   html.setAttribute('data-density', prefs.densidad_interfaz || 'comoda');
   html.setAttribute('data-reduced-motion', prefs.animaciones_interfaz ? 'false' : 'true');
   html.setAttribute('data-spotlight', prefs.efecto_spotlight ? 'on' : 'off');
-  html.setAttribute('lang', prefs.idioma || 'es');
+  const codigoLang = prefs.idioma || 'es';
+  html.lang = codigoLang;
+  html.setAttribute('lang', codigoLang);
 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
@@ -32,20 +51,60 @@ function aplicarAtributosHtml(prefs) {
   }
 }
 
+function normalizarPreferenciasSinConsejo(datosPreferencias = {}) {
+  const siguiente = { ...PREFERENCIAS_PREDETERMINADAS };
+  for (const clave of Object.keys(PREFERENCIAS_PREDETERMINADAS)) {
+    if (
+      Object.prototype.hasOwnProperty.call(datosPreferencias, clave) &&
+      datosPreferencias[clave] !== undefined
+    ) {
+      siguiente[clave] = datosPreferencias[clave];
+    }
+  }
+  return siguiente;
+}
+
 export function PreferencesProvider({ children }) {
   const {
     usuario,
     autenticado,
+    cargando: cargandoAuth,
     preferenciasSesion,
     avatarSesion,
     actualizarUsuarioLocal,
   } = useAuth();
 
   const [preferencias, setPreferencias] = useState(() => ({ ...PREFERENCIAS_PREDETERMINADAS }));
+  const [consejoDiario, setConsejoDiario] = useState(null);
+  const [modalConsejoAbierto, setModalConsejoAbierto] = useState(false);
+  const [modoManualConsejo, setModoManualConsejo] = useState(false);
   const [avatarDataUrl, setAvatarDataUrl] = useState(null);
   const [perfilBasico, setPerfilBasico] = useState(null);
   const [guardandoPreferencia, setGuardandoPreferencia] = useState(false);
   const [errorPreferencia, setErrorPreferencia] = useState('');
+
+  const consejoDisparadoKeyRef = useRef('');
+  const usuarioPrevioIdRef = useRef(null);
+
+  const cargarPreferenciasDesdeApi = useCallback(async () => {
+    try {
+      const datos = await obtenerPreferenciasUsuario();
+      if (!datos) return null;
+      if (datos.preferencias) {
+        setPreferencias(normalizarPreferenciasSinConsejo(datos.preferencias));
+        if (datos.preferencias.consejo_diario) {
+          setConsejoDiario(datos.preferencias.consejo_diario);
+        }
+      }
+      if (datos.perfil) {
+        setPerfilBasico(datos.perfil);
+      }
+      setAvatarDataUrl(datos.avatar_data_url || null);
+      return datos;
+    } catch {
+      return null;
+    }
+  }, []);
 
   useEffect(() => {
     aplicarAtributosHtml(preferencias);
@@ -53,11 +112,24 @@ export function PreferencesProvider({ children }) {
 
   useEffect(() => {
     if (!autenticado || !usuario?.id) {
+      usuarioPrevioIdRef.current = null;
       setAvatarDataUrl(null);
       setPerfilBasico(null);
       setErrorPreferencia('');
+      setConsejoDiario(null);
+      setModalConsejoAbierto(false);
+      setModoManualConsejo(false);
+      consejoDisparadoKeyRef.current = '';
       return;
     }
+
+    if (usuarioPrevioIdRef.current !== null && usuarioPrevioIdRef.current !== usuario.id) {
+      setConsejoDiario(null);
+      setModalConsejoAbierto(false);
+      setModoManualConsejo(false);
+      consejoDisparadoKeyRef.current = '';
+    }
+    usuarioPrevioIdRef.current = usuario.id;
 
     setPerfilBasico((prev) => ({
       id: usuario.id,
@@ -68,18 +140,24 @@ export function PreferencesProvider({ children }) {
     }));
 
     if (preferenciasSesion) {
-      setPreferencias({ ...PREFERENCIAS_PREDETERMINADAS, ...preferenciasSesion });
+      setPreferencias(normalizarPreferenciasSinConsejo(preferenciasSesion));
+      if (preferenciasSesion.consejo_diario) {
+        setConsejoDiario(preferenciasSesion.consejo_diario);
+      }
     }
     if (avatarSesion !== undefined) {
       setAvatarDataUrl(avatarSesion || null);
     }
 
     let activo = true;
-    apiFetch('/usuario/preferencias')
+    obtenerPreferenciasUsuario()
       .then((datos) => {
         if (!activo || !datos) return;
         if (datos.preferencias) {
-          setPreferencias({ ...PREFERENCIAS_PREDETERMINADAS, ...datos.preferencias });
+          setPreferencias(normalizarPreferenciasSinConsejo(datos.preferencias));
+          if (datos.preferencias.consejo_diario) {
+            setConsejoDiario(datos.preferencias.consejo_diario);
+          }
         }
         if (datos.perfil) {
           setPerfilBasico(datos.perfil);
@@ -93,7 +171,40 @@ export function PreferencesProvider({ children }) {
     return () => {
       activo = false;
     };
-  }, [autenticado, usuario?.id, usuario?.nombre, usuario?.email, usuario?.rol, usuario?.creado_en, preferenciasSesion, avatarSesion]);
+  }, [
+    autenticado,
+    usuario?.id,
+    usuario?.nombre,
+    usuario?.email,
+    usuario?.rol,
+    usuario?.creado_en,
+    preferenciasSesion,
+    avatarSesion,
+  ]);
+
+  useEffect(() => {
+    if (!autenticado || cargandoAuth || !usuario?.id || !consejoDiario) {
+      return;
+    }
+    if (preferencias.mostrar_consejo_diario === false || consejoDiario.mostrar_hoy !== true) {
+      return;
+    }
+
+    const claveDia = `${usuario.id}:${consejoDiario.fecha_hoy || ''}`;
+    if (consejoDisparadoKeyRef.current === claveDia) {
+      return;
+    }
+
+    consejoDisparadoKeyRef.current = claveDia;
+    setModoManualConsejo(false);
+    setModalConsejoAbierto(true);
+  }, [
+    autenticado,
+    cargandoAuth,
+    usuario?.id,
+    consejoDiario,
+    preferencias.mostrar_consejo_diario,
+  ]);
 
   const actualizarPreferencia = useCallback(
     async (parcial) => {
@@ -110,12 +221,12 @@ export function PreferencesProvider({ children }) {
 
       setGuardandoPreferencia(true);
       try {
-        const datos = await apiFetch('/usuario/preferencias', {
-          method: 'PATCH',
-          body: parcial,
-        });
+        const datos = await actualizarPreferenciasUsuario(parcial);
         if (datos?.preferencias) {
-          setPreferencias({ ...PREFERENCIAS_PREDETERMINADAS, ...datos.preferencias });
+          setPreferencias(normalizarPreferenciasSinConsejo(datos.preferencias));
+          if (datos.preferencias.consejo_diario) {
+            setConsejoDiario(datos.preferencias.consejo_diario);
+          }
           return datos.preferencias;
         }
         return null;
@@ -136,15 +247,73 @@ export function PreferencesProvider({ children }) {
     return actualizarPreferencia({ ...PREFERENCIAS_PREDETERMINADAS });
   }, [actualizarPreferencia]);
 
+  const abrirConsejoDiarioManual = useCallback(() => {
+    setModoManualConsejo(true);
+    setModalConsejoAbierto(true);
+  }, []);
+
+  const cerrarConsejoDiario = useCallback(
+    async (desactivarFuturos = false) => {
+      const fueManual = modoManualConsejo;
+      const indiceActual =
+        consejoDiario &&
+        consejoDiario.indice !== null &&
+        consejoDiario.indice !== undefined &&
+        Number.isInteger(Number(consejoDiario.indice))
+          ? Number(consejoDiario.indice)
+          : 0;
+
+      setModalConsejoAbierto(false);
+      setModoManualConsejo(false);
+
+      if (!autenticado || fueManual) {
+        return;
+      }
+
+      setConsejoDiario((prev) =>
+        prev
+          ? {
+              ...prev,
+              mostrar_hoy: false,
+              ya_visto_hoy: true,
+            }
+          : prev
+      );
+
+      try {
+        const respVisto = await marcarConsejoDiarioVisto(indiceActual);
+        if (respVisto?.consejo_diario) {
+          setConsejoDiario(respVisto.consejo_diario);
+        } else if (respVisto?.preferencias?.consejo_diario) {
+          setConsejoDiario(respVisto.preferencias.consejo_diario);
+        }
+      } catch {
+        // Mantiene el cierre optimista en memoria para no bloquear la navegacion
+      }
+
+      if (desactivarFuturos === true && preferencias.mostrar_consejo_diario !== false) {
+        try {
+          await actualizarPreferencia({ mostrar_consejo_diario: false });
+        } catch {
+          // Error ya gestionado en estado de preferencias
+        }
+      }
+    },
+    [
+      autenticado,
+      modoManualConsejo,
+      consejoDiario,
+      preferencias.mostrar_consejo_diario,
+      actualizarPreferencia,
+    ]
+  );
+
   const actualizarNombreCompleto = useCallback(
     async (nombreCompleto) => {
       setErrorPreferencia('');
       setGuardandoPreferencia(true);
       try {
-        const datos = await apiFetch('/usuario/perfil', {
-          method: 'PATCH',
-          body: { nombre_completo: nombreCompleto },
-        });
+        const datos = await actualizarPerfilBasicoUsuario(nombreCompleto);
         if (datos?.perfil) {
           setPerfilBasico(datos.perfil);
           actualizarUsuarioLocal({ nombre: datos.perfil.nombre_completo });
@@ -164,12 +333,7 @@ export function PreferencesProvider({ children }) {
     setErrorPreferencia('');
     setGuardandoPreferencia(true);
     try {
-      const formData = new FormData();
-      formData.append('avatar', archivo);
-      const datos = await apiFetch('/usuario/avatar', {
-        method: 'PUT',
-        body: formData,
-      });
+      const datos = await subirAvatarUsuario(archivo);
       setAvatarDataUrl(datos?.avatar_data_url || null);
       return datos?.avatar_data_url || null;
     } catch (err) {
@@ -184,7 +348,7 @@ export function PreferencesProvider({ children }) {
     setErrorPreferencia('');
     setGuardandoPreferencia(true);
     try {
-      await apiFetch('/usuario/avatar', { method: 'DELETE' });
+      await eliminarAvatarUsuario();
       setAvatarDataUrl(null);
       return null;
     } catch (err) {
@@ -195,35 +359,76 @@ export function PreferencesProvider({ children }) {
     }
   }, []);
 
+  const consejoDiarioActivo = useMemo(() => {
+    if (!autenticado) {
+      return null;
+    }
+    const rolResuelto = consejoDiario?.rol_contexto || usuario?.rol || 'deudor';
+    if (!consejoDiario && !modoManualConsejo) {
+      return null;
+    }
+    const indiceBase =
+      consejoDiario &&
+      consejoDiario.indice !== null &&
+      consejoDiario.indice !== undefined &&
+      Number.isInteger(Number(consejoDiario.indice))
+        ? Number(consejoDiario.indice)
+        : null;
+    const definicion = obtenerConsejoDiarioPorIndice(indiceBase, rolResuelto);
+    return {
+      ...definicion,
+      fecha_hoy: consejoDiario?.fecha_hoy || null,
+      ya_visto_hoy: Boolean(consejoDiario?.ya_visto_hoy),
+      mostrar_hoy: Boolean(consejoDiario?.mostrar_hoy),
+    };
+  }, [autenticado, consejoDiario, modoManualConsejo, usuario?.rol]);
+
   const idioma = preferencias.idioma || 'es';
+  const locale = obtenerLocalePorIdioma(idioma);
 
   const t = useCallback((clave) => traducir(idioma, clave), [idioma]);
 
   const valor = useMemo(
     () => ({
       preferencias,
+      consejoDiario,
+      consejoDiarioActivo,
+      modalConsejoAbierto,
+      modoManualConsejo,
       avatarDataUrl,
       perfilBasico,
       idioma,
+      locale,
       t,
       guardandoPreferencia,
       errorPreferencia,
       actualizarPreferencia,
       restablecerPreferencias,
+      recargarPreferencias: cargarPreferenciasDesdeApi,
+      abrirConsejoDiarioManual,
+      cerrarConsejoDiario,
       actualizarNombreCompleto,
       subirAvatar,
       eliminarAvatar,
     }),
     [
       preferencias,
+      consejoDiario,
+      consejoDiarioActivo,
+      modalConsejoAbierto,
+      modoManualConsejo,
       avatarDataUrl,
       perfilBasico,
       idioma,
+      locale,
       t,
       guardandoPreferencia,
       errorPreferencia,
       actualizarPreferencia,
       restablecerPreferencias,
+      cargarPreferenciasDesdeApi,
+      abrirConsejoDiarioManual,
+      cerrarConsejoDiario,
       actualizarNombreCompleto,
       subirAvatar,
       eliminarAvatar,

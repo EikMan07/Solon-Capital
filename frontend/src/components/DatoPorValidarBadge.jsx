@@ -1,6 +1,9 @@
 import { AlertTriangle } from 'lucide-react';
+import { usePreferencesOpcional } from '../hooks/usePreferences';
 
 export default function DatoPorValidarBadge({ detalle = '' }) {
+  const { t } = usePreferencesOpcional();
+
   return (
     <div
       style={{
@@ -12,7 +15,7 @@ export default function DatoPorValidarBadge({ detalle = '' }) {
     >
       <span
         className="badge font-mono"
-        title={detalle || 'Dato pendiente de confirmación manual por la persona usuaria.'}
+        title={detalle || t('componentes.datoPorValidar.tituloDefault')}
         style={{
           borderColor: 'var(--dti-precaucion)',
           color: 'var(--dti-precaucion)',
@@ -24,7 +27,7 @@ export default function DatoPorValidarBadge({ detalle = '' }) {
         }}
       >
         <AlertTriangle size={13} aria-hidden="true" style={{ flexShrink: 0 }} />
-        <span>[DATO POR VALIDAR]</span>
+        <span>[{t('componentes.datoPorValidar.etiqueta')}]</span>
       </span>
       {detalle && (
         <span style={{ fontSize: '0.78rem', color: 'var(--dti-precaucion)', fontWeight: 500 }}>

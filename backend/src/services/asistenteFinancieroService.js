@@ -593,6 +593,12 @@ async function obtenerContextoFinancieroUsuario(usuarioId) {
  * Orquesta el diagnostico determinista, simulacion de escenario y respuesta conversacional.
  */
 async function conversarConAsistente(usuario, { mensaje, historial = [] }) {
+  const consultaLimpia = String(mensaje || '').trim();
+  const consultaEnmascarada = enmascararPii(consultaLimpia, {
+    nombreUsuario: usuario.nombre || '',
+  });
+  const piiProtegida = consultaEnmascarada !== consultaLimpia;
+
   const contexto = await obtenerContextoFinancieroUsuario(usuario.id);
   const escenario = extraerEscenarioDeConsulta(mensaje, contexto.moneda_principal);
   const simulacionEscenario = escenario ? calcularEscenariosConversacionales(contexto, escenario) : null;
@@ -611,6 +617,7 @@ async function conversarConAsistente(usuario, { mensaje, historial = [] }) {
     recomendaciones: resultadoIa.recomendaciones,
     siguiente_pregunta_sugerida: resultadoIa.siguiente_pregunta_sugerida,
     degradado: resultadoIa.degradado,
+    pii_protegida: piiProtegida,
     contexto_financiero: contexto,
     simulacion_escenario: simulacionEscenario,
   };

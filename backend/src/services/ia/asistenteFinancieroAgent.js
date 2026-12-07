@@ -13,15 +13,60 @@ const ETIQUETA_TRAMO_NATURAL = Object.freeze({
   sobreendeudamiento_critico: 'de sobreendeudamiento crítico, por encima del 50.00% de su ingreso neto',
 });
 
-function limpiarTextoSinPiiYSnake(texto) {
+const PATRON_FUERA_DOMINIO_SEGUIMIENTO =
+  /inversi[oó]n|invertir|bolsa|acciones|cripto|bonos|fondo\s+de\s+inversi[oó]n|portafolio|divisas\s+para\s+invertir/i;
+
+function formatearNumeroMiles(numStr) {
+  const partes = String(numStr || '').split('.');
+  const enteroConComas = partes[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return partes.length > 1 ? `${enteroConComas}.${partes[1]}` : enteroConComas;
+}
+
+/**
+ * Post-procesador determinista para uniformar montos con comas sin alterar anos,
+ * numeros de ley ni porcentajes, eliminar jerga tecnica interna y limpiar puntuacion.
+ */
+function formatearRespuestaAsistente(texto) {
   return String(texto || '')
+    .replace(/(?:₡\s*)?(?<![\d,.])(\d{4,}(?:\.\d{1,2})?)\s*CRC\b/gi, (_, num) => `₡${formatearNumeroMiles(num)}`)
+    .replace(/(?:(?:US\$|\$)\s*)?(?<![\d,.])(\d{4,}(?:\.\d{1,2})?)\s*USD\b/gi, (_, num) => `US$${formatearNumeroMiles(num)}`)
+    .replace(/₡\s*(\d{4,}(?:\.\d{1,2})?)(?!\d)/g, (_, num) => `₡${formatearNumeroMiles(num)}`)
+    .replace(/(?<![\d,.])(?:US\$|\$)\s*(\d{4,}(?:\.\d{1,2})?)(?!\d)/gi, (_, num) => `US$${formatearNumeroMiles(num)}`)
+    .replace(/\(\s*DTI\s*\)/gi, '')
+    .replace(/\(\s*tramo\s*[«"']?[a-zA-ZáéíóúñÁÉÍÓÚÑ\s]+[»"']?\s*\)/gi, '')
+    .replace(/\bDTI\b/g, 'nivel de endeudamiento')
+    .replace(/\bdeterministas?\b/gi, '')
     .replace(/\//g, ' o ')
     .replace(/\b([a-z]{2,})_([a-z0-9_]{2,})\b/g, (m) => m.replace(/_/g, ' '))
+    .replace(/[ \t]+([,.;:!?])/g, '$1')
+    .replace(/\.\s*;/g, '.')
+    .replace(/;\s*\./g, '.')
     .replace(/\.{2,}/g, '.')
     .replace(/,\s*,+/g, ',')
     .replace(/,\s*\./g, '.')
     .replace(/\.\s*,/g, '.')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n[ \t]+/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+/**
+ * Restringe la pregunta sugerida al alcance de Solon Capital (presupuesto, ahorro,
+ * deudas actuales y simulacion de creditos), bloqueando temas de inversion bursatil.
+ */
+function validarPreguntaSeguimientoDominio(pregunta, tieneSimulacion = false) {
+  const textoLimpio = String(pregunta || '').trim();
+  if (!textoLimpio) {
+    return null;
+  }
+  if (PATRON_FUERA_DOMINIO_SEGUIMIENTO.test(textoLimpio)) {
+    return tieneSimulacion
+      ? '¿Desea simular otro plazo o una prima distinta con su capacidad actual?'
+      : '¿Desea simular una compra futura o definir una meta mensual de ahorro con su margen disponible?';
+  }
+  return formatearRespuestaAsistente(textoLimpio);
 }
 
 /**
@@ -68,31 +113,34 @@ function generarRespaldoConversacionalDeterminista({ mensaje = '', contexto, sim
   if (simulacionEscenario && simulacionEscenario.tipo === 'prestamo') {
     const montoTxt = formatearMontoConComas(simulacionEscenario.monto_solicitado, moneda);
     const tasaTxt = formatearPorcentaje(simulacionEscenario.tasa_referencial_anual_pct);
-    const resumenPlazos = (simulacionEscenario.plazos || [])
-      .map(
-        (p) =>
-          `a ${p.plazo_meses} meses la cuota estimada ronda ${formatearMontoConComas(p.cuota_mensual_estimada, moneda)}, llevando su compromiso total al ${formatearPorcentaje(p.nuevo_dti_pct)} con un salario libre proyectado de ${formatearMontoConComas(p.nuevo_excedente_libre, moneda)}`
-      )
-      .join('; ');
+    const listaPlazos = simulacionEscenario.plazos || [];
+    const opcionEquilibrada =
+      listaPlazos.find((p) => p.es_plazo_solicitado) ||
+      listaPlazos[Math.min(1, listaPlazos.length - 1)] ||
+      listaPlazos[0];
+
+    const sintesisPlazo = opcionEquilibrada
+      ? `Para un financiamiento de ${montoTxt} con una tasa referencial educativa del ${tasaTxt} anual, el plazo de ${opcionEquilibrada.plazo_meses} meses estima una cuota de ${formatearMontoConComas(opcionEquilibrada.cuota_mensual_estimada, moneda)} y un salario libre proyectado de ${formatearMontoConComas(opcionEquilibrada.nuevo_excedente_libre, moneda)}.`
+      : `Para un financiamiento estimado de ${montoTxt} utilizando una tasa referencial educativa del ${tasaTxt} anual, la tabla inferior resume el impacto por plazo.`;
 
     const parrafos = [
-      `Con base en su situación actual, su ingreso neto es de ${ingresoTxt}, sus gastos fijos suman ${gastosTxt}, sus cuotas vigentes alcanzan ${cuotasTxt} y su salario libre actual es de ${libreTxt} con un nivel de endeudamiento del ${dtiTxt}.`,
-      `Para un financiamiento estimado de ${montoTxt} utilizando una tasa referencial educativa del ${tasaTxt} anual, los escenarios comparativos muestran lo siguiente: ${resumenPlazos}.`,
+      `Con base en su situación actual, su ingreso neto mensual es de ${ingresoTxt}, sus gastos fijos suman ${gastosTxt}, sus cuotas vigentes alcanzan ${cuotasTxt} y su salario libre actual es de ${libreTxt} con un nivel de endeudamiento del ${dtiTxt}.`,
+      sintesisPlazo,
     ];
 
     if (simulacionEscenario.alternativa_con_prima) {
       const alt = simulacionEscenario.alternativa_con_prima;
       const textoMeses =
         alt.meses_ahorro_prima !== null && alt.meses_ahorro_prima !== undefined
-          ? `podría reunir esa prima en aproximadamente ${alt.meses_ahorro_prima} meses destinando la mitad de su excedente actual`
-          : 'requeriría primero liberar margen mensual antes de ahorrar esa prima';
+          ? `podría reunir esa prima en unos ${alt.meses_ahorro_prima} meses destinando la mitad de su margen actual`
+          : 'requeriría primero liberar margen mensual antes de reunir esa prima';
       parrafos.push(
-        `Si decide esperar y aportar una prima del veinte por ciento equivalente a ${formatearMontoConComas(alt.prima_sugerida, moneda)}, ${textoMeses}. Esto reduciría el monto por financiar a ${formatearMontoConComas(alt.nuevo_monto_financiar, moneda)}, bajaría la cuota a ${formatearMontoConComas(alt.cuota_con_prima, moneda)} en ${alt.plazo_meses} meses y generaría un ahorro estimado en intereses de ${formatearMontoConComas(alt.ahorro_intereses_por_prima, moneda)}.`
+        `Ahorrar primero una prima del veinte por ciento por ${formatearMontoConComas(alt.prima_sugerida, moneda)} ${textoMeses} y reduciría el monto por financiar a ${formatearMontoConComas(alt.nuevo_monto_financiar, moneda)}.`
       );
     }
 
     parrafos.push(
-      'En Costa Rica suele resultar más favorable cotizar primero en cooperativas de ahorro y crédito supervisadas por SUGEF, bancos públicos estatales, mutuales o bancos privados frente a financiamientos comerciales de alto costo. Solicite siempre por escrito la tasa nominal, la tasa efectiva anual, los seguros obligatorios y si cobran comisión por pago anticipado.'
+      'En Costa Rica conviene cotizar primero en cooperativas supervisadas por SUGEF, bancos públicos estatales, mutuales o bancos privados y solicitar por escrito tasa nominal, tasa efectiva anual, seguros y condiciones de pago anticipado.'
     );
 
     return {
@@ -210,6 +258,8 @@ async function responderConsultaFinanciera({
       : null,
   };
 
+  const tieneSimulacion = Boolean(simulacionEscenario);
+
   try {
     const salida = await groqClient.ejecutarAgenteTexto({
       usuarioId,
@@ -229,12 +279,15 @@ async function responderConsultaFinanciera({
     });
 
     return {
-      respuesta: limpiarTextoSinPiiYSnake(enmascararPii(salida.respuesta, { nombreUsuario })),
+      respuesta: formatearRespuestaAsistente(enmascararPii(salida.respuesta, { nombreUsuario })),
       recomendaciones: (salida.recomendaciones || []).map((rec) =>
-        limpiarTextoSinPiiYSnake(enmascararPii(rec, { nombreUsuario }))
+        formatearRespuestaAsistente(enmascararPii(rec, { nombreUsuario }))
       ),
       siguiente_pregunta_sugerida: salida.siguiente_pregunta_sugerida
-        ? limpiarTextoSinPiiYSnake(enmascararPii(salida.siguiente_pregunta_sugerida, { nombreUsuario }))
+        ? validarPreguntaSeguimientoDominio(
+            enmascararPii(salida.siguiente_pregunta_sugerida, { nombreUsuario }),
+            tieneSimulacion
+          )
         : null,
       degradado: false,
     };
@@ -245,7 +298,7 @@ async function responderConsultaFinanciera({
       modeloGroq: env.GROQ_MODEL_TEXT,
       latenciaMs: 0,
       estado: 'degradado',
-      resumenSinPii: 'Uso de respaldo conversacional determinista en asistente financiero personal',
+      resumenSinPii: 'Uso de respaldo conversacional de calculo financiero en asistente personal',
     });
 
     const respaldo = generarRespaldoConversacionalDeterminista({
@@ -255,7 +308,14 @@ async function responderConsultaFinanciera({
     });
 
     return {
-      ...respaldo,
+      respuesta: formatearRespuestaAsistente(respaldo.respuesta),
+      recomendaciones: (respaldo.recomendaciones || []).map((rec) =>
+        formatearRespuestaAsistente(rec)
+      ),
+      siguiente_pregunta_sugerida: validarPreguntaSeguimientoDominio(
+        respaldo.siguiente_pregunta_sugerida,
+        tieneSimulacion
+      ),
       degradado: true,
     };
   }
@@ -264,4 +324,6 @@ async function responderConsultaFinanciera({
 module.exports = {
   responderConsultaFinanciera,
   generarRespaldoConversacionalDeterminista,
+  formatearRespuestaAsistente,
+  validarPreguntaSeguimientoDominio,
 };

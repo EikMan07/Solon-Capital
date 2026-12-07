@@ -6,7 +6,7 @@ const cors = require('cors');
 const compression = require('compression');
 const cookieParser = require('cookie-parser');
 
-const { getEnv } = require('./config/env');
+const { getEnv, obtenerOrigenesPermitidos } = require('./config/env');
 const { sequelize } = require('./models');
 const loggerMiddleware = require('./middlewares/loggerMiddleware');
 const { rateLimitGlobal } = require('./middlewares/rateLimitMiddleware');
@@ -39,9 +39,15 @@ app.use(
     },
   })
 );
+const origenesPermitidos = new Set(obtenerOrigenesPermitidos(env));
 app.use(
   cors({
-    origin: env.FRONTEND_URL,
+    origin(origin, callback) {
+      if (!origin || origenesPermitidos.has(origin)) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
     credentials: true,
   })
 );

@@ -136,15 +136,63 @@ export function formatearPorcentaje(valor, decimales = 2) {
   return `${numero.toFixed(decimales)}%`;
 }
 
-export function formatearFecha(isoString) {
-  if (!isoString) return 'Sin registro';
-  const fecha = new Date(isoString);
+const LOCALES_POR_IDIOMA = Object.freeze({
+  es: 'es-CR',
+  en: 'en-US',
+  ja: 'ja-JP',
+  pt: 'pt-BR',
+  de: 'de-DE',
+});
+
+export function obtenerLocalePorIdioma(idioma) {
+  const codigo = String(idioma ?? 'es').trim().toLowerCase();
+  return LOCALES_POR_IDIOMA[codigo] || 'es-CR';
+}
+
+export function formatearFecha(isoString, locale = 'es-CR') {
+  if (!isoString) return '—';
+  let fecha;
+  if (typeof isoString === 'string') {
+    const matchDia = isoString.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (matchDia) {
+      fecha = new Date(Number(matchDia[1]), Number(matchDia[2]) - 1, Number(matchDia[3]));
+    } else {
+      fecha = new Date(isoString);
+    }
+  } else {
+    fecha = new Date(isoString);
+  }
   if (Number.isNaN(fecha.getTime())) return String(isoString);
-  return fecha.toLocaleDateString('es-CR', {
-    year: 'numeric',
-    month: 'short',
-    day: '2-digit',
-  });
+  try {
+    return fecha.toLocaleDateString(locale || 'es-CR', {
+      year: 'numeric',
+      month: 'short',
+      day: '2-digit',
+    });
+  } catch {
+    return String(isoString);
+  }
+}
+
+export function formatearFechaHora(isoString, locale = 'es-CR') {
+  if (!isoString) return '—';
+  const fecha = new Date(isoString);
+  if (Number.isNaN(fecha.getTime())) return '—';
+  try {
+    const texto = new Intl.DateTimeFormat(locale || 'es-CR', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+      hourCycle: 'h23',
+    }).format(fecha);
+    return texto.replace(/\b24:(\d{2}:\d{2})\b/, '00:$1');
+  } catch {
+    return '—';
+  }
 }
 
 export function obtenerLongitudTexto(texto) {

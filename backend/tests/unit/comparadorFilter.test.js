@@ -461,7 +461,8 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
     );
 
     expect(resumen).toContain('Alertas clave: Evita atrasos en cuotas; Revisa el costo total.');
-    expect(resumen).toContain('Siguientes pasos sugeridos: Mantén tu DTI saludable; Evita nuevos créditos futuros.');
+    expect(resumen).toContain('Siguientes pasos sugeridos: Mantén tu nivel de endeudamiento saludable; Evita nuevos créditos futuros.');
+    expect(resumen).not.toMatch(/\bDTI\b/);
     expect(resumen).not.toContain('.;');
     expect(resumen).not.toContain('..');
   });

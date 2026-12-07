@@ -77,12 +77,17 @@ async function registrarUsuario({ nombre, email, password, version_documento = '
     token_version: usuarioCreado.token_version,
   });
   const csrfToken = generarTokenCsrf(usuarioCreado.id);
+  const contextoInicial = await preferenciasService.evaluarContextoConsejoUsuario(usuarioCreado);
 
   return {
     usuario: serializarUsuario(usuarioCreado),
     sesionToken,
     csrfToken,
-    preferencias: { ...preferenciasService.PREFERENCIAS_DEFAULT },
+    preferencias: preferenciasService.serializarPreferencias(
+      null,
+      usuarioCreado.id,
+      contextoInicial
+    ),
     avatar_data_url: null,
   };
 }
@@ -107,7 +112,7 @@ async function iniciarSesion({ email, password }) {
   });
   const csrfToken = generarTokenCsrf(usuario.id);
   const { preferencias, avatar_data_url } = await preferenciasService.obtenerPreferenciasYAvatar(
-    usuario.id
+    usuario
   );
 
   return {
@@ -121,7 +126,7 @@ async function iniciarSesion({ email, password }) {
 
 async function obtenerSesionActual(usuario) {
   const { preferencias, avatar_data_url } = await preferenciasService.obtenerPreferenciasYAvatar(
-    usuario.id
+    usuario
   );
   return {
     usuario: serializarUsuario(usuario),

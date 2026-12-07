@@ -45,9 +45,9 @@ function obtenerIniciales(nombre) {
   return `${partes[0][0]}${partes[partes.length - 1][0]}`.toUpperCase();
 }
 
-function primerNombre(nombre) {
-  if (!nombre) return 'Perfil';
-  return String(nombre).trim().split(/\s+/)[0] || 'Perfil';
+function primerNombre(nombre, respaldo = 'Perfil') {
+  if (!nombre) return respaldo;
+  return String(nombre).trim().split(/\s+/)[0] || respaldo;
 }
 
 export default function Navbar() {
@@ -153,7 +153,7 @@ export default function Navbar() {
 
           <div className="nav-right-group">
             {autenticado && enlacesRol.length > 0 && (
-              <nav className="nav-links nav-links-desktop" aria-label="Navegación principal">
+              <nav className="nav-links nav-links-desktop" aria-label={t('nav.navegacionPrincipal')}>
                 {enlacesRol.map((item) => (
                   <NavLink key={item.to} to={item.to} className="nav-link">
                     {item.label}
@@ -194,12 +194,12 @@ export default function Navbar() {
                 >
                   <span className="navbar-avatar-circle">
                     {avatarDataUrl ? (
-                      <img src={avatarDataUrl} alt={usuario?.nombre || 'Avatar'} />
+                      <img src={avatarDataUrl} alt={usuario?.nombre || t('nav.perfilCorto')} />
                     ) : (
                       <span>{iniciales}</span>
                     )}
                   </span>
-                  <span>{primerNombre(usuario?.nombre)}</span>
+                  <span>{primerNombre(usuario?.nombre, t('nav.perfilCorto'))}</span>
                   <ChevronDown size={15} />
                 </button>
 

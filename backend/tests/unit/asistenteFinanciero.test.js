@@ -3,10 +3,21 @@
 const {
   extraerEscenarioDeConsulta,
   calcularEscenariosConversacionales,
+  conversarConAsistente,
 } = require('../../src/services/asistenteFinancieroService');
 const {
   generarRespaldoConversacionalDeterminista,
+  formatearRespuestaAsistente,
+  validarPreguntaSeguimientoDominio,
 } = require('../../src/services/ia/asistenteFinancieroAgent');
+const {
+  limpiarTextoNormativo,
+  construirRespaldoRag,
+  RESPUESTA_FAIL_CLOSED,
+} = require('../../src/services/ia/consejeroRagAgent');
+const { Usuario, DeudaActual, AnalisisCredito } = require('../../src/models');
+const bccrService = require('../../src/services/bccrService');
+const groqClient = require('../../src/services/ia/groqClient');
 const { calcularCuotaAnualidad } = require('../../src/services/motorFinancieroService');
 
 describe('Pruebas unitarias: asistenteFinancieroService y respaldo determinista', () => {
@@ -269,6 +280,155 @@ describe('Pruebas unitarias: asistenteFinancieroService y respaldo determinista'
       expect(libre.respuesta).toContain('₡500,000.00');
       expect(libre.respuesta).toContain('US$120.00');
       expect(libre.respuesta).toContain('Consejero normativo');
+    });
+  });
+
+  describe('limpiarTextoNormativo y RESPUESTA_FAIL_CLOSED (Consejero RAG)', () => {
+    test('Elimina JSON incrustado, repara palabras pegadas y unifica ordinal N.º preservando parrafos', () => {
+      const sucio =
+        'Según la Ley N.°8968 ({"codigo": "RAG-004", "titulo": "Ley N.° 8968: Autodeterminación informativa"}), el artículo7 protege sus datos.\n\nAdemás, conforme a {"codigo": "RAG-005", "titulo": "Ley N.° 8968"} () el inciso2 permite suprimir registros.';
+      const limpio = limpiarTextoNormativo(sucio);
+
+      expect(limpio).not.toContain('"codigo"');
+      expect(limpio).not.toContain('"titulo"');
+      expect(limpio).not.toContain('{');
+      expect(limpio).not.toContain('()');
+      expect(limpio).not.toContain('N.°');
+      expect(limpio).toContain('Ley N.º 8968');
+      expect(limpio).toContain('el artículo 7 protege sus datos.');
+      expect(limpio).toContain('el inciso 2 permite suprimir registros.');
+      expect(limpio).toContain('\n\n');
+    });
+
+    test('RESPUESTA_FAIL_CLOSED y respaldo RAG usan trato formal de usted sin jerga ni JSON', () => {
+      expect(RESPUESTA_FAIL_CLOSED).toContain('su consulta');
+      expect(RESPUESTA_FAIL_CLOSED).not.toContain('tu consulta');
+      expect(RESPUESTA_FAIL_CLOSED).not.toContain('extrapolar');
+      expect(RESPUESTA_FAIL_CLOSED).not.toContain('corpus');
+
+      const respaldo = construirRespaldoRag([
+        {
+          codigo: 'RAG-004',
+          titulo: 'Ley N.° 8968: Autodeterminación informativa',
+          contenido_markdown: 'El artículo7 garantiza consentimiento informado.',
+        },
+      ]);
+      expect(respaldo.citas[0].titulo).toContain('Ley N.º 8968');
+      expect(respaldo.respuesta_markdown).toContain('artículo 7');
+      expect(respaldo.respuesta_markdown).not.toContain('N.°');
+    });
+  });
+
+  describe('formatearRespuestaAsistente y validarPreguntaSeguimientoDominio', () => {
+    test('Formatea montos con comas sin alterar anos, leyes, plazos ni porcentajes y es idempotente', () => {
+      const texto =
+        'En 2026 la Ley 8968, Ley 9859 y Ley 7472 siguen vigentes para 24 meses o 36 meses. Su salario es 950000 CRC, desea ₡2000000 con cuota ₡78340.98 y ahorro 1200 USD o US$1200.5; su DTI es 0%, 25% o 41.09% (tramo «saludable») según cálculos deterministas.';
+      const resultado = formatearRespuestaAsistente(texto);
+
+      expect(resultado).toContain('2026');
+      expect(resultado).toContain('Ley 8968');
+      expect(resultado).toContain('Ley 9859');
+      expect(resultado).toContain('Ley 7472');
+      expect(resultado).toContain('24 meses');
+      expect(resultado).toContain('36 meses');
+      expect(resultado).toContain('0%');
+      expect(resultado).toContain('25%');
+      expect(resultado).toContain('41.09%');
+      expect(resultado).toContain('₡950,000');
+      expect(resultado).toContain('₡2,000,000');
+      expect(resultado).toContain('₡78,340.98');
+      expect(resultado).toContain('US$1,200');
+      expect(resultado).toContain('US$1,200.5');
+      expect(resultado).toContain('nivel de endeudamiento');
+      expect(resultado).not.toMatch(/\bDTI\b/);
+      expect(resultado).not.toMatch(/\bdeterministas?\b/i);
+
+      const yaFormateado =
+        'Su excedente es ₡950,000.00 y reserva US$1,250.50 en 2026 bajo Ley 8968 a 24 meses con 41.09%.';
+      expect(formatearRespuestaAsistente(yaFormateado)).toBe(yaFormateado);
+      expect(formatearRespuestaAsistente(resultado)).toBe(resultado);
+    });
+
+    test('Bloquea preguntas de seguimiento fuera de dominio y permite consultas de ahorro o plazos', () => {
+      const bloqueadaConSim = validarPreguntaSeguimientoDominio(
+        '¿Le gustaría conocer opciones de inversión de bajo riesgo o invertir en bolsa?',
+        true
+      );
+      expect(bloqueadaConSim).toBe('¿Desea simular otro plazo o una prima distinta con su capacidad actual?');
+
+      const bloqueadaSinSim = validarPreguntaSeguimientoDominio(
+        '¿Desea explorar acciones tecnológicas o fondos de inversión?',
+        false
+      );
+      expect(bloqueadaSinSim).toBe(
+        '¿Desea simular una compra futura o definir una meta mensual de ahorro con su margen disponible?'
+      );
+
+      const valida = validarPreguntaSeguimientoDominio(
+        '¿Desea ajustar su meta de ahorro mensual para el fondo de emergencia?',
+        false
+      );
+      expect(valida).toBe('¿Desea ajustar su meta de ahorro mensual para el fondo de emergencia?');
+    });
+  });
+
+  describe('Bandera pii_protegida en conversarConAsistente', () => {
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    function mockDependenciasAsistente() {
+      jest.spyOn(Usuario, 'findByPk').mockResolvedValue({
+        id: 77,
+        moneda_preferida: 'CRC',
+        ingreso_neto_mensual: 950000,
+        gastos_fijos_mensuales: 320000,
+      });
+      jest.spyOn(DeudaActual, 'findAll').mockResolvedValue([]);
+      jest.spyOn(AnalisisCredito, 'findOne').mockResolvedValue(null);
+      jest.spyOn(bccrService, 'obtenerTipoCambioVigente').mockResolvedValue({
+        tipoCambio: { fecha: '2026-12-01', compra_usd: 505, venta_usd: 515 },
+        tipoCambioDegradado: false,
+      });
+      jest.spyOn(groqClient, 'ejecutarAgenteTexto').mockResolvedValue({
+        respuesta: 'Su salario libre mensual actual es de ₡630,000.00.',
+        recomendaciones: ['Conserve una reserva para imprevistos.'],
+        siguiente_pregunta_sugerida: '¿Desea simular un plazo distinto?',
+      });
+    }
+
+    test('Devuelve pii_protegida: true ante cedula fisica, telefono o correo y false ante consulta normal o cedula juridica', async () => {
+      mockDependenciasAsistente();
+
+      const conCedula = await conversarConAsistente(
+        { id: 77, nombre: 'Usuario Prueba' },
+        { mensaje: 'Mi cédula es 1-1234-5678, ¿cuánto me queda libre?' }
+      );
+      expect(conCedula.pii_protegida).toBe(true);
+
+      const conTelefono = await conversarConAsistente(
+        { id: 77, nombre: 'Usuario Prueba' },
+        { mensaje: 'Mi teléfono es 8888-1234 y quiero revisar mi salario libre.' }
+      );
+      expect(conTelefono.pii_protegida).toBe(true);
+
+      const conCorreo = await conversarConAsistente(
+        { id: 77, nombre: 'Usuario Prueba' },
+        { mensaje: 'Mi correo es ana.prueba@correo.test, ¿puedo ahorrar 25%?' }
+      );
+      expect(conCorreo.pii_protegida).toBe(true);
+
+      const conCedulaJuridica = await conversarConAsistente(
+        { id: 77, nombre: 'Usuario Prueba' },
+        { mensaje: 'El comercio con cédula jurídica 3-101-000000 me ofrece un crédito de ₡500,000' }
+      );
+      expect(conCedulaJuridica.pii_protegida).toBe(false);
+
+      const sinPii = await conversarConAsistente(
+        { id: 77, nombre: 'Usuario Prueba' },
+        { mensaje: '¿Cuánto me queda libre de mi salario actual?' }
+      );
+      expect(sinPii.pii_protegida).toBe(false);
     });
   });
 });

@@ -38,10 +38,19 @@ const eliminarAvatar = asyncHandler(async (req, res) => {
   return res.status(200).json(resultado);
 });
 
+const marcarConsejoDiarioVisto = asyncHandler(async (req, res) => {
+  const resultado = await preferenciasService.marcarConsejoDiarioVisto(
+    req.usuario.id,
+    req.body || {}
+  );
+  return res.status(200).json(resultado);
+});
+
 module.exports = {
   obtenerPreferencias,
   actualizarPerfilBasico,
   actualizarPreferencias,
   subirAvatar,
   eliminarAvatar,
+  marcarConsejoDiarioVisto,
 };

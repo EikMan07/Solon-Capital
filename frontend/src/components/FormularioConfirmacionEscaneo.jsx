@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Info, RefreshCw } from 'lucide-react';
 import DatoPorValidarBadge from './DatoPorValidarBadge';
 import MontoInput from './MontoInput';
-import { usePreferences } from '../hooks/usePreferences';
+import { usePreferencesOpcional } from '../hooks/usePreferences';
 import {
   calcularCuotaPorPlazo,
   calcularNumeroCuotas,
@@ -11,6 +11,7 @@ import {
 } from '../utils/calculoCuotaCliente';
 import {
   formatearMoneda,
+  formatearPorcentaje,
   normalizarMoneda,
   parsearNumeroFormateado,
   tieneValorNumerico,
@@ -87,7 +88,7 @@ export default function FormularioConfirmacionEscaneo({
   textoBotonEnviar = '',
   onCancelar = null,
 }) {
-  const { t } = usePreferences();
+  const { t } = usePreferencesOpcional();
   const iniciales = datosIniciales || {};
   const estaEnviando = Boolean(cargando || enviandoExterno);
   const esModoEdicion = modo === 'editar';
@@ -183,6 +184,24 @@ export default function FormularioConfirmacionEscaneo({
     };
   }, [datosIniciales, versionExtraccion]);
 
+  useEffect(() => {
+    if (!tieneEscalonada || mesInicioEscalonada === '') {
+      return;
+    }
+    const plazoNum = parsearNumeroFormateado(plazoMeses);
+    const mesEscNum = parsearNumeroFormateado(mesInicioEscalonada);
+    if (plazoNum === null || !Number.isInteger(plazoNum) || plazoNum < 1) {
+      return;
+    }
+    if (plazoNum < 3) {
+      setMesInicioEscalonada('');
+      return;
+    }
+    if (mesEscNum !== null && mesEscNum >= plazoNum) {
+      setMesInicioEscalonada(String(Math.min(480, plazoNum - 1)));
+    }
+  }, [tieneEscalonada, plazoMeses, mesInicioEscalonada]);
+
   const coherenciaCuota = useMemo(() => {
     const precioNum = parsearNumeroFormateado(precioContado);
     const primaNum = prima === '' ? 0 : parsearNumeroFormateado(prima);
@@ -212,6 +231,96 @@ export default function FormularioConfirmacionEscaneo({
       periodicidad,
     });
   }, [precioContado, prima, cuota, plazoMeses, periodicidad]);
+
+  const validacionPrimaContado = useMemo(() => {
+    const contadoNum = parsearNumeroFormateado(precioContado);
+    const primaNum = prima === '' ? 0 : parsearNumeroFormateado(prima);
+    const supera =
+      contadoNum !== null &&
+      contadoNum > 0 &&
+      primaNum !== null &&
+      primaNum >= contadoNum;
+    return { supera, contadoNum, primaNum };
+  }, [precioContado, prima]);
+
+  const primaSuperaContado = validacionPrimaContado.supera;
+
+  const vistaPreviaOferta = useMemo(() => {
+    if (primaSuperaContado || !coherenciaCuota || !coherenciaCuota.valida) {
+      return null;
+    }
+    const contadoNum = parsearNumeroFormateado(precioContado);
+    const primaNum = prima === '' ? 0 : parsearNumeroFormateado(prima);
+    const cuotaNum = parsearNumeroFormateado(cuota);
+    const plazoNum = parsearNumeroFormateado(plazoMeses);
+
+    if (
+      contadoNum === null ||
+      contadoNum <= 0 ||
+      primaNum === null ||
+      primaNum < 0 ||
+      primaNum >= contadoNum ||
+      cuotaNum === null ||
+      cuotaNum <= 0 ||
+      plazoNum === null ||
+      !Number.isInteger(plazoNum) ||
+      plazoNum < 1 ||
+      plazoNum > 480
+    ) {
+      return null;
+    }
+
+    const capitalFinanciado = Number((contadoNum - primaNum).toFixed(2));
+    const numeroCuotas = calcularNumeroCuotas(plazoNum, periodicidad);
+    const costoTotalEstimado = Number((primaNum + cuotaNum * numeroCuotas).toFixed(2));
+    const tasaExplicita = parsearTasaExplicita(tasaAnualNominal);
+
+    let tasaAproximada = null;
+    if (tasaExplicita !== null) {
+      tasaAproximada = tasaExplicita;
+    } else {
+      const impl = despejarTasaAnualImplicita({
+        montoFinanciado: capitalFinanciado,
+        cuota: cuotaNum,
+        plazoMeses: plazoNum,
+        periodicidad,
+      });
+      if (impl.coherente && esTasaValida(impl.tasaAnualNominal)) {
+        tasaAproximada = Number(impl.tasaAnualNominal);
+      }
+    }
+
+    if (tasaAproximada === null || !Number.isFinite(tasaAproximada) || tasaAproximada < 0) {
+      return null;
+    }
+
+    let nivelConsejo = 'muy_alto';
+    if (tasaAproximada === 0) {
+      nivelConsejo = 'sin_recargo';
+    } else if (tasaAproximada <= 25) {
+      nivelConsejo = 'moderado';
+    } else if (tasaAproximada <= 40) {
+      nivelConsejo = 'elevado';
+    }
+
+    return {
+      capitalFinanciado,
+      costoTotalEstimado,
+      tasaAproximada,
+      nivelConsejo,
+      moneda: normalizarMoneda(moneda),
+    };
+  }, [
+    primaSuperaContado,
+    coherenciaCuota,
+    precioContado,
+    prima,
+    cuota,
+    plazoMeses,
+    periodicidad,
+    tasaAnualNominal,
+    moneda,
+  ]);
 
   const sincronizarReferenciaManual = ({
     precioTxt = precioContado,
@@ -403,6 +512,14 @@ export default function FormularioConfirmacionEscaneo({
   };
 
   const manejarCambioPlazo = (nuevoPlazo) => {
+    const tieneTasaRef =
+      parsearTasaExplicita(tasaAnualNominal) !== null ||
+      esTasaValida(referenciaFinancieraRef.current?.tasaAnualReferencia);
+    if (!tieneTasaRef) {
+      setPlazoMeses(nuevoPlazo);
+      sincronizarReferenciaManual({ plazoTxt: nuevoPlazo });
+      return;
+    }
     recalcularCuotaParaCambio({
       plazoObjetivoTxt: nuevoPlazo,
       periodicidadObjetivo: periodicidad,
@@ -411,6 +528,14 @@ export default function FormularioConfirmacionEscaneo({
   };
 
   const manejarCambioPeriodicidad = (nuevaPer) => {
+    const tieneTasaRef =
+      parsearTasaExplicita(tasaAnualNominal) !== null ||
+      esTasaValida(referenciaFinancieraRef.current?.tasaAnualReferencia);
+    if (!tieneTasaRef) {
+      setPeriodicidad(nuevaPer);
+      sincronizarReferenciaManual({ perVal: nuevaPer });
+      return;
+    }
     recalcularCuotaParaCambio({
       plazoObjetivoTxt: plazoMeses,
       periodicidadObjetivo: nuevaPer,
@@ -493,6 +618,9 @@ export default function FormularioConfirmacionEscaneo({
   const manejarSubmit = async (e) => {
     e.preventDefault();
     setErrorForm('');
+    if (primaSuperaContado) {
+      return;
+    }
 
     const precioNum = parsearNumeroFormateado(precioContado);
     const primaNum = prima === '' ? 0 : parsearNumeroFormateado(prima);
@@ -509,32 +637,32 @@ export default function FormularioConfirmacionEscaneo({
         : null;
 
     if (!nombreProducto.trim() || nombreProducto.trim().length < 2) {
-      setErrorForm('Indique el nombre del producto o crédito con al menos 2 caracteres.');
+      setErrorForm(t('escaner.form.errorProducto'));
       return;
     }
     if (precioNum === null || precioNum <= 0) {
-      setErrorForm('El precio de contado debe ser mayor a cero.');
+      setErrorForm(t('escaner.form.errorPrecio'));
       return;
     }
     if (primaNum === null || primaNum < 0 || primaNum >= precioNum) {
-      setErrorForm('La prima debe ser igual o mayor a cero y menor al precio de contado.');
+      setErrorForm(t('escaner.form.errorPrima'));
       return;
     }
     if (cuotaNum === null || cuotaNum <= 0) {
-      setErrorForm('El monto de la cuota debe ser mayor a cero.');
+      setErrorForm(t('escaner.form.errorCuota'));
       return;
     }
     if (plazoNum === null || !Number.isInteger(plazoNum) || plazoNum <= 0) {
-      setErrorForm('El plazo en meses debe ser un número entero positivo.');
+      setErrorForm(t('escaner.form.errorPlazo'));
       return;
     }
     if (tieneEscalonada) {
       if (tasaEscNum === null || tasaEscNum < 0) {
-        setErrorForm('Indique la tasa anual escalonada posterior al período promocional.');
+        setErrorForm(t('escaner.form.errorTasaEscalonada'));
         return;
       }
       if (mesEscNum === null || !Number.isInteger(mesEscNum) || mesEscNum <= 1 || mesEscNum >= plazoNum) {
-        setErrorForm('El mes de cambio de tasa debe ser mayor a 1 y menor al plazo total.');
+        setErrorForm(t('escaner.form.errorMesEscalonada'));
         return;
       }
     }
@@ -561,7 +689,7 @@ export default function FormularioConfirmacionEscaneo({
         await enviarFormulario(payload);
       }
     } catch (err) {
-      setErrorForm(err?.mensaje || 'No se pudo completar el cálculo financiero.');
+      setErrorForm(err?.mensaje || t('escaner.form.errorCalculo'));
     }
   };
 
@@ -572,51 +700,51 @@ export default function FormularioConfirmacionEscaneo({
       <div className="form-grid">
         <div className="field">
           <label className="field-label" htmlFor="conf-producto">
-            Nombre del producto o crédito
+            {t('escaner.form.producto')}
           </label>
           <input
             id="conf-producto"
             className="input"
             value={nombreProducto}
             onChange={(e) => setNombreProducto(e.target.value)}
-            placeholder="Ej. Refrigeradora 14 pies"
+            placeholder={t('escaner.form.placeholderProducto')}
             required
           />
-          {requiereValidar('nombre_producto') && <DatoPorValidarBadge detalle="Confirme este campo" />}
+          {requiereValidar('nombre_producto') && <DatoPorValidarBadge detalle={t('escaner.form.confirmeCampo')} />}
         </div>
 
         <div className="field">
           <label className="field-label" htmlFor="conf-comercio">
-            Comercio
+            {t('escaner.form.comercio')}
           </label>
           <input
             id="conf-comercio"
             className="input"
             value={comercioNombre}
             onChange={(e) => setComercioNombre(e.target.value)}
-            placeholder="Ej. Comercial del Valle"
+            placeholder={t('escaner.form.placeholderComercio')}
           />
-          <span className="field-help">Opcional.</span>
-          {requiereValidar('comercio_nombre') && <DatoPorValidarBadge detalle="Confirme este campo" />}
+          <span className="field-help">{t('escaner.form.ayudaOpcional')}</span>
+          {requiereValidar('comercio_nombre') && <DatoPorValidarBadge detalle={t('escaner.form.confirmeCampo')} />}
         </div>
 
         <div className="field">
           <label className="field-label" htmlFor="conf-cedula-jur">
-            Cédula jurídica del comercio
+            {t('escaner.form.cedulaJuridica')}
           </label>
           <input
             id="conf-cedula-jur"
             className="input font-mono"
             value={cedulaJuridica}
             onChange={(e) => setCedulaJuridica(e.target.value)}
-            placeholder="Ej. 3-101-000000"
+            placeholder={t('escaner.form.placeholderCedulaJuridica')}
           />
-          <span className="field-help">Opcional · permite consultar su situación tributaria en Hacienda.</span>
+          <span className="field-help">{t('escaner.form.ayudaCedulaJuridica')}</span>
         </div>
 
         <div className="field">
           <label className="field-label" htmlFor="conf-moneda">
-            Moneda de la oferta
+            {t('escaner.form.moneda')}
           </label>
           <select
             id="conf-moneda"
@@ -628,55 +756,55 @@ export default function FormularioConfirmacionEscaneo({
               setAvisoRecalculo((prev) => (prev ? { ...prev, moneda: nuevaMoneda } : null));
             }}
           >
-            <option value="CRC">Colones · CRC</option>
-            <option value="USD">Dólares · USD</option>
+            <option value="CRC">{t('escaner.form.monedaCrc')}</option>
+            <option value="USD">{t('escaner.form.monedaUsd')}</option>
           </select>
         </div>
 
         <div className="field">
           <label className="field-label" htmlFor="conf-precio">
-            Precio de contado
+            {t('escaner.form.precioContado')}
           </label>
           <MontoInput
             id="conf-precio"
             value={precioContado}
             onChange={manejarCambioPrecio}
-            placeholder="Ej. 650,000"
+            placeholder={t('escaner.form.placeholderPrecio')}
             required
           />
-          {requiereValidar('precio_contado') && <DatoPorValidarBadge detalle="Confirme este campo" />}
+          {requiereValidar('precio_contado') && <DatoPorValidarBadge detalle={t('escaner.form.confirmeCampo')} />}
         </div>
 
         <div className="field">
           <label className="field-label" htmlFor="conf-prima">
-            Prima inicial
+            {t('escaner.form.prima')}
           </label>
           <MontoInput
             id="conf-prima"
             value={prima}
             onChange={manejarCambioPrima}
-            placeholder="Ej. 0"
+            placeholder={t('escaner.form.placeholderPrima')}
           />
-          {requiereValidar('prima') && <DatoPorValidarBadge detalle="Confirme este campo" />}
+          {requiereValidar('prima') && <DatoPorValidarBadge detalle={t('escaner.form.confirmeCampo')} />}
         </div>
 
         <div className="field">
           <label className="field-label" htmlFor="conf-cuota">
-            Monto de cada cuota
+            {t('escaner.form.cuota')}
           </label>
           <MontoInput
             id="conf-cuota"
             value={cuota}
             onChange={manejarCambioCuota}
-            placeholder="Ej. 32,000"
+            placeholder={t('escaner.form.placeholderCuota')}
             required
           />
-          {requiereValidar('cuota') && <DatoPorValidarBadge detalle="Confirme este campo" />}
+          {requiereValidar('cuota') && <DatoPorValidarBadge detalle={t('escaner.form.confirmeCampo')} />}
         </div>
 
         <div className="field">
           <label className="field-label" htmlFor="conf-periodicidad">
-            Periodicidad de pago
+            {t('escaner.form.periodicidad')}
           </label>
           <select
             id="conf-periodicidad"
@@ -684,30 +812,34 @@ export default function FormularioConfirmacionEscaneo({
             value={periodicidad}
             onChange={(e) => manejarCambioPeriodicidad(e.target.value)}
           >
-            <option value="mensual">Mensual</option>
-            <option value="quincenal">Quincenal</option>
-            <option value="semanal">Semanal</option>
+            <option value="mensual">{t('escaner.periodicidad.mensual')}</option>
+            <option value="quincenal">{t('escaner.periodicidad.quincenal')}</option>
+            <option value="semanal">{t('escaner.periodicidad.semanal')}</option>
           </select>
         </div>
 
         <div className="field">
           <label className="field-label" htmlFor="conf-plazo">
-            Plazo total en meses
+            {t('escaner.form.plazo')}
           </label>
           <MontoInput
             id="conf-plazo"
             permitirDecimales={false}
+            usarSeparadorMiles={false}
+            maxDigitos={3}
+            maxValor={480}
             value={plazoMeses}
             onChange={manejarCambioPlazo}
-            placeholder="Ej. 24"
+            placeholder={t('escaner.form.placeholderPlazo')}
             required
           />
-          {requiereValidar('plazo_meses') && <DatoPorValidarBadge detalle="Confirme este campo" />}
+          <span className="field-help">{t('escaner.plazoAyudaMax')}</span>
+          {requiereValidar('plazo_meses') && <DatoPorValidarBadge detalle={t('escaner.form.confirmeCampo')} />}
         </div>
 
         <div className="field">
           <label className="field-label" htmlFor="conf-tasa">
-            Tasa anual nominal en porcentaje
+            {t('escaner.form.tasa')}
           </label>
           <input
             id="conf-tasa"
@@ -718,11 +850,25 @@ export default function FormularioConfirmacionEscaneo({
             className="input font-mono"
             value={tasaAnualNominal}
             onChange={(e) => manejarCambioTasa(e.target.value)}
-            placeholder="Vacío para cálculo automático"
+            placeholder={t('escaner.form.placeholderTasa')}
           />
-          <span className="field-help">Si la etiqueta omite la tasa, calcularemos automáticamente la tasa real de su crédito.</span>
+          <span className="field-help">{t('escaner.form.ayudaTasa')}</span>
         </div>
       </div>
+
+      {primaSuperaContado && (
+        <div className="alerta-coherencia-cuota" role="alert">
+          <div className="recalculo-cuota-head">
+            <AlertTriangle size={16} aria-hidden="true" style={{ color: 'var(--dti-riesgo-alto)', flexShrink: 0 }} />
+            <strong>{t('escaner.primaInvalida.titulo')}</strong>
+          </div>
+          <p className="recalculo-cuota-texto">
+            {t('escaner.primaInvalida.detalle')
+              .replace('{prima}', formatearMoneda(validacionPrimaContado.primaNum, moneda))
+              .replace('{contado}', formatearMoneda(validacionPrimaContado.contadoNum, moneda))}
+          </p>
+        </div>
+      )}
 
       {avisoRecalculo && (
         <div className="recalculo-cuota-banner" role="status" aria-live="polite">
@@ -801,6 +947,49 @@ export default function FormularioConfirmacionEscaneo({
         </div>
       )}
 
+      {vistaPreviaOferta && !avisoRecalculo && !primaSuperaContado && (
+        <div
+          className="resumen-previo-oferta"
+          data-nivel={vistaPreviaOferta.nivelConsejo}
+          role="status"
+          aria-live="polite"
+        >
+          <div className="recalculo-cuota-head">
+            <Info size={16} aria-hidden="true" style={{ color: 'var(--ac)', flexShrink: 0 }} />
+            <strong>{t('escaner.vistaPrevia.titulo')}</strong>
+          </div>
+          <div className="resumen-previo-grid">
+            <div className="resumen-previo-item">
+              <span className="field-help">{t('escaner.vistaPrevia.montoFinanciar')}</span>
+              <span className="font-mono tabular-nums" style={{ fontWeight: 700 }}>
+                {formatearMoneda(vistaPreviaOferta.capitalFinanciado, vistaPreviaOferta.moneda)}
+              </span>
+            </div>
+            <div className="resumen-previo-item">
+              <span className="field-help">{t('escaner.vistaPrevia.costoTotal')}</span>
+              <span className="font-mono tabular-nums" style={{ fontWeight: 700 }}>
+                {formatearMoneda(vistaPreviaOferta.costoTotalEstimado, vistaPreviaOferta.moneda)}
+              </span>
+            </div>
+            <div className="resumen-previo-item">
+              <span className="field-help">{t('escaner.vistaPrevia.tasaAproximada')}</span>
+              <span className="font-mono tabular-nums" style={{ fontWeight: 700 }}>
+                {formatearPorcentaje(vistaPreviaOferta.tasaAproximada)}
+              </span>
+            </div>
+          </div>
+          <p className="resumen-previo-consejo">
+            {vistaPreviaOferta.nivelConsejo === 'sin_recargo'
+              ? t('escaner.vistaPrevia.consejoSinRecargo')
+              : vistaPreviaOferta.nivelConsejo === 'moderado'
+                ? t('escaner.vistaPrevia.consejoModerado')
+                : vistaPreviaOferta.nivelConsejo === 'elevado'
+                  ? t('escaner.vistaPrevia.consejoElevado')
+                  : t('escaner.vistaPrevia.consejoMuyAlto')}
+          </p>
+        </div>
+      )}
+
       <div className="surface-2" style={{ padding: '1rem' }}>
         <label style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', cursor: 'pointer', fontWeight: 600, fontSize: '0.9rem' }}>
           <input
@@ -808,14 +997,14 @@ export default function FormularioConfirmacionEscaneo({
             checked={tieneEscalonada}
             onChange={(e) => setTieneEscalonada(e.target.checked)}
           />
-          <span>Esta oferta incluye tasa promocional inicial y salto de tasa posterior</span>
+          <span>{t('escaner.form.tieneEscalonada')}</span>
         </label>
 
         {tieneEscalonada && (
           <div className="form-grid" style={{ marginTop: '1rem' }}>
             <div className="field">
               <label className="field-label" htmlFor="conf-tasa-esc">
-                Tasa anual escalonada posterior en porcentaje
+                {t('escaner.form.tasaEscalonada')}
               </label>
               <input
                 id="conf-tasa-esc"
@@ -826,23 +1015,29 @@ export default function FormularioConfirmacionEscaneo({
                 className="input font-mono"
                 value={tasaEscalonadaAnual}
                 onChange={(e) => setTasaEscalonadaAnual(e.target.value)}
-                placeholder="Ej. 38"
+                placeholder={t('escaner.form.placeholderTasaEscalonada')}
               />
             </div>
 
             <div className="field">
               <label className="field-label" htmlFor="conf-mes-esc">
-                Mes en que inicia la tasa escalonada
+                {t('escaner.form.mesEscalonada')}
               </label>
-              <input
+              <MontoInput
                 id="conf-mes-esc"
-                type="number"
-                min="2"
-                step="1"
-                className="input font-mono"
+                permitirDecimales={false}
+                usarSeparadorMiles={false}
+                maxDigitos={3}
+                maxValor={
+                  parsearNumeroFormateado(plazoMeses) !== null &&
+                  Number.isInteger(parsearNumeroFormateado(plazoMeses)) &&
+                  parsearNumeroFormateado(plazoMeses) >= 3
+                    ? Math.min(480, parsearNumeroFormateado(plazoMeses) - 1)
+                    : 480
+                }
                 value={mesInicioEscalonada}
-                onChange={(e) => setMesInicioEscalonada(e.target.value)}
-                placeholder="Ej. 7"
+                onChange={setMesInicioEscalonada}
+                placeholder={t('escaner.form.placeholderMesEscalonada')}
               />
             </div>
           </div>
@@ -855,12 +1050,12 @@ export default function FormularioConfirmacionEscaneo({
             {t('analisis.editar.cancelar')}
           </button>
         )}
-        <button type="submit" className="btn btn-primary" disabled={estaEnviando}>
+        <button type="submit" className="btn btn-primary" disabled={estaEnviando || primaSuperaContado}>
           {estaEnviando
             ? esModoEdicion
               ? t('analisis.editar.guardando')
-              : 'Calculando diagnóstico...'
-            : textoBotonEnviar || (esModoEdicion ? t('analisis.editar.guardar') : 'Confirmar y calcular costo real')}
+              : t('escaner.form.calculando')
+            : textoBotonEnviar || (esModoEdicion ? t('analisis.editar.guardar') : t('escaner.form.enviar'))}
         </button>
       </div>
     </form>

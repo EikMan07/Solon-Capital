@@ -37,6 +37,7 @@ const envSchema = z.object({
   COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('lax'),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(1),
   FRONTEND_URL: z.string().url('FRONTEND_URL debe ser una URL valida'),
+  CORS_ORIGIN: z.string().optional(),
   GROQ_API_KEY: z.string().min(1, 'GROQ_API_KEY es obligatoria'),
   GROQ_MODEL_VISION: z.string().min(1).default('qwen/qwen3.8-27b'),
   GROQ_MODEL_TEXT: z.string().min(1).default('openai/gpt-oss-120b'),
@@ -63,12 +64,41 @@ const envSchema = z.object({
       message: 'DATABASE_URL_TEST es obligatoria cuando NODE_ENV=test',
     });
   }
+  if (data.CORS_ORIGIN && data.CORS_ORIGIN.trim().length > 0) {
+    const items = data.CORS_ORIGIN.split(',').map((item) => item.trim()).filter(Boolean);
+    for (const item of items) {
+      if (item === '*') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['CORS_ORIGIN'],
+          message: 'CORS_ORIGIN no puede usar comodin (*)',
+        });
+        continue;
+      }
+      try {
+        const parsed = new URL(item);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          throw new Error('Protocolo invalido');
+        }
+      } catch (_err) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['CORS_ORIGIN'],
+          message: `CORS_ORIGIN contiene una URL invalida: ${item}`,
+        });
+      }
+    }
+  }
 });
 
 let cachedEnv = null;
 
 function validarEntorno(rawEnv = process.env) {
-  const result = envSchema.safeParse(rawEnv);
+  const normalizedEnv =
+    rawEnv && typeof rawEnv === 'object'
+      ? { ...rawEnv, PUERTO: rawEnv.PUERTO ?? rawEnv.PORT }
+      : rawEnv;
+  const result = envSchema.safeParse(normalizedEnv);
   if (!result.success) {
     const detalles = result.error.issues
       .map((issue) => `${issue.path.join('.') || 'env'}: ${issue.message}`)
@@ -93,9 +123,26 @@ function getEnv() {
   return cachedEnv;
 }
 
+function obtenerOrigenesPermitidos(env = getEnv()) {
+  const origenes = new Set();
+  if (env.FRONTEND_URL) {
+    origenes.add(new URL(env.FRONTEND_URL).origin);
+  }
+  if (env.CORS_ORIGIN) {
+    for (const item of env.CORS_ORIGIN.split(',')) {
+      const limpio = item.trim();
+      if (limpio) {
+        origenes.add(new URL(limpio).origin);
+      }
+    }
+  }
+  return Array.from(origenes);
+}
+
 module.exports = {
   validarEntorno,
   obtenerConfigBd,
+  obtenerOrigenesPermitidos,
   getEnv,
   parseBooleanEnv,
 };

@@ -9,6 +9,7 @@ const { uploadAvatar, validarMagicBytesAvatar } = require('../middlewares/upload
 const {
   actualizarPerfilBasicoSchema,
   actualizarPreferenciasSchema,
+  registrarConsejoDiarioVistoSchema,
 } = require('../schemas/preferenciasSchemas');
 const usuarioController = require('../controllers/usuarioController');
 
@@ -40,5 +41,11 @@ router.put(
   usuarioController.subirAvatar
 );
 router.delete('/avatar', verificarCsrf, usuarioController.eliminarAvatar);
+router.post(
+  '/consejo-diario/visto',
+  verificarCsrf,
+  validar({ body: registrarConsejoDiarioVistoSchema }),
+  usuarioController.marcarConsejoDiarioVisto
+);
 
 module.exports = router;

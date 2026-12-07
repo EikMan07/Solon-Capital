@@ -1,13 +1,13 @@
 'use strict';
 
 const crypto = require('crypto');
-const { getEnv } = require('../config/env');
+const { getEnv, obtenerOrigenesPermitidos } = require('../config/env');
 
 const METODOS_MUTABLES = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const VIGENCIA_CSRF_MS = 8 * 60 * 60 * 1000;
 
 /**
- * Capa 2 anti-CSRF: verifica Origin / Referer frente a FRONTEND_URL en metodos mutables.
+ * Capa 2 anti-CSRF: verifica Origin / Referer frente a FRONTEND_URL y CORS_ORIGIN en metodos mutables.
  */
 function verificarOrigen(req, res, next) {
   if (!METODOS_MUTABLES.has(req.method)) {
@@ -15,9 +15,9 @@ function verificarOrigen(req, res, next) {
   }
 
   const env = getEnv();
-  let expectedOrigin;
+  let allowedOrigins;
   try {
-    expectedOrigin = new URL(env.FRONTEND_URL).origin;
+    allowedOrigins = new Set(obtenerOrigenesPermitidos(env));
   } catch (err) {
     return next(err);
   }
@@ -26,7 +26,7 @@ function verificarOrigen(req, res, next) {
   const referer = req.headers.referer;
 
   if (origen) {
-    if (origen !== expectedOrigin) {
+    if (!allowedOrigins.has(origen)) {
       return res.status(403).json({
         error: {
           codigo: 'ORIGEN_NO_PERMITIDO',
@@ -40,7 +40,7 @@ function verificarOrigen(req, res, next) {
   if (referer) {
     try {
       const refererUrl = new URL(referer);
-      if (refererUrl.origin !== expectedOrigin) {
+      if (!allowedOrigins.has(refererUrl.origin)) {
         return res.status(403).json({
           error: {
             codigo: 'ORIGEN_NO_PERMITIDO',

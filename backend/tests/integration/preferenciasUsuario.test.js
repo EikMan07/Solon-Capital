@@ -5,14 +5,27 @@ const app = require('../../src/app');
 const emailService = require('../../src/services/emailService');
 const n8nClientService = require('../../src/services/n8nClientService');
 const { getEnv } = require('../../src/config/env');
-const { sequelize, Usuario, PreferenciaUsuario } = require('../../src/models');
+const {
+  sequelize,
+  Usuario,
+  PreferenciaUsuario,
+  DeudaActual,
+} = require('../../src/models');
 const { firmarTokenSesion } = require('../../src/middlewares/authMiddleware');
 const { generarTokenCsrf } = require('../../src/middlewares/csrf');
 const {
   TIPOS_DALTONISMO,
   IDIOMAS,
   actualizarPreferenciasSchema,
+  registrarConsejoDiarioVistoSchema,
 } = require('../../src/schemas/preferenciasSchemas');
+const {
+  POOLS_CONSEJOS_POR_ESTADO,
+  TOTAL_CONSEJOS_DIARIOS,
+  esIndiceValidoParaRol,
+  obtenerFechaHoyCostaRica,
+  calcularEstadoConsejoDiario,
+} = require('../../src/services/preferenciasService');
 
 const HAS_LIVE_DB = process.env.SOLON_TEST_DB_CONFIGURED === 'true';
 const describeDb = HAS_LIVE_DB ? describe : describe.skip;
@@ -54,6 +67,113 @@ describe('Integracion Centro de Perfil y Preferencias (sin dependencia BD)', () 
     expect(actualizarPreferenciasSchema.safeParse({ campo_extra: 123 }).success).toBe(false);
     expect(TIPOS_DALTONISMO).toHaveLength(8);
     expect(IDIOMAS).toEqual(['es', 'en', 'ja', 'pt', 'de']);
+    expect(actualizarPreferenciasSchema.safeParse({ mostrar_consejo_diario: false }).success).toBe(true);
+    expect(registrarConsejoDiarioVistoSchema.safeParse({ indice: 0 }).success).toBe(true);
+    expect(registrarConsejoDiarioVistoSchema.safeParse({ indice: -1 }).success).toBe(false);
+    expect(registrarConsejoDiarioVistoSchema.safeParse({ indice: 0, extra: 1 }).success).toBe(false);
+  });
+
+  test('obtenerFechaHoyCostaRica y calcularEstadoConsejoDiario evitan desfase UTC, protegen 0, cambio de rol intradia y cero Groq', async () => {
+    // 2026-12-05T03:30:00Z (9:30 p. m. del 4 dic en CR) -> 2026-12-04; 06:00:00Z (00:00 CR) -> 2026-12-05
+    expect(obtenerFechaHoyCostaRica(new Date('2026-12-05T03:30:00.000Z'))).toBe('2026-12-04');
+    expect(obtenerFechaHoyCostaRica(new Date('2026-12-05T06:00:00.000Z'))).toBe('2026-12-05');
+
+    expect(TOTAL_CONSEJOS_DIARIOS).toBe(34);
+    expect(esIndiceValidoParaRol(0, 'deudor')).toBe(true);
+    expect(esIndiceValidoParaRol(40, 'deudor')).toBe(false);
+    expect(esIndiceValidoParaRol(20, 'asesor_financiero')).toBe(true);
+
+    const estadoVistoCero = calcularEstadoConsejoDiario(
+      {
+        usuario_id: 7,
+        mostrar_consejo_diario: true,
+        ultimo_consejo_fecha: '2026-12-04',
+        ultimo_consejo_indice: 0,
+      },
+      '2026-12-04',
+      { rol_contexto: 'deudor', estado_contexto: 'deudor_sin_perfil' }
+    );
+    expect(estadoVistoCero).toEqual({
+      mostrar_hoy: false,
+      ya_visto_hoy: true,
+      fecha_hoy: '2026-12-04',
+      indice: 0,
+      rol_contexto: 'deudor',
+      estado_contexto: 'deudor_sin_perfil',
+    });
+
+    // Rotacion sin repeticion dentro del pool [0, 1] de deudor_sin_perfil y envolvente
+    const estadoDiaSinPerfil = calcularEstadoConsejoDiario(
+      {
+        usuario_id: 7,
+        mostrar_consejo_diario: true,
+        ultimo_consejo_fecha: null,
+        ultimo_consejo_indice: null,
+      },
+      '2026-12-04',
+      { rol_contexto: 'deudor', estado_contexto: 'deudor_sin_perfil' }
+    );
+    expect(POOLS_CONSEJOS_POR_ESTADO.deudor_sin_perfil).toContain(estadoDiaSinPerfil.indice);
+    expect(estadoDiaSinPerfil.mostrar_hoy).toBe(true);
+
+    const estadoSinRepetir = calcularEstadoConsejoDiario(
+      {
+        usuario_id: 7,
+        mostrar_consejo_diario: true,
+        ultimo_consejo_fecha: '2026-12-03',
+        ultimo_consejo_indice: estadoDiaSinPerfil.indice,
+      },
+      '2026-12-04',
+      { rol_contexto: 'deudor', estado_contexto: 'deudor_sin_perfil' }
+    );
+    expect(POOLS_CONSEJOS_POR_ESTADO.deudor_sin_perfil).toContain(estadoSinRepetir.indice);
+    expect(estadoSinRepetir.indice).not.toBe(estadoDiaSinPerfil.indice);
+
+    // Toggle desactivado conserva indice y contexto validos para vista manual y tarjeta condicionada
+    const estadoDesactivado = calcularEstadoConsejoDiario(
+      {
+        usuario_id: 7,
+        mostrar_consejo_diario: false,
+        ultimo_consejo_fecha: null,
+        ultimo_consejo_indice: null,
+      },
+      '2026-12-04',
+      { rol_contexto: 'auditor_gobernanza', estado_contexto: 'auditor_cumplimiento_estable' }
+    );
+    expect(estadoDesactivado.mostrar_hoy).toBe(false);
+    expect(estadoDesactivado.ya_visto_hoy).toBe(false);
+    expect(POOLS_CONSEJOS_POR_ESTADO.auditor_cumplimiento_estable).toContain(estadoDesactivado.indice);
+    expect(estadoDesactivado.rol_contexto).toBe('auditor_gobernanza');
+
+    // Cambio de rol en el mismo dia: si vio indice 0 como deudor y cambia a asesor, NO conserva indice 0
+    const estadoCambioRol = calcularEstadoConsejoDiario(
+      {
+        usuario_id: 7,
+        mostrar_consejo_diario: true,
+        ultimo_consejo_fecha: '2026-12-04',
+        ultimo_consejo_indice: 0,
+      },
+      '2026-12-04',
+      { rol_contexto: 'asesor_financiero', estado_contexto: 'asesor_urgente' }
+    );
+    expect([20, 21]).toContain(estadoCambioRol.indice);
+    expect(estadoCambioRol.indice).not.toBe(0);
+    expect(estadoCambioRol.rol_contexto).toBe('asesor_financiero');
+
+    // Cero importaciones o llamadas a Groq en preferenciasService
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const srcPref = fs.readFileSync(
+      path.resolve(__dirname, '../../src/services/preferenciasService.js'),
+      'utf8'
+    );
+    expect(srcPref).not.toMatch(/groqClient|groq-sdk|\bgenerar\w*Ia\b/i);
+
+    const resVisto401 = await request(app)
+      .post('/api/usuario/consejo-diario/visto')
+      .set('Origin', getEnv().FRONTEND_URL)
+      .send({ indice: 0 });
+    expect(resVisto401.status).toBe(401);
   });
 });
 
@@ -238,6 +358,213 @@ describeDb('Integracion Centro de Perfil 4 roles, Avatar Magic Bytes y Cascada L
       .set('X-CSRF-Token', csrf);
     expect(resDel.status).toBe(200);
     expect(resDel.body.avatar_data_url).toBeNull();
+  });
+
+  test('Micro-consejo diario persiste visto en el dia, cambia al dia siguiente, respeta toggle y exige CSRF/Zod', async () => {
+    const env = getEnv();
+    const { usuario, jwt, csrf } = usuariosPorRol.deudor;
+
+    const resSinCsrf = await request(app)
+      .post('/api/usuario/consejo-diario/visto')
+      .set('Origin', env.FRONTEND_URL)
+      .set('Cookie', [`sid=${jwt}`])
+      .send({ indice: 0 });
+    expect(resSinCsrf.status).toBe(403);
+
+    const resNegativo = await request(app)
+      .post('/api/usuario/consejo-diario/visto')
+      .set('Origin', env.FRONTEND_URL)
+      .set('Cookie', [`sid=${jwt}`])
+      .set('X-CSRF-Token', csrf)
+      .send({ indice: -1 });
+    expect(resNegativo.status).toBe(400);
+
+    const resExtra = await request(app)
+      .post('/api/usuario/consejo-diario/visto')
+      .set('Origin', env.FRONTEND_URL)
+      .set('Cookie', [`sid=${jwt}`])
+      .set('X-CSRF-Token', csrf)
+      .send({ indice: 0, extra: true });
+    expect(resExtra.status).toBe(400);
+
+    const resInicial = await request(app)
+      .get('/api/usuario/preferencias')
+      .set('Cookie', [`sid=${jwt}`]);
+    expect(resInicial.status).toBe(200);
+    expect(resInicial.body.preferencias.mostrar_consejo_diario).toBe(true);
+    expect(resInicial.body.preferencias.consejo_diario.mostrar_hoy).toBe(true);
+    expect(resInicial.body.preferencias.consejo_diario.ya_visto_hoy).toBe(false);
+    expect(resInicial.body.preferencias.consejo_diario.rol_contexto).toBe('deudor');
+    expect(resInicial.body.preferencias.consejo_diario.estado_contexto).toBe('deudor_sin_perfil');
+    expect([0, 1]).toContain(resInicial.body.preferencias.consejo_diario.indice);
+
+    const resVisto = await request(app)
+      .post('/api/usuario/consejo-diario/visto')
+      .set('Origin', env.FRONTEND_URL)
+      .set('Cookie', [`sid=${jwt}`])
+      .set('X-CSRF-Token', csrf)
+      .send({ indice: 0 });
+    expect(resVisto.status).toBe(200);
+    expect(resVisto.body.consejo_diario).toEqual(
+      expect.objectContaining({
+        mostrar_hoy: false,
+        ya_visto_hoy: true,
+        indice: 0,
+        rol_contexto: 'deudor',
+        estado_contexto: 'deudor_sin_perfil',
+      })
+    );
+
+    const resMismoDiaPref = await request(app)
+      .get('/api/usuario/preferencias')
+      .set('Cookie', [`sid=${jwt}`]);
+    expect(resMismoDiaPref.status).toBe(200);
+    expect(resMismoDiaPref.body.preferencias.consejo_diario.mostrar_hoy).toBe(false);
+    expect(resMismoDiaPref.body.preferencias.consejo_diario.ya_visto_hoy).toBe(true);
+    expect(resMismoDiaPref.body.preferencias.consejo_diario.indice).toBe(0);
+
+    const resMismoDiaLogin = await request(app)
+      .post('/api/auth/login')
+      .set('Origin', env.FRONTEND_URL)
+      .send({ email: usuario.email, password: passwordComun });
+    expect(resMismoDiaLogin.status).toBe(200);
+    expect(resMismoDiaLogin.body.preferencias.consejo_diario.mostrar_hoy).toBe(false);
+    expect(resMismoDiaLogin.body.preferencias.consejo_diario.ya_visto_hoy).toBe(true);
+
+    // Simular cambio de dia modificando ultimo_consejo_fecha en PostgreSQL
+    await PreferenciaUsuario.update(
+      { ultimo_consejo_fecha: '2026-01-01' },
+      { where: { usuario_id: usuario.id } }
+    );
+
+    const resNuevoDia = await request(app)
+      .get('/api/usuario/preferencias')
+      .set('Cookie', [`sid=${jwt}`]);
+    expect(resNuevoDia.status).toBe(200);
+    expect(resNuevoDia.body.preferencias.consejo_diario.mostrar_hoy).toBe(true);
+    expect(resNuevoDia.body.preferencias.consejo_diario.ya_visto_hoy).toBe(false);
+    expect(resNuevoDia.body.preferencias.consejo_diario.indice).toBe(1);
+
+    const resDesactivar = await request(app)
+      .patch('/api/usuario/preferencias')
+      .set('Origin', env.FRONTEND_URL)
+      .set('Cookie', [`sid=${jwt}`])
+      .set('X-CSRF-Token', csrf)
+      .send({ mostrar_consejo_diario: false });
+    expect(resDesactivar.status).toBe(200);
+    expect(resDesactivar.body.preferencias.mostrar_consejo_diario).toBe(false);
+    expect(resDesactivar.body.preferencias.consejo_diario.mostrar_hoy).toBe(false);
+
+    // Proteccion anti-contaminacion: deudor envia indice de otro rol (40 o 60) o inexistente (99) -> persiste indice valido de deudor
+    for (const indiceAjeno of [40, 60, 99]) {
+      const resIndiceOtroRol = await request(app)
+        .post('/api/usuario/consejo-diario/visto')
+        .set('Origin', env.FRONTEND_URL)
+        .set('Cookie', [`sid=${jwt}`])
+        .set('X-CSRF-Token', csrf)
+        .send({ indice: indiceAjeno });
+      expect(resIndiceOtroRol.status).toBe(200);
+      expect(resIndiceOtroRol.body.consejo_diario.indice).not.toBe(indiceAjeno);
+      expect([0, 1]).toContain(resIndiceOtroRol.body.consejo_diario.indice);
+    }
+
+    // Evaluacion contextual para los 4 roles segun su rol/estado real
+    const esperadoPorRol = {
+      deudor: { rango: [0, 1] },
+      asesor_financiero: { rango: [20, 21, 22, 23, 24, 25] },
+      administrador: { rango: [40, 41, 42, 43, 44, 45] },
+      auditor_gobernanza: { rango: [60, 61, 62, 63, 64, 65] },
+    };
+
+    for (const [rol, cfg] of Object.entries(esperadoPorRol)) {
+      const entry = usuariosPorRol[rol];
+      const resRol = await request(app)
+        .post('/api/usuario/consejo-diario/visto')
+        .set('Origin', env.FRONTEND_URL)
+        .set('Cookie', [`sid=${entry.jwt}`])
+        .set('X-CSRF-Token', entry.csrf)
+        .send({});
+      expect(resRol.status).toBe(200);
+      expect(resRol.body.consejo_diario.rol_contexto).toBe(rol);
+      expect(cfg.rango).toContain(resRol.body.consejo_diario.indice);
+    }
+  });
+
+  test('Evaluador contextual de deudor adapta pool para critico, cambiario, sin deudas y saludable', async () => {
+    const { usuario, jwt } = usuariosPorRol.deudor;
+
+    try {
+      // 1. Con perfil configurado sin deudas -> deudor_sin_deudas [11, 12]
+      await usuario.update({
+        moneda_preferida: 'CRC',
+        ingreso_neto_mensual: 1000000,
+        gastos_fijos_mensuales: 300000,
+      });
+      await PreferenciaUsuario.update(
+        { ultimo_consejo_fecha: null, ultimo_consejo_indice: null },
+        { where: { usuario_id: usuario.id } }
+      );
+      const resSinDeudas = await request(app)
+        .get('/api/usuario/preferencias')
+        .set('Cookie', [`sid=${jwt}`]);
+      expect(resSinDeudas.body.preferencias.consejo_diario.estado_contexto).toBe('deudor_sin_deudas');
+      expect([11, 12]).toContain(resSinDeudas.body.preferencias.consejo_diario.indice);
+
+      // 2. Deuda saludable en CRC (< 25%) -> deudor_saludable [13, 14, 15]
+      const deudaSaludable = await DeudaActual.create({
+        usuario_id: usuario.id,
+        descripcion: 'Electrodomestico QA',
+        cuota_mensual: 100000,
+        moneda: 'CRC',
+        activa: true,
+        archivada: false,
+      });
+      const resSaludable = await request(app)
+        .get('/api/usuario/preferencias')
+        .set('Cookie', [`sid=${jwt}`]);
+      expect(resSaludable.body.preferencias.consejo_diario.estado_contexto).toBe('deudor_saludable');
+      expect([13, 14, 15]).toContain(resSaludable.body.preferencias.consejo_diario.indice);
+
+      // 3. Descalce cambiario USD sobre perfil CRC (< 25%) -> deudor_cambiario [9, 10]
+      await deudaSaludable.update({ moneda: 'USD', cuota_mensual: 120 });
+      const resCambiario = await request(app)
+        .get('/api/usuario/preferencias')
+        .set('Cookie', [`sid=${jwt}`]);
+      expect(resCambiario.body.preferencias.consejo_diario.estado_contexto).toBe('deudor_cambiario');
+      expect([9, 10]).toContain(resCambiario.body.preferencias.consejo_diario.indice);
+
+      // 4. Carga critica por conversion USD -> CRC (>= 50%) -> deudor_critico [2, 3, 4]
+      await deudaSaludable.update({ moneda: 'USD', cuota_mensual: 1200 });
+      const resCriticoUsd = await request(app)
+        .get('/api/usuario/preferencias')
+        .set('Cookie', [`sid=${jwt}`]);
+      expect(resCriticoUsd.body.preferencias.consejo_diario.estado_contexto).toBe('deudor_critico');
+      expect([2, 3, 4]).toContain(resCriticoUsd.body.preferencias.consejo_diario.indice);
+
+      // 5. Deudas archivadas o pausadas con monto elevado NO activan critico ni cambiario
+      await deudaSaludable.update({ archivada: true, activa: false });
+      const resArchivada = await request(app)
+        .get('/api/usuario/preferencias')
+        .set('Cookie', [`sid=${jwt}`]);
+      expect(resArchivada.body.preferencias.consejo_diario.estado_contexto).toBe('deudor_sin_deudas');
+      expect([11, 12]).toContain(resArchivada.body.preferencias.consejo_diario.indice);
+
+      // 6. Perfil en USD con deuda CRC usando compra_usd para evaluar carga
+      await usuario.update({ moneda_preferida: 'USD', ingreso_neto_mensual: 2000, gastos_fijos_mensuales: 400 });
+      await deudaSaludable.update({ activa: true, archivada: false, moneda: 'CRC', cuota_mensual: 600000 });
+      const resCriticoCrcEnUsd = await request(app)
+        .get('/api/usuario/preferencias')
+        .set('Cookie', [`sid=${jwt}`]);
+      expect(resCriticoCrcEnUsd.body.preferencias.consejo_diario.estado_contexto).toBe('deudor_critico');
+      expect([2, 3, 4]).toContain(resCriticoCrcEnUsd.body.preferencias.consejo_diario.indice);
+    } finally {
+      await DeudaActual.destroy({ where: { usuario_id: usuario.id } });
+      await usuario.update({
+        moneda_preferida: 'CRC',
+        ingreso_neto_mensual: null,
+        gastos_fijos_mensuales: 0,
+      });
+    }
   });
 
   test('Eliminacion definitiva de cuenta (Ley N. 8968) elimina en cascada preferencias_usuario', async () => {

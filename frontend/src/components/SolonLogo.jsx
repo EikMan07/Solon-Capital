@@ -1,4 +1,7 @@
+import { usePreferencesOpcional } from '../hooks/usePreferences';
+
 export function SolonIsotipo({ size = 40 }) {
+  const { t } = usePreferencesOpcional();
   return (
     <svg
       width={size}
@@ -6,7 +9,7 @@ export function SolonIsotipo({ size = 40 }) {
       viewBox="0 0 80 80"
       fill="none"
       role="img"
-      aria-label="Emblema Solón Capital"
+      aria-label={t('marca.emblemaAria')}
       style={{ flexShrink: 0, display: 'block' }}
     >
       <circle cx="40" cy="40" r="37.5" fill="#0F2942" stroke="#E0B354" strokeWidth="1.8" />

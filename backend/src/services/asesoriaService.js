@@ -6,6 +6,7 @@ const {
   AnalisisCredito,
   CasoAsesoria,
   ConsentimientoLegal,
+  Usuario,
 } = require('../models');
 const {
   ConflictError,
@@ -13,6 +14,53 @@ const {
   NotFoundError,
   ValidationError,
 } = require('../utils/errors');
+const saludFinancieraAgent = require('./ia/saludFinancieraAgent');
+
+function normalizarMonedaPerfil(valor) {
+  return String(valor ?? '').trim().toUpperCase() === 'USD' ? 'USD' : 'CRC';
+}
+
+function serializarCasoConMonedaPerfil(caso) {
+  if (!caso) return null;
+  const plano = typeof caso.toJSON === 'function' ? caso.toJSON() : { ...caso };
+  delete plano.usuario;
+  if (plano.analisis) {
+    const monedaPerfil = normalizarMonedaPerfil(
+      plano.analisis.usuario?.moneda_preferida || plano.analisis.moneda_perfil || 'CRC'
+    );
+    delete plano.analisis.usuario;
+    plano.analisis = {
+      ...plano.analisis,
+      moneda_perfil: monedaPerfil,
+    };
+  }
+  return plano;
+}
+
+function limpiarBorradorOrientativo(texto) {
+  const limpio = String(texto || '')
+    .replace(/\bTu nivel de endeudamiento\b/g, 'El nivel de endeudamiento')
+    .replace(/\bcompromete tus gastos esenciales\b/gi, 'compromete los gastos esenciales')
+    .replace(/\bMantienes un excedente\b/g, 'Se mantiene un excedente')
+    .replace(/tipo de cambio degradado/gi, 'referencia cambiaria por validar')
+    .replace(/\(\s*DTI\s*\)/gi, '')
+    .replace(/\bDTI\b/g, 'nivel de endeudamiento')
+    .replace(/\bdeterministas?\b/gi, '')
+    .replace(/\//g, ' o ')
+    .replace(/\b([a-z]{2,})_([a-z0-9_]{2,})\b/g, (m) => m.replace(/_/g, ' '))
+    .replace(/[ \t]+([,.;:!?])/g, '$1')
+    .replace(/\.{2,}/g, '.')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n[ \t]+/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  if (limpio.length <= 2900) {
+    return limpio;
+  }
+  return `${limpio.slice(0, 2897).trimEnd()}.`;
+}
 
 async function solicitarAsesoria(usuario, { analisis_id: analisisId, version_documento: versionDocumento = 'v1.0' }) {
   const analisis = await AnalisisCredito.findOne({
@@ -106,20 +154,29 @@ async function revocarAsesoria(usuario, casoId) {
 
 async function listarCasosAsesoria(usuario) {
   if (usuario.rol === 'deudor') {
-    return CasoAsesoria.findAll({
+    const casosDeudor = await CasoAsesoria.findAll({
       where: { usuario_id: usuario.id },
       include: [
         {
           model: AnalisisCredito,
           as: 'analisis',
           attributes: ['id', 'nombre_producto', 'moneda', 'dti_porcentaje', 'tramo_dti', 'created_at'],
+          include: [
+            {
+              model: Usuario,
+              as: 'usuario',
+              attributes: ['moneda_preferida'],
+              required: false,
+            },
+          ],
         },
       ],
       order: [['created_at', 'DESC']],
     });
+    return casosDeudor.map(serializarCasoConMonedaPerfil);
   }
 
-  return CasoAsesoria.findAll({
+  const casosAsesor = await CasoAsesoria.findAll({
     where: {
       estado: { [Op.ne]: 'revocado_usuario' },
     },
@@ -139,10 +196,19 @@ async function listarCasosAsesoria(usuario) {
         model: AnalisisCredito,
         as: 'analisis',
         required: true,
+        include: [
+          {
+            model: Usuario,
+            as: 'usuario',
+            attributes: ['moneda_preferida'],
+            required: false,
+          },
+        ],
       },
     ],
     order: [['created_at', 'ASC']],
   });
+  return casosAsesor.map(serializarCasoConMonedaPerfil);
 }
 
 async function registrarRecomendacionAsesor(asesor, casoId, { recomendacion_asesor: recomendacionAsesor, estado }) {
@@ -181,9 +247,74 @@ async function registrarRecomendacionAsesor(asesor, casoId, { recomendacion_ases
   return caso;
 }
 
+async function generarBorradorIaCaso(asesor, casoId) {
+  const caso = await CasoAsesoria.findByPk(casoId, {
+    include: [
+      {
+        model: ConsentimientoLegal,
+        as: 'consentimiento',
+        required: false,
+      },
+      {
+        model: AnalisisCredito,
+        as: 'analisis',
+        required: false,
+        include: [
+          {
+            model: Usuario,
+            as: 'usuario',
+            attributes: ['moneda_preferida'],
+            required: false,
+          },
+        ],
+      },
+    ],
+  });
+
+  if (!caso) {
+    throw new NotFoundError('Caso de asesoria no encontrado.', 'CASO_NO_ENCONTRADO');
+  }
+
+  const consentimientoActivo =
+    caso.estado !== 'revocado_usuario' &&
+    caso.consentimiento &&
+    caso.consentimiento.tipo === 'acompanamiento_asesor' &&
+    caso.consentimiento.otorgado === true &&
+    caso.consentimiento.revocado_en === null;
+
+  if (!consentimientoActivo) {
+    throw new ForbiddenError(
+      'El deudor revoco o no mantiene vigente el consentimiento para acompanamiento.',
+      'CONSENTIMIENTO_REVOCADO'
+    );
+  }
+
+  if (!caso.analisis) {
+    throw new NotFoundError('Analisis de credito no encontrado.', 'ANALISIS_NO_ENCONTRADO');
+  }
+
+  const monedaPerfil = normalizarMonedaPerfil(
+    caso.analisis.usuario?.moneda_preferida || caso.analisis.moneda_perfil || 'CRC'
+  );
+
+  const resultadoIa = await saludFinancieraAgent.generarResumenSalud({
+    usuarioId: asesor.id,
+    analisis: caso.analisis,
+    monedaPerfil,
+  });
+
+  return {
+    caso_id: caso.id,
+    moneda_perfil: monedaPerfil,
+    borrador_recomendacion: limpiarBorradorOrientativo(resultadoIa.resumen),
+    degradado: Boolean(resultadoIa.degradado),
+  };
+}
+
 module.exports = {
   solicitarAsesoria,
   revocarAsesoria,
   listarCasosAsesoria,
   registrarRecomendacionAsesor,
+  generarBorradorIaCaso,
 };

@@ -12,4 +12,20 @@ export default defineConfig({
       },
     },
   },
+  test: {
+    environment: 'jsdom',
+    globals: true,
+    setupFiles: ['./src/tests/setup.js'],
+    include: ['src/tests/**/*.test.{js,jsx}'],
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'html'],
+      include: [
+        'src/utils/**',
+        'src/components/DtiBadge.jsx',
+        'src/components/FormularioConfirmacionEscaneo.jsx',
+        'src/components/ModalConfirmacionEliminarAnalisis.jsx',
+      ],
+    },
+  },
 });

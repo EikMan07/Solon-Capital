@@ -33,11 +33,11 @@ import {
 
 const PESTANAS_VALIDAS = ['perfil', 'deudas', 'privacidad'];
 
-function formatearMesAnio(isoFecha, idioma = 'es') {
+function formatearMesAnio(isoFecha, locale = 'es-CR') {
   if (!isoFecha) return '';
   const fecha = new Date(isoFecha);
   if (Number.isNaN(fecha.getTime())) return String(isoFecha);
-  return new Intl.DateTimeFormat(idioma || 'es', {
+  return new Intl.DateTimeFormat(locale || 'es-CR', {
     month: 'short',
     year: 'numeric',
     timeZone: 'UTC',
@@ -46,7 +46,7 @@ function formatearMesAnio(isoFecha, idioma = 'es') {
 
 export default function CuentaDeudorPage() {
   const { actualizarUsuarioLocal, limpiarSesionLocal } = useAuth();
-  const { t, idioma } = usePreferences();
+  const { t, locale } = usePreferences();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const monedaInicializadaRef = useRef(false);
@@ -126,13 +126,13 @@ export default function CuentaDeudorPage() {
         monedaInicializadaRef.current = true;
       }
     } catch (err) {
-      setError(err?.mensaje || 'No se pudieron cargar los datos de su cuenta.');
+      setError(err?.mensaje || t('cuenta.errorCarga'));
     } finally {
       if (!silencioso) {
         setCargando(false);
       }
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     cargarCuenta();
@@ -219,11 +219,11 @@ export default function CuentaDeudorPage() {
     const gastosNum = gastosFijos === '' ? 0 : parsearNumeroFormateado(gastosFijos);
 
     if (ingresoNum === null || ingresoNum <= 0) {
-      setError('El ingreso neto mensual debe ser mayor a cero.');
+      setError(t('cuenta.errorIngresoInvalido'));
       return;
     }
     if (gastosNum === null || gastosNum < 0) {
-      setError('Los gastos fijos mensuales no pueden ser negativos.');
+      setError(t('cuenta.errorGastosNegativos'));
       return;
     }
 
@@ -243,7 +243,7 @@ export default function CuentaDeudorPage() {
         window.scrollTo({ top: 0, behavior: prefiereReducido ? 'auto' : 'smooth' });
       }
     } catch (err) {
-      setError(err?.mensaje || 'No se pudo actualizar su perfil financiero.');
+      setError(err?.mensaje || t('cuenta.errorActualizarPerfil'));
     }
   };
 
@@ -257,19 +257,19 @@ export default function CuentaDeudorPage() {
     const saldoNum = saldoPendienteDeuda !== '' ? parsearNumeroFormateado(saldoPendienteDeuda) : null;
 
     if (!descDeuda.trim() || descDeuda.trim().length < 2) {
-      setError('Describa la obligación financiera con al menos 2 caracteres.');
+      setError(t('deudas.errorDescripcionCorta'));
       return;
     }
     if (cuotaNum === null || cuotaNum <= 0) {
-      setError('La cuota mensual debe ser mayor a cero.');
+      setError(t('deudas.errorCuotaInvalida'));
       return;
     }
     if (mesesNum !== null && (!Number.isInteger(mesesNum) || mesesNum < 0 || mesesNum > 600)) {
-      setError('Los meses restantes deben estar entre 0 y 600.');
+      setError(t('deudas.errorMesesRango'));
       return;
     }
     if (saldoNum !== null && saldoNum < 0) {
-      setError('El saldo pendiente no puede ser negativo.');
+      setError(t('deudas.errorSaldoNegativo'));
       return;
     }
 
@@ -302,7 +302,7 @@ export default function CuentaDeudorPage() {
         if (deudaCreada.archivada) {
           setMensajeCelebracion(t('deudas.avisoLiquidada').replace('{nombre}', deudaCreada.descripcion));
         } else {
-          setMensaje('Obligación registrada correctamente.');
+          setMensaje(t('deudas.exitoRegistro'));
         }
       }
       setDescDeuda('');
@@ -311,7 +311,7 @@ export default function CuentaDeudorPage() {
       setSaldoPendienteDeuda('');
       await cargarCuenta({ silencioso: true });
     } catch (err) {
-      setError(err?.mensaje || 'No se pudo registrar la obligación.');
+      setError(err?.mensaje || t('deudas.errorRegistro'));
     } finally {
       setGuardandoDeuda(false);
     }
@@ -341,7 +341,7 @@ export default function CuentaDeudorPage() {
 
     const montoNum = parsearNumeroFormateado(montoPagoInline);
     if (montoNum === null || !Number.isFinite(montoNum) || montoNum <= 0) {
-      setError('El monto del pago debe ser mayor a cero.');
+      setError(t('deudas.errorMontoPagoInvalido'));
       return;
     }
 
@@ -459,7 +459,7 @@ export default function CuentaDeudorPage() {
 
       await cargarCuenta({ silencioso: true });
     } catch (err) {
-      setError(err?.mensaje || 'No se pudo registrar el pago de la deuda.');
+      setError(err?.mensaje || t('deudas.errorRegistrarPago'));
     } finally {
       setConfirmacionDeuda(null);
       setProcesandoPagoId(null);
@@ -486,7 +486,7 @@ export default function CuentaDeudorPage() {
       }
       await cargarCuenta({ silencioso: true });
     } catch (err) {
-      setError(err?.mensaje || 'No se pudo actualizar la deuda.');
+      setError(err?.mensaje || t('deudas.errorActualizar'));
     } finally {
       setProcesandoAccionId(null);
     }
@@ -540,7 +540,7 @@ export default function CuentaDeudorPage() {
 
       await cargarCuenta({ silencioso: true });
     } catch (err) {
-      setError(err?.mensaje || 'No se pudo archivar la deuda.');
+      setError(err?.mensaje || t('deudas.errorArchivar'));
     } finally {
       setConfirmacionDeuda(null);
       setProcesandoAccionId(null);
@@ -583,7 +583,7 @@ export default function CuentaDeudorPage() {
 
       await cargarCuenta({ silencioso: true });
     } catch (err) {
-      setError(err?.mensaje || 'No se pudo eliminar la deuda.');
+      setError(err?.mensaje || t('deudas.errorEliminar'));
     } finally {
       setConfirmacionDeuda(null);
       setProcesandoAccionId(null);
@@ -627,9 +627,11 @@ export default function CuentaDeudorPage() {
 
   return (
     <div className="solon-container solon-page" style={{ maxWidth: '940px' }}>
-      <h1 style={{ margin: '0 0 0.35rem 0', fontSize: 'clamp(1.5rem, 3vw, 2rem)' }}>Finanzas y privacidad</h1>
+      <h1 style={{ margin: '0 0 0.35rem 0', fontSize: 'clamp(1.5rem, 3vw, 2rem)' }}>
+        {t('cuenta.titulo')}
+      </h1>
       <p className="field-help" style={{ marginTop: 0, marginBottom: '1.25rem' }}>
-        Configure sus ingresos, deudas mensuales vigentes y sus derechos de supresión bajo la Ley N.º 8968.
+        {t('cuenta.subtitulo')}
       </p>
 
       <div className="tab-bar" role="tablist">
@@ -640,7 +642,7 @@ export default function CuentaDeudorPage() {
           className={`tab-btn ${pestanaActiva === 'perfil' ? 'active' : ''}`}
           onClick={() => cambiarPestana('perfil')}
         >
-          Perfil financiero
+          {t('cuenta.tabPerfil')}
         </button>
         <button
           type="button"
@@ -649,7 +651,7 @@ export default function CuentaDeudorPage() {
           className={`tab-btn ${pestanaActiva === 'deudas' ? 'active' : ''}`}
           onClick={() => cambiarPestana('deudas')}
         >
-          Deudas actuales
+          {t('cuenta.tabDeudas')}
         </button>
         <button
           type="button"
@@ -658,7 +660,7 @@ export default function CuentaDeudorPage() {
           className={`tab-btn ${pestanaActiva === 'privacidad' ? 'active' : ''}`}
           onClick={() => cambiarPestana('privacidad')}
         >
-          Privacidad y cuenta
+          {t('cuenta.tabPrivacidad')}
         </button>
       </div>
 
@@ -682,13 +684,13 @@ export default function CuentaDeudorPage() {
           transition={{ duration: 0.18, ease: 'easeOut' }}
         >
           {cargando ? (
-            <p className="field-help">Cargando información de cuenta...</p>
+            <p className="field-help">{t('cuenta.cargando')}</p>
           ) : pestanaActiva === 'perfil' ? (
             <form onSubmit={guardarPerfil} className="surface-aero" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
           <div className="form-grid">
             <div className="field">
               <label className="field-label" htmlFor="perf-moneda">
-                Moneda principal de ingresos
+                {t('cuenta.perfil.monedaLabel')}
               </label>
               <select
                 id="perf-moneda"
@@ -696,66 +698,66 @@ export default function CuentaDeudorPage() {
                 value={monedaPreferida}
                 onChange={(e) => setMonedaPreferida(normalizarMoneda(e.target.value))}
               >
-                <option value="CRC">Colones · CRC</option>
-                <option value="USD">Dólares · USD</option>
+                <option value="CRC">{t('moneda.crcOpcion')}</option>
+                <option value="USD">{t('moneda.usdOpcion')}</option>
               </select>
             </div>
 
             <div className="field">
               <label className="field-label" htmlFor="perf-ingreso">
-                Ingreso neto mensual
+                {t('cuenta.perfil.ingresoLabel')}
               </label>
               <MontoInput
                 id="perf-ingreso"
                 value={ingresoNeto}
                 onChange={setIngresoNeto}
-                placeholder="Ej. 900,000"
+                placeholder={t('cuenta.perfil.ingresoPlaceholder')}
                 required
               />
             </div>
 
             <div className="field">
               <label className="field-label" htmlFor="perf-gastos">
-                Gastos esenciales fijos mensuales
+                {t('cuenta.perfil.gastosLabel')}
               </label>
               <MontoInput
                 id="perf-gastos"
                 value={gastosFijos}
                 onChange={setGastosFijos}
-                placeholder="Ej. 350,000"
+                placeholder={t('cuenta.perfil.gastosPlaceholder')}
               />
-              <span className="field-help">Alquiler, alimentación, servicios básicos y transporte.</span>
+              <span className="field-help">{t('cuenta.perfil.gastosAyuda')}</span>
             </div>
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <button type="submit" className="btn btn-primary">
-              Guardar perfil financiero
+              {t('cuenta.perfil.guardarBtn')}
             </button>
           </div>
         </form>
       ) : pestanaActiva === 'deudas' ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.4rem' }}>
           <form onSubmit={agregarDeuda} className="surface-aero" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <h2 style={{ margin: 0, fontSize: '1.08rem' }}>Registrar nueva obligación mensual</h2>
+            <h2 style={{ margin: 0, fontSize: '1.08rem' }}>{t('deudas.formTitulo')}</h2>
             <div className="form-grid">
               <div className="field">
                 <label className="field-label" htmlFor="deuda-desc">
-                  Descripción de la deuda
+                  {t('deudas.descripcionLabel')}
                 </label>
                 <input
                   id="deuda-desc"
                   className="input"
                   value={descDeuda}
                   onChange={(e) => setDescDeuda(e.target.value)}
-                  placeholder="Ej. Tarjeta o préstamo personal"
+                  placeholder={t('deudas.descripcionPlaceholder')}
                   required
                 />
               </div>
 
               <div className="field">
                 <label className="field-label" htmlFor="deuda-moneda">
-                  Moneda
+                  {t('deudas.monedaLabel')}
                 </label>
                 <select
                   id="deuda-moneda"
@@ -763,8 +765,8 @@ export default function CuentaDeudorPage() {
                   value={monedaDeuda}
                   onChange={(e) => setMonedaDeuda(normalizarMoneda(e.target.value))}
                 >
-                  <option value="CRC">Colones · CRC</option>
-                  <option value="USD">Dólares · USD</option>
+                  <option value="CRC">{t('moneda.crcOpcion')}</option>
+                  <option value="USD">{t('moneda.usdOpcion')}</option>
                 </select>
               </div>
 
@@ -776,7 +778,7 @@ export default function CuentaDeudorPage() {
                   id="deuda-cuota"
                   value={cuotaDeuda}
                   onChange={setCuotaDeuda}
-                  placeholder={monedaDeuda === 'USD' ? 'Ej. 120' : 'Ej. 120,000'}
+                  placeholder={monedaDeuda === 'USD' ? t('deudas.cuotaUsdPlaceholder') : t('deudas.cuotaCrcPlaceholder')}
                   required
                 />
                 <span className="field-help">
@@ -791,9 +793,12 @@ export default function CuentaDeudorPage() {
                 <MontoInput
                   id="deuda-meses"
                   permitirDecimales={false}
+                  usarSeparadorMiles={false}
+                  maxDigitos={3}
+                  maxValor={600}
                   value={mesesRestantesDeuda}
                   onChange={setMesesRestantesDeuda}
-                  placeholder="Ej. 12"
+                  placeholder={t('deudas.mesesPlaceholder')}
                 />
                 <span className="field-help">{t('deudas.campoOpcional')}</span>
               </div>
@@ -807,7 +812,7 @@ export default function CuentaDeudorPage() {
                   permitirDecimales
                   value={saldoPendienteDeuda}
                   onChange={setSaldoPendienteDeuda}
-                  placeholder={monedaDeuda === 'USD' ? 'Ej. 1,440' : 'Ej. 1,200,000'}
+                  placeholder={monedaDeuda === 'USD' ? t('deudas.saldoUsdPlaceholder') : t('deudas.saldoCrcPlaceholder')}
                 />
                 <span className="field-help">{t('deudas.campoOpcional')}</span>
               </div>
@@ -863,7 +868,7 @@ export default function CuentaDeudorPage() {
 
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <button type="submit" className="btn btn-primary" disabled={guardandoDeuda}>
-                {guardandoDeuda ? 'Guardando...' : 'Agregar deuda'}
+                {guardandoDeuda ? t('deudas.guardando') : t('deudas.btnAgregar')}
               </button>
             </div>
           </form>
@@ -988,7 +993,7 @@ export default function CuentaDeudorPage() {
                             <div>
                               <span className="field-help">{t('deudas.fechaEstimadaTag')}</span>
                               <div className="font-mono" style={{ fontWeight: 700 }}>
-                                {formatearMesAnio(d.fecha_estimada_liquidacion, idioma)}
+                                {formatearMesAnio(d.fecha_estimada_liquidacion, locale)}
                               </div>
                             </div>
                           )}
@@ -1073,7 +1078,7 @@ export default function CuentaDeudorPage() {
                           className="btn btn-danger"
                           onClick={() => solicitarConfirmacionEliminar(d, false)}
                           disabled={estaOcupada}
-                          aria-label={`Eliminar deuda ${d.descripcion}`}
+                          aria-label={t('deudas.btnEliminarAria').replace('{nombre}', d.descripcion)}
                         >
                           <Trash2 size={15} aria-hidden="true" />
                         </button>
@@ -1205,7 +1210,7 @@ export default function CuentaDeudorPage() {
                           <div>
                             <span className="field-help">{t('deudas.fechaArchivoTag')}</span>
                             <div className="font-mono" style={{ fontWeight: 600 }}>
-                              {formatearFecha(d.archivada_en)}
+                              {formatearFecha(d.archivada_en, locale)}
                             </div>
                           </div>
                         )}
@@ -1220,15 +1225,13 @@ export default function CuentaDeudorPage() {
         </div>
       ) : (
         <div className="surface-aero" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>Derecho de supresión conforme a la Ley N.º 8968</h2>
+          <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{t('cuenta.privacidad.titulo')}</h2>
           <p style={{ margin: 0, color: 'var(--mu)' }}>
-            Si decide cerrar su cuenta, Solón Capital ejecutará la eliminación definitiva de su perfil, deudas, análisis,
-            simulaciones y casos de asesoría, conservando únicamente registros técnicos anonimizados sin vínculo con su
-            identidad.
+            {t('cuenta.privacidad.desc')}
           </p>
           <div>
             <button type="button" className="btn btn-danger" onClick={() => setModalBajaAbierto(true)}>
-              Solicitar eliminación definitiva de mi cuenta
+              {t('cuenta.privacidad.btnEliminar')}
             </button>
           </div>
         </div>

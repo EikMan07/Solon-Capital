@@ -11,8 +11,10 @@
     "dev": "nodemon src/index.js",
     "test": "jest --runInBand",
     "db:migrate": "npx sequelize-cli db:migrate",
+    "db:migrate:prod": "npx sequelize-cli db:migrate --env production",
     "db:migrate:undo:all": "npx sequelize-cli db:migrate:undo:all",
-    "db:seed": "npx sequelize-cli db:seed:all"
+    "db:seed": "npx sequelize-cli db:seed:all",
+    "db:seed:prod": "npx sequelize-cli db:seed --env production --seed 20261126000001-parametros-y-tipos-cambio.js 20261126000002-comercios-y-catalogo-cr.js 20261126000003-documentos-rag-cr.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

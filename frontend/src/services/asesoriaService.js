@@ -10,3 +10,10 @@ export async function solicitarAcompanamientoAsesor(analisisId, versionDocumento
     },
   });
 }
+
+export async function generarBorradorIaCaso(casoId) {
+  return apiFetch(`/asesoria/casos/${casoId}/borrador-ia`, {
+    method: 'POST',
+    body: {},
+  });
+}

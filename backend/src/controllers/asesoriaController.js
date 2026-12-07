@@ -25,9 +25,16 @@ const recomendar = asyncHandler(async (req, res) => {
   return res.status(200).json({ caso });
 });
 
+const generarBorradorIa = asyncHandler(async (req, res) => {
+  const casoId = Number(req.params.id);
+  const resultado = await asesoriaService.generarBorradorIaCaso(req.usuario, casoId);
+  return res.status(200).json(resultado);
+});
+
 module.exports = {
   solicitar,
   listarCasos,
   revocar,
   recomendar,
+  generarBorradorIa,
 };

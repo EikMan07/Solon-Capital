@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Camera,
   CheckCircle2,
+  Compass,
   Eye,
   Globe,
   Moon,
@@ -56,12 +57,12 @@ function obtenerIniciales(nombre) {
   return `${partes[0][0]}${partes[partes.length - 1][0]}`.toUpperCase();
 }
 
-function formatearFechaRegistro(fechaIso, idioma, respaldo) {
+function formatearFechaRegistro(fechaIso, locale, respaldo) {
   if (!fechaIso) return respaldo;
   const fecha = new Date(fechaIso);
   if (Number.isNaN(fecha.getTime())) return respaldo;
   try {
-    return new Intl.DateTimeFormat(idioma || 'es', {
+    return new Intl.DateTimeFormat(locale || 'es-CR', {
       year: 'numeric',
       month: 'long',
       day: 'numeric',
@@ -77,12 +78,13 @@ export default function PerfilUsuarioPage() {
     preferencias,
     avatarDataUrl,
     perfilBasico,
-    idioma,
+    locale,
     t,
     guardandoPreferencia,
     errorPreferencia,
     actualizarPreferencia,
     restablecerPreferencias,
+    abrirConsejoDiarioManual,
     actualizarNombreCompleto,
     subirAvatar,
     eliminarAvatar,
@@ -95,7 +97,7 @@ export default function PerfilUsuarioPage() {
   const seccionActiva = SECCIONES_VALIDAS.has(seccionParam) ? seccionParam : 'perfil';
 
   const [nombreInput, setNombreInput] = useState(usuario?.nombre || '');
-  const [estadoMensaje, setEstadoMensaje] = useState('');
+  const [estadoMensajeClave, setEstadoMensajeClave] = useState('');
   const [errorLocal, setErrorLocal] = useState('');
   const [procesandoFoto, setProcesandoFoto] = useState(false);
 
@@ -104,7 +106,7 @@ export default function PerfilUsuarioPage() {
   }, [perfilBasico?.nombre_completo, usuario?.nombre]);
 
   const cambiarSeccion = (nuevaSeccion) => {
-    setEstadoMensaje('');
+    setEstadoMensajeClave('');
     setErrorLocal('');
     setSearchParams({ seccion: nuevaSeccion }, { replace: true });
   };
@@ -121,14 +123,14 @@ export default function PerfilUsuarioPage() {
     if (!archivo) return;
 
     setErrorLocal('');
-    setEstadoMensaje('');
+    setEstadoMensajeClave('');
     setProcesandoFoto(true);
     try {
       const comprimido = await comprimirImagenAvatar(archivo);
       await subirAvatar(comprimido);
-      setEstadoMensaje(t('perfil.identidad.fotoActualizada'));
+      setEstadoMensajeClave('perfil.identidad.fotoActualizada');
     } catch (err) {
-      setErrorLocal(err?.message || err?.mensaje || 'No se pudo cargar la fotografía.');
+      setErrorLocal(err?.message || err?.mensaje || t('perfil.identidad.errorSubirFoto'));
     } finally {
       setProcesandoFoto(false);
     }
@@ -136,13 +138,13 @@ export default function PerfilUsuarioPage() {
 
   const manejarEliminarFoto = async () => {
     setErrorLocal('');
-    setEstadoMensaje('');
+    setEstadoMensajeClave('');
     setProcesandoFoto(true);
     try {
       await eliminarAvatar();
-      setEstadoMensaje(t('perfil.identidad.fotoEliminada'));
+      setEstadoMensajeClave('perfil.identidad.fotoEliminada');
     } catch (err) {
-      setErrorLocal(err?.mensaje || 'No se pudo eliminar la fotografía.');
+      setErrorLocal(err?.mensaje || t('perfil.identidad.errorEliminarFoto'));
     } finally {
       setProcesandoFoto(false);
     }
@@ -151,34 +153,34 @@ export default function PerfilUsuarioPage() {
   const manejarGuardarNombre = async (ev) => {
     ev.preventDefault();
     setErrorLocal('');
-    setEstadoMensaje('');
+    setEstadoMensajeClave('');
     try {
       await actualizarNombreCompleto(nombreInput.trim());
-      setEstadoMensaje(t('perfil.identidad.nombreGuardado'));
+      setEstadoMensajeClave('perfil.identidad.nombreGuardado');
     } catch (err) {
-      setErrorLocal(err?.mensaje || 'No se pudo guardar el nombre completo.');
+      setErrorLocal(err?.mensaje || t('perfil.identidad.errorNombre'));
     }
   };
 
   const manejarCambioPreferencia = async (parcial) => {
     setErrorLocal('');
-    setEstadoMensaje('');
+    setEstadoMensajeClave('');
     try {
       await actualizarPreferencia(parcial);
-      setEstadoMensaje(t('perfil.guardado'));
+      setEstadoMensajeClave('perfil.guardado');
     } catch (err) {
-      setErrorLocal(err?.mensaje || 'No se pudieron actualizar las preferencias.');
+      setErrorLocal(err?.mensaje || t('perfil.config.errorActualizar'));
     }
   };
 
   const manejarRestablecer = async () => {
     setErrorLocal('');
-    setEstadoMensaje('');
+    setEstadoMensajeClave('');
     try {
       await restablecerPreferencias();
-      setEstadoMensaje(t('perfil.guardado'));
+      setEstadoMensajeClave('perfil.guardado');
     } catch (err) {
-      setErrorLocal(err?.mensaje || 'No se pudieron restablecer las preferencias.');
+      setErrorLocal(err?.mensaje || t('perfil.config.errorRestablecer'));
     }
   };
 
@@ -187,7 +189,7 @@ export default function PerfilUsuarioPage() {
   const rolMostrar = usuario?.rol ? t(`roles.${usuario.rol}`) : '';
   const fechaRegistro = formatearFechaRegistro(
     perfilBasico?.creado_en || usuario?.creado_en,
-    idioma,
+    locale,
     t('perfil.identidad.fechaNoDisponible')
   );
 
@@ -214,9 +216,9 @@ export default function PerfilUsuarioPage() {
         </div>
       )}
 
-      {(estadoMensaje || guardandoPreferencia) && (
+      {(estadoMensajeClave || guardandoPreferencia) && (
         <div className="alert alert-info" style={{ marginBottom: '1rem' }}>
-          {guardandoPreferencia ? t('perfil.guardando') : estadoMensaje}
+          {guardandoPreferencia ? t('perfil.guardando') : t(estadoMensajeClave)}
         </div>
       )}
 
@@ -421,6 +423,49 @@ export default function PerfilUsuarioPage() {
                     </div>
                   );
                 })}
+              </div>
+
+              <div className="switch-row" style={{ flexWrap: 'wrap', gap: '0.85rem' }}>
+                <div style={{ flex: '1 1 280px' }}>
+                  <div style={{ fontWeight: 700, fontSize: '0.94rem' }}>
+                    {t('perfil.config.consejoDiario.titulo')}
+                  </div>
+                  <div className="field-help">{t('perfil.config.consejoDiario.desc')}</div>
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.75rem',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ minHeight: '34px', padding: '0.35rem 0.8rem', fontSize: '0.82rem' }}
+                    onClick={abrirConsejoDiarioManual}
+                  >
+                    <Compass size={15} aria-hidden="true" />
+                    <span>{t('perfil.config.consejoDiario.verHoy')}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={preferencias.mostrar_consejo_diario !== false}
+                    aria-label={t('perfil.config.consejoDiario.titulo')}
+                    className="switch-control"
+                    onClick={() =>
+                      manejarCambioPreferencia({
+                        mostrar_consejo_diario: preferencias.mostrar_consejo_diario === false,
+                      })
+                    }
+                  >
+                    <span className="switch-thumb" />
+                  </button>
+                </div>
               </div>
 
               <div className="switch-row" style={{ flexWrap: 'wrap' }}>

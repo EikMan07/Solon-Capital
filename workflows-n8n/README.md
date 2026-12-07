@@ -1,6 +1,6 @@
 # Workflows n8n sin PII — Solón Capital
 
-Esta carpeta aloja la capa de automatización asíncrona de **Solón Capital** ejecutada sobre **n8n** (`n8nio/n8n:1.80.3`) en **Railway** y respaldada por un esquema dedicado `n8n` en **Neon PostgreSQL**. Su propósito es desacoplar tareas de gobernanza, sincronización diaria y auditoría externa respecto de la lógica transaccional crítica del backend Express, preservando tanto la consistencia ACID de las operaciones financieras como la privacidad estricta exigida por la **Ley N.º 8968** de Costa Rica.
+Esta carpeta aloja la capa de automatización asíncrona de **Solón Capital** ejecutada sobre **n8n** (`n8nio/n8n:1.80.3`) en **Railway** y respaldada por un esquema dedicado `n8n` en **Supabase PostgreSQL** (Session Pooler IPv4 `:5432`). Su propósito es desacoplar tareas de gobernanza, sincronización diaria y auditoría externa respecto de la lógica transaccional crítica del backend Express, preservando tanto la consistencia ACID de las operaciones financieras como la privacidad estricta exigida por la **Ley N.º 8968** de Costa Rica.
 
 ---
 
@@ -202,9 +202,9 @@ La Ley N.º 8968 exige suprimir los datos personales cuando el titular lo solici
 
 ## Guía de Configuración y Despliegue (Local y Producción)
 
-### 1. Preparar el esquema `n8n` en Neon PostgreSQL
+### 1. Preparar el esquema `n8n` en Supabase PostgreSQL
 
-Ejecutar una sola vez sobre la base de datos PostgreSQL de Neon antes del primer arranque para aislar las tablas internas de n8n del esquema `public` de Solón Capital:
+Ejecutar una sola vez sobre el SQL Editor de **Supabase** antes del primer arranque para aislar las tablas internas de n8n del esquema `public` de Solón Capital (y conectar vía **Session Pooler IPv4** en el puerto `5432`):
 
 ```sql
 CREATE SCHEMA IF NOT EXISTS n8n;
@@ -214,7 +214,7 @@ CREATE SCHEMA IF NOT EXISTS n8n;
 
 **Opción A — Con Docker Compose (recomendada para paridad con producción):**
 
-1. Copiar `workflows-n8n/.env.example` a `workflows-n8n/.env` (ignorado automáticamente por `.gitignore`) y completar las variables de Neon PostgreSQL, `N8N_ENCRYPTION_KEY`, `BACKEND_URL` y `N8N_WEBHOOK_SECRET`.
+1. Copiar `workflows-n8n/.env.example` a `workflows-n8n/.env` (ignorado automáticamente por `.gitignore`) y completar las variables de Supabase PostgreSQL (Session Pooler IPv4 `:5432`), `N8N_ENCRYPTION_KEY`, `BACKEND_URL` y `N8N_WEBHOOK_SECRET`.
 2. Levantar el contenedor en puerto `5678`:
 
 ```bash

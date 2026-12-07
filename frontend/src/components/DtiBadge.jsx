@@ -1,36 +1,40 @@
 import { AlertCircle, AlertTriangle, CheckCircle2, OctagonAlert, ShieldAlert } from 'lucide-react';
+import { usePreferencesOpcional } from '../hooks/usePreferences';
 import { formatearPorcentaje, tieneValorNumerico } from '../utils/formatters';
 
 const CONFIG_TRAMOS = {
   saludable: {
-    etiqueta: 'Saludable',
-    rango: 'Hasta 25.00%',
+    claveEtiqueta: 'tramoDti.saludable',
+    claveRango: 'tramoDti.rangoSaludable',
     color: 'var(--dti-saludable)',
     Icono: CheckCircle2,
   },
   precaucion: {
-    etiqueta: 'Precaución',
-    rango: '25.01% a 35.00%',
+    claveEtiqueta: 'tramoDti.precaucion',
+    claveRango: 'tramoDti.rangoPrecaucion',
     color: 'var(--dti-precaucion)',
     Icono: AlertTriangle,
   },
   riesgo_alto: {
-    etiqueta: 'Riesgo elevado',
-    rango: '35.01% a 50.00%',
+    claveEtiqueta: 'tramoDti.riesgoAlto',
+    claveRango: 'tramoDti.rangoRiesgoAlto',
     color: 'var(--dti-riesgo-alto)',
     Icono: OctagonAlert,
   },
   sobreendeudamiento_critico: {
-    etiqueta: 'Sobreendeudamiento crítico',
-    rango: 'Más de 50.00%',
+    claveEtiqueta: 'tramoDti.critico',
+    claveRango: 'tramoDti.rangoCritico',
     color: 'var(--dti-critico)',
     Icono: ShieldAlert,
   },
 };
 
 export default function DtiBadge({ dtiPorcentaje, tramoDti, deficitFlujo = false, compacto = false }) {
+  const { t } = usePreferencesOpcional();
   const cfg = CONFIG_TRAMOS[tramoDti] || CONFIG_TRAMOS.precaucion;
   const IconoTramo = cfg.Icono;
+  const etiqueta = t(cfg.claveEtiqueta);
+  const rango = t(cfg.claveRango);
   const pct = tieneValorNumerico(dtiPorcentaje) ? Number(dtiPorcentaje) : 0;
   const posicionAguja = Math.min(100, Math.max(0, (pct / 70) * 100));
 
@@ -48,7 +52,7 @@ export default function DtiBadge({ dtiPorcentaje, tramoDti, deficitFlujo = false
         <IconoTramo size={13} aria-hidden="true" />
         <span>{formatearPorcentaje(pct)}</span>
         <span>·</span>
-        <span>{cfg.etiqueta}</span>
+        <span>{etiqueta}</span>
       </span>
     );
   }
@@ -74,9 +78,9 @@ export default function DtiBadge({ dtiPorcentaje, tramoDti, deficitFlujo = false
           }}
         >
           <IconoTramo size={14} aria-hidden="true" />
-          <strong>{cfg.etiqueta}</strong>
+          <strong>{etiqueta}</strong>
           <span>·</span>
-          <span>{cfg.rango}</span>
+          <span>{rango}</span>
         </span>
         <span
           className="font-mono tabular-nums"
@@ -104,7 +108,7 @@ export default function DtiBadge({ dtiPorcentaje, tramoDti, deficitFlujo = false
           }}
         >
           <AlertCircle size={16} />
-          <span>Déficit de flujo mensual: la nueva cuota supera su excedente disponible tras gastos fijos.</span>
+          <span>{t('tramoDti.deficitAlerta')}</span>
         </div>
       )}
     </div>

@@ -3,12 +3,14 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Camera, FileUp, Keyboard, ScanLine, ShieldAlert } from 'lucide-react';
 import { apiFetch } from '../services/apiClient';
 import { useAuth } from '../context/AuthContext';
+import { usePreferences } from '../hooks/usePreferences';
 import { comprimirImagenEtiqueta } from '../utils/imageCompressor';
 import { tieneValorNumerico } from '../utils/formatters';
 import FormularioConfirmacionEscaneo from '../components/FormularioConfirmacionEscaneo';
 
 export default function EscanerCreditoPage() {
   const { usuario } = useAuth();
+  const { t } = usePreferences();
   const navigate = useNavigate();
   const formularioRef = useRef(null);
 
@@ -54,7 +56,7 @@ export default function EscanerCreditoPage() {
     setAviso('');
     if (!archivoOriginal) return;
     if (!privacidadConfirmada) {
-      setError('Marque primero la confirmación de privacidad antes de subir una fotografía.');
+      setError(t('escaner.errorPrivacidad'));
       return;
     }
 
@@ -76,11 +78,9 @@ export default function EscanerCreditoPage() {
       setResultadoEscaneo({ ...respuesta, datos_extraidos: copiaDatos });
       setVersionExtraccion((v) => v + 1);
       if (respuesta.modo_manual) {
-        setAviso(
-          'No pudimos leer automáticamente la imagen; complete los valores manualmente.'
-        );
+        setAviso(t('escaner.avisoModoManual'));
       } else {
-        setAviso('Datos extraídos. Revise cada cifra antes de confirmar el cálculo.');
+        setAviso(t('escaner.avisoDatosExtraidos'));
       }
       setModoManual(true);
       if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
@@ -95,7 +95,7 @@ export default function EscanerCreditoPage() {
         });
       }
     } catch (err) {
-      setError(err?.mensaje || err?.message || 'No se pudo procesar la imagen seleccionada.');
+      setError(err?.mensaje || err?.message || t('escaner.errorProcesarImagen'));
     } finally {
       setProcesandoImagen(false);
     }
@@ -118,11 +118,13 @@ export default function EscanerCreditoPage() {
     <div className="solon-container solon-page" style={{ maxWidth: '920px', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
       <div>
         <span className="font-mono" style={{ fontSize: '0.78rem', color: 'var(--gold)', fontWeight: 700 }}>
-          LECTURA ÓPTICA Y VALIDACIÓN DE CIFRAS
+          {t('escaner.eyebrow')}
         </span>
-        <h1 style={{ margin: '0.2rem 0 0 0', fontSize: 'clamp(1.5rem, 3vw, 2rem)' }}>Evaluar oferta de crédito</h1>
+        <h1 style={{ margin: '0.2rem 0 0 0', fontSize: 'clamp(1.5rem, 3vw, 2rem)' }}>
+          {t('escaner.titulo')}
+        </h1>
         <p className="field-help" style={{ margin: '0.35rem 0 0 0' }}>
-          Suba una foto clara de la etiqueta comercial desde su dispositivo o ingrese las cifras manualmente.
+          {t('escaner.subtitulo')}
         </p>
       </div>
 
@@ -139,12 +141,10 @@ export default function EscanerCreditoPage() {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <ShieldAlert size={18} />
-            <span>
-              Para guardar el cálculo final necesita registrar su ingreso neto mensual en Finanzas y privacidad.
-            </span>
+            <span>{t('escaner.avisoIngresoFaltante')}</span>
           </div>
           <Link to="/cuenta" className="btn">
-            Configurar perfil financiero
+            {t('escaner.btnConfigurarPerfil')}
           </Link>
         </div>
       )}
@@ -160,10 +160,7 @@ export default function EscanerCreditoPage() {
             onChange={(e) => setPrivacidadConfirmada(e.target.checked)}
             style={{ marginTop: '0.25rem' }}
           />
-          <span>
-            Confirmo que la fotografía muestra únicamente la etiqueta comercial y no expone mi nombre completo,
-            cédula personal ni número telefónico. La imagen se descarta de inmediato al terminar.
-          </span>
+          <span>{t('escaner.checkboxPrivacidad')}</span>
         </label>
 
         <div className={`optical-visor ${procesandoImagen ? 'optical-visor--scanning' : ''}`}>
@@ -178,15 +175,17 @@ export default function EscanerCreditoPage() {
               <ScanLine size={20} aria-hidden="true" />
               <span className="font-mono" style={{ fontSize: '0.84rem', fontWeight: 700 }}>
                 {procesandoImagen
-                  ? 'Analizando fotografía de etiqueta en memoria temporal...'
-                  : 'Visor óptico de precisión listo para recibir imagen'}
+                  ? t('escaner.visorAnalizando')
+                  : t('escaner.visorListo')}
               </span>
             </div>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '0.75rem', alignItems: 'center' }}>
               <label className={`btn btn-primary ${!privacidadConfirmada || procesandoImagen ? 'disabled' : ''}`}>
                 <FileUp size={16} />
-                <span>{procesandoImagen ? 'Procesando imagen...' : 'Seleccionar imagen'}</span>
+                <span>
+                  {procesandoImagen ? t('escaner.procesandoImagen') : t('escaner.seleccionarImagen')}
+                </span>
                 <input
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
@@ -203,7 +202,7 @@ export default function EscanerCreditoPage() {
               {esDispositivoTactil && (
                 <label className={`btn ${!privacidadConfirmada || procesandoImagen ? 'disabled' : ''}`}>
                   <Camera size={16} />
-                  <span>Usar cámara</span>
+                  <span>{t('escaner.usarCamara')}</span>
                   <input
                     type="file"
                     accept="image/jpeg,image/png,image/webp"
@@ -231,11 +230,13 @@ export default function EscanerCreditoPage() {
                 }}
               >
                 <Keyboard size={16} />
-                <span>Ingresar datos manualmente</span>
+                <span>{t('escaner.ingresoManual')}</span>
               </button>
 
               {pesoFinalTexto && (
-                <span className="badge font-mono">Imagen optimizada: {pesoFinalTexto}</span>
+                <span className="badge font-mono">
+                  {t('escaner.imagenOptimizada').replace('{peso}', pesoFinalTexto)}
+                </span>
               )}
             </div>
           </div>
@@ -245,7 +246,7 @@ export default function EscanerCreditoPage() {
       {modoManual && (
         <section ref={formularioRef} className="surface-aero" style={{ padding: '1.5rem' }}>
           <h2 style={{ marginTop: 0, marginBottom: '1rem', fontSize: '1.15rem' }}>
-            Confirmación de cifras de la oferta
+            {t('escaner.tituloConfirmacion')}
           </h2>
           <FormularioConfirmacionEscaneo
             key={`form-escaner-${versionExtraccion}`}
