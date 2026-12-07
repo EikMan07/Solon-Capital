@@ -4,6 +4,7 @@ const express = require('express');
 const authMiddleware = require('../middlewares/authMiddleware');
 const authorizeRoles = require('../middlewares/authorizeRoles');
 const { verificarCsrf } = require('../middlewares/csrf');
+const { rateLimitIa } = require('../middlewares/rateLimitMiddleware');
 const { validar } = require('../middlewares/validaciones');
 const { idParamSchema } = require('../schemas/perfilSchemas');
 const { solicitarAsesoriaSchema, recomendarCasoSchema } = require('../schemas/asesoriaSchemas');
@@ -38,6 +39,14 @@ router.patch(
   verificarCsrf,
   validar({ params: idParamSchema, body: recomendarCasoSchema }),
   asesoriaController.recomendar
+);
+router.post(
+  '/casos/:id/borrador-ia',
+  authorizeRoles('asesor_financiero'),
+  verificarCsrf,
+  rateLimitIa,
+  validar({ params: idParamSchema }),
+  asesoriaController.generarBorradorIa
 );
 
 module.exports = router;

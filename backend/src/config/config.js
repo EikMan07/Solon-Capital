@@ -4,7 +4,7 @@ require('dotenv').config();
 function requiresSsl(urlValue, isProduction) {
   if (isProduction) return true;
   if (!urlValue) return false;
-  return /neon\.tech|sslmode=require/i.test(urlValue);
+  return /supabase\.co|pooler\.supabase\.com|neon\.tech|sslmode=require/i.test(urlValue);
 }
 
 const commonDefine = {
@@ -40,6 +40,12 @@ module.exports = {
     dialect: 'postgres',
     logging: false,
     define: commonDefine,
+    pool: {
+      max: 5,
+      min: 0,
+      acquire: 30000,
+      idle: 10000,
+    },
     dialectOptions: {
       ssl: {
         require: true,

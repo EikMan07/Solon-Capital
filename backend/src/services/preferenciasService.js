@@ -1,8 +1,96 @@
 'use strict';
 
-const { sequelize, Usuario, PreferenciaUsuario } = require('../models');
+const { Op } = require('sequelize');
+const {
+  sequelize,
+  Usuario,
+  PreferenciaUsuario,
+  DeudaActual,
+  AnalisisCredito,
+  CasoAsesoria,
+  TipoCambio,
+  BitacoraAgenteIa,
+  SolicitudEliminacion,
+  ConsentimientoLegal,
+} = require('../models');
 const { NotFoundError, ValidationError } = require('../utils/errors');
 const { MAX_AVATAR_BYTES } = require('../middlewares/uploadMiddleware');
+
+const POOLS_CONSEJOS_POR_ESTADO = Object.freeze({
+  // Deudor (0..15)
+  deudor_sin_perfil: Object.freeze([0, 1]),
+  deudor_critico: Object.freeze([2, 3, 4]),
+  deudor_riesgo_alto: Object.freeze([5, 6]),
+  deudor_atencion: Object.freeze([7, 8]),
+  deudor_cambiario: Object.freeze([9, 10]),
+  deudor_sin_deudas: Object.freeze([11, 12]),
+  deudor_saludable: Object.freeze([13, 14, 15]),
+  // Asesor financiero (20..25)
+  asesor_urgente: Object.freeze([20, 21]),
+  asesor_pendientes: Object.freeze([22, 23]),
+  asesor_al_dia: Object.freeze([24, 25]),
+  // Administrador (40..45)
+  admin_bccr_desactualizado: Object.freeze([40, 41]),
+  admin_alerta_cambiaria: Object.freeze([42, 43]),
+  admin_operacion_estable: Object.freeze([44, 45]),
+  // Auditor de gobernanza (60..65)
+  auditor_incidencias_ia: Object.freeze([60, 61]),
+  auditor_bajas_recientes: Object.freeze([62, 63]),
+  auditor_cumplimiento_estable: Object.freeze([64, 65]),
+});
+
+const ESTADOS_POR_ROL = Object.freeze({
+  deudor: Object.freeze([
+    'deudor_sin_perfil',
+    'deudor_critico',
+    'deudor_riesgo_alto',
+    'deudor_atencion',
+    'deudor_cambiario',
+    'deudor_sin_deudas',
+    'deudor_saludable',
+  ]),
+  asesor_financiero: Object.freeze([
+    'asesor_urgente',
+    'asesor_pendientes',
+    'asesor_al_dia',
+  ]),
+  administrador: Object.freeze([
+    'admin_bccr_desactualizado',
+    'admin_alerta_cambiaria',
+    'admin_operacion_estable',
+  ]),
+  auditor_gobernanza: Object.freeze([
+    'auditor_incidencias_ia',
+    'auditor_bajas_recientes',
+    'auditor_cumplimiento_estable',
+  ]),
+});
+
+const ESTADO_BASE_POR_ROL = Object.freeze({
+  deudor: 'deudor_saludable',
+  asesor_financiero: 'asesor_al_dia',
+  administrador: 'admin_operacion_estable',
+  auditor_gobernanza: 'auditor_cumplimiento_estable',
+});
+
+const INDICES_VALIDOS_POR_ROL = Object.freeze(
+  Object.fromEntries(
+    Object.entries(ESTADOS_POR_ROL).map(([rol, estados]) => [
+      rol,
+      new Set(estados.flatMap((estado) => POOLS_CONSEJOS_POR_ESTADO[estado] || [])),
+    ])
+  )
+);
+
+const TOTAL_CONSEJOS_DIARIOS = Object.values(POOLS_CONSEJOS_POR_ESTADO).reduce(
+  (acc, pool) => acc + pool.length,
+  0
+);
+
+const HORAS_DESACTUALIZACION_BCCR = 72;
+const UMBRAL_VARIACION_CAMBIARIA_PCT = 1;
+const TIPO_CAMBIO_RESPALDO_COMPRA_USD = 505;
+const TIPO_CAMBIO_RESPALDO_VENTA_USD = 510;
 
 const PREFERENCIAS_DEFAULT = Object.freeze({
   tema: 'dark',
@@ -14,6 +102,7 @@ const PREFERENCIAS_DEFAULT = Object.freeze({
   efecto_spotlight: true,
   animaciones_interfaz: true,
   densidad_interfaz: 'comoda',
+  mostrar_consejo_diario: true,
 });
 
 const CAMPOS_PREFERENCIAS = [
@@ -26,11 +115,363 @@ const CAMPOS_PREFERENCIAS = [
   'efecto_spotlight',
   'animaciones_interfaz',
   'densidad_interfaz',
+  'mostrar_consejo_diario',
 ];
 
-function serializarPreferencias(registro) {
+function normalizarRolContexto(rol) {
+  return Object.prototype.hasOwnProperty.call(ESTADO_BASE_POR_ROL, rol) ? rol : 'deudor';
+}
+
+function esIndiceValidoParaRol(indice, rol) {
+  if (indice === null || indice === undefined || !Number.isInteger(Number(indice))) {
+    return false;
+  }
+  const rolSeguro = normalizarRolContexto(rol);
+  return INDICES_VALIDOS_POR_ROL[rolSeguro].has(Number(indice));
+}
+
+function obtenerFechaHoyCostaRica(fecha = new Date()) {
+  const fechaObj = fecha instanceof Date ? fecha : new Date(fecha);
+  const segura = Number.isNaN(fechaObj.getTime()) ? new Date() : fechaObj;
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Costa_Rica',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(segura);
+}
+
+function normalizarFechaDateOnly(valor) {
+  if (!valor) return null;
+  if (typeof valor === 'string') {
+    const match = valor.trim().match(/^(\d{4}-\d{2}-\d{2})/);
+    return match ? match[1] : null;
+  }
+  if (valor instanceof Date && !Number.isNaN(valor.getTime())) {
+    return valor.toISOString().slice(0, 10);
+  }
+  return null;
+}
+
+function calcularDiasDesdeEpoca(fechaIso) {
+  const match = String(fechaIso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return 0;
+  const anio = Number(match[1]);
+  const mes = Number(match[2]);
+  const dia = Number(match[3]);
+  return Math.floor(Date.UTC(anio, mes - 1, dia) / 86400000);
+}
+
+async function resolverUsuarioParaContexto(usuarioOId) {
+  if (!usuarioOId) return null;
+  if (typeof usuarioOId === 'object' && usuarioOId.id && usuarioOId.rol) {
+    return usuarioOId;
+  }
+  const idNumerico = typeof usuarioOId === 'object' ? usuarioOId.id : usuarioOId;
+  if (!idNumerico) return null;
+  return Usuario.findByPk(idNumerico, {
+    attributes: ['id', 'rol', 'moneda_preferida', 'ingreso_neto_mensual', 'gastos_fijos_mensuales'],
+  });
+}
+
+async function evaluarContextoDeudor(usuario) {
+  const ingreso = Number(usuario.ingreso_neto_mensual);
+  if (!Number.isFinite(ingreso) || ingreso <= 0) {
+    return { rol_contexto: 'deudor', estado_contexto: 'deudor_sin_perfil' };
+  }
+
+  const [deudasActivas, analisisRecientes, ultimoTipoCambio] = await Promise.all([
+    DeudaActual.findAll({
+      where: { usuario_id: usuario.id, activa: true, archivada: false },
+      attributes: ['cuota_mensual', 'moneda'],
+    }),
+    AnalisisCredito.findAll({
+      where: { usuario_id: usuario.id },
+      order: [['created_at', 'DESC']],
+      limit: 3,
+      attributes: ['dti_porcentaje', 'moneda', 'deficit_flujo'],
+    }),
+    TipoCambio.findOne({
+      order: [['fecha', 'DESC']],
+      attributes: ['compra_usd', 'venta_usd'],
+    }),
+  ]);
+
+  const monedaPreferida = usuario.moneda_preferida === 'USD' ? 'USD' : 'CRC';
+  const compraUsd =
+    ultimoTipoCambio && Number(ultimoTipoCambio.compra_usd) > 0
+      ? Number(ultimoTipoCambio.compra_usd)
+      : TIPO_CAMBIO_RESPALDO_COMPRA_USD;
+  const ventaUsd =
+    ultimoTipoCambio && Number(ultimoTipoCambio.venta_usd) > 0
+      ? Number(ultimoTipoCambio.venta_usd)
+      : TIPO_CAMBIO_RESPALDO_VENTA_USD;
+
+  let cuotasEnMonedaBase = 0;
+  let tieneDescalceCambiario = false;
+
+  for (const deuda of deudasActivas) {
+    const cuota = Number(deuda.cuota_mensual || 0);
+    const monedaDeuda = deuda.moneda === 'USD' ? 'USD' : 'CRC';
+    if (monedaDeuda !== monedaPreferida) {
+      tieneDescalceCambiario = true;
+    }
+    if (cuota > 0) {
+      if (monedaDeuda === monedaPreferida) {
+        cuotasEnMonedaBase += cuota;
+      } else if (monedaPreferida === 'CRC' && monedaDeuda === 'USD') {
+        cuotasEnMonedaBase += cuota * ventaUsd;
+      } else {
+        cuotasEnMonedaBase += cuota / compraUsd;
+      }
+    }
+  }
+
+  for (const analisis of analisisRecientes) {
+    const monedaAnalisis = analisis.moneda === 'USD' ? 'USD' : 'CRC';
+    if (monedaAnalisis !== monedaPreferida) {
+      tieneDescalceCambiario = true;
+    }
+  }
+
+  const gastosFijos = Math.max(0, Number(usuario.gastos_fijos_mensuales || 0));
+  const ultimoAnalisis = analisisRecientes[0] || null;
+  const dtiUltimoAnalisis =
+    ultimoAnalisis &&
+    ultimoAnalisis.dti_porcentaje !== null &&
+    ultimoAnalisis.dti_porcentaje !== undefined
+      ? Number(ultimoAnalisis.dti_porcentaje)
+      : 0;
+  const dtiDeudasPct = (cuotasEnMonedaBase / ingreso) * 100;
+  const cargaEfectiva = Math.max(dtiDeudasPct, dtiUltimoAnalisis);
+  const excedeIngreso = cuotasEnMonedaBase + gastosFijos > ingreso;
+
+  if (
+    dtiUltimoAnalisis >= 50 ||
+    dtiDeudasPct >= 50 ||
+    excedeIngreso ||
+    Boolean(ultimoAnalisis?.deficit_flujo)
+  ) {
+    return { rol_contexto: 'deudor', estado_contexto: 'deudor_critico' };
+  }
+  if (cargaEfectiva >= 35) {
+    return { rol_contexto: 'deudor', estado_contexto: 'deudor_riesgo_alto' };
+  }
+  if (cargaEfectiva >= 25) {
+    return { rol_contexto: 'deudor', estado_contexto: 'deudor_atencion' };
+  }
+  if (tieneDescalceCambiario) {
+    return { rol_contexto: 'deudor', estado_contexto: 'deudor_cambiario' };
+  }
+  if (deudasActivas.length === 0) {
+    return { rol_contexto: 'deudor', estado_contexto: 'deudor_sin_deudas' };
+  }
+  return { rol_contexto: 'deudor', estado_contexto: 'deudor_saludable' };
+}
+
+async function evaluarContextoAsesor() {
+  const casosActivos = await CasoAsesoria.findAll({
+    where: {
+      estado: { [Op.in]: ['abierto', 'en_revision'] },
+    },
+    include: [
+      {
+        model: AnalisisCredito,
+        as: 'analisis',
+        attributes: ['dti_porcentaje'],
+      },
+    ],
+    attributes: ['id', 'estado'],
+  });
+
+  const hayUrgente = casosActivos.some(
+    (caso) => Number(caso.analisis?.dti_porcentaje || 0) >= 35
+  );
+  if (hayUrgente) {
+    return { rol_contexto: 'asesor_financiero', estado_contexto: 'asesor_urgente' };
+  }
+  if (casosActivos.length > 0) {
+    return { rol_contexto: 'asesor_financiero', estado_contexto: 'asesor_pendientes' };
+  }
+  return { rol_contexto: 'asesor_financiero', estado_contexto: 'asesor_al_dia' };
+}
+
+async function evaluarContextoAdministrador() {
+  const ultimos = await TipoCambio.findAll({
+    order: [['fecha', 'DESC']],
+    limit: 2,
+    attributes: ['fecha', 'venta_usd', 'updated_at', 'created_at'],
+  });
+
+  if (!ultimos || ultimos.length === 0) {
+    return { rol_contexto: 'administrador', estado_contexto: 'admin_bccr_desactualizado' };
+  }
+
+  const fechaReciente = normalizarFechaDateOnly(ultimos[0].fecha);
+  const fechaHoyCr = obtenerFechaHoyCostaRica();
+  const diasDiferencia = calcularDiasDesdeEpoca(fechaHoyCr) - calcularDiasDesdeEpoca(fechaReciente);
+  if (!fechaReciente || diasDiferencia * 24 > HORAS_DESACTUALIZACION_BCCR) {
+    return { rol_contexto: 'administrador', estado_contexto: 'admin_bccr_desactualizado' };
+  }
+
+  if (ultimos.length >= 2) {
+    const ventaActual = Number(ultimos[0].venta_usd);
+    const ventaPrevia = Number(ultimos[1].venta_usd);
+    if (ventaActual > 0 && ventaPrevia > 0) {
+      const variacionPct = (Math.abs(ventaActual - ventaPrevia) / ventaPrevia) * 100;
+      if (variacionPct >= UMBRAL_VARIACION_CAMBIARIA_PCT) {
+        return { rol_contexto: 'administrador', estado_contexto: 'admin_alerta_cambiaria' };
+      }
+    }
+  }
+
+  return { rol_contexto: 'administrador', estado_contexto: 'admin_operacion_estable' };
+}
+
+async function evaluarContextoAuditor() {
+  const hace7Dias = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  const [incidenciasIa, bajasRecientes, revocacionesRecientes] = await Promise.all([
+    BitacoraAgenteIa.count({
+      where: {
+        estado: { [Op.in]: ['error', 'degradado'] },
+        created_at: { [Op.gte]: hace7Dias },
+      },
+    }),
+    SolicitudEliminacion.count({
+      where: {
+        ejecutada_en: { [Op.gte]: hace7Dias },
+      },
+    }),
+    ConsentimientoLegal.count({
+      where: {
+        revocado_en: { [Op.gte]: hace7Dias },
+      },
+    }),
+  ]);
+
+  if (incidenciasIa > 0) {
+    return { rol_contexto: 'auditor_gobernanza', estado_contexto: 'auditor_incidencias_ia' };
+  }
+  if (bajasRecientes > 0 || revocacionesRecientes > 0) {
+    return { rol_contexto: 'auditor_gobernanza', estado_contexto: 'auditor_bajas_recientes' };
+  }
+  return { rol_contexto: 'auditor_gobernanza', estado_contexto: 'auditor_cumplimiento_estable' };
+}
+
+async function evaluarContextoConsejoUsuario(usuarioOId) {
+  const rolRespaldo = normalizarRolContexto(
+    typeof usuarioOId === 'object' ? usuarioOId?.rol : 'deudor'
+  );
+  try {
+    const usuario = await resolverUsuarioParaContexto(usuarioOId);
+    if (!usuario) {
+      return {
+        rol_contexto: rolRespaldo,
+        estado_contexto: ESTADO_BASE_POR_ROL[rolRespaldo],
+      };
+    }
+
+    const rol = normalizarRolContexto(usuario.rol);
+    if (rol === 'asesor_financiero') {
+      return await evaluarContextoAsesor();
+    }
+    if (rol === 'administrador') {
+      return await evaluarContextoAdministrador();
+    }
+    if (rol === 'auditor_gobernanza') {
+      return await evaluarContextoAuditor();
+    }
+    return await evaluarContextoDeudor(usuario);
+  } catch {
+    return {
+      rol_contexto: rolRespaldo,
+      estado_contexto: ESTADO_BASE_POR_ROL[rolRespaldo],
+    };
+  }
+}
+
+function calcularEstadoConsejoDiario(
+  preferencia,
+  fechaHoyCr = obtenerFechaHoyCostaRica(),
+  contexto = null
+) {
+  const rolContexto = normalizarRolContexto(contexto?.rol_contexto || 'deudor');
+  const estadoSolicitado = contexto?.estado_contexto;
+  const estadoContexto =
+    estadoSolicitado && Object.prototype.hasOwnProperty.call(POOLS_CONSEJOS_POR_ESTADO, estadoSolicitado)
+      ? estadoSolicitado
+      : ESTADO_BASE_POR_ROL[rolContexto];
+
+  const pool =
+    POOLS_CONSEJOS_POR_ESTADO[estadoContexto] ||
+    POOLS_CONSEJOS_POR_ESTADO[ESTADO_BASE_POR_ROL[rolContexto]];
+
+  const mostrarActivo =
+    typeof preferencia?.mostrar_consejo_diario === 'boolean'
+      ? preferencia.mostrar_consejo_diario
+      : PREFERENCIAS_DEFAULT.mostrar_consejo_diario;
+
+  const ultimaFecha = normalizarFechaDateOnly(preferencia?.ultimo_consejo_fecha);
+  const yaVistoHoy = Boolean(ultimaFecha && ultimaFecha === fechaHoyCr);
+
+  const rawIndice = preferencia?.ultimo_consejo_indice;
+  const tieneUltimoIndice =
+    rawIndice !== null && rawIndice !== undefined && Number.isInteger(Number(rawIndice));
+  const ultimoIndice = tieneUltimoIndice ? Number(rawIndice) : null;
+
+  let indice;
+  if (yaVistoHoy && ultimoIndice !== null && pool.includes(ultimoIndice)) {
+    indice = ultimoIndice;
+  } else {
+    const dias = calcularDiasDesdeEpoca(fechaHoyCr);
+    const usuarioIdNum = Number.isInteger(Number(preferencia?.usuario_id))
+      ? Math.abs(Number(preferencia.usuario_id))
+      : 0;
+    const posicionBase = ((dias + usuarioIdNum) % pool.length + pool.length) % pool.length;
+    indice = pool[posicionBase];
+    if (pool.length >= 2 && ultimoIndice !== null && indice === ultimoIndice) {
+      indice = pool[(posicionBase + 1) % pool.length];
+    }
+  }
+
+  return {
+    mostrar_hoy: Boolean(mostrarActivo && !yaVistoHoy),
+    ya_visto_hoy: yaVistoHoy,
+    fecha_hoy: fechaHoyCr,
+    indice,
+    rol_contexto: rolContexto,
+    estado_contexto: estadoContexto,
+  };
+}
+
+function serializarPreferencias(registro, usuarioId = null, contexto = null) {
+  const plano = registro
+    ? typeof registro.get === 'function'
+      ? registro.get({ plain: true })
+      : registro
+    : null;
+  const baseConsejo = plano
+    ? {
+        ...plano,
+        usuario_id: plano.usuario_id ?? usuarioId,
+      }
+    : {
+        usuario_id: usuarioId,
+        mostrar_consejo_diario: PREFERENCIAS_DEFAULT.mostrar_consejo_diario,
+        ultimo_consejo_fecha: null,
+        ultimo_consejo_indice: null,
+      };
+  const consejoDiario = calcularEstadoConsejoDiario(
+    baseConsejo,
+    obtenerFechaHoyCostaRica(),
+    contexto
+  );
+
   if (!registro) {
-    return { ...PREFERENCIAS_DEFAULT };
+    return {
+      ...PREFERENCIAS_DEFAULT,
+      consejo_diario: consejoDiario,
+    };
   }
   return {
     tema: registro.tema ?? PREFERENCIAS_DEFAULT.tema,
@@ -54,6 +495,11 @@ function serializarPreferencias(registro) {
         ? registro.animaciones_interfaz
         : PREFERENCIAS_DEFAULT.animaciones_interfaz,
     densidad_interfaz: registro.densidad_interfaz ?? PREFERENCIAS_DEFAULT.densidad_interfaz,
+    mostrar_consejo_diario:
+      typeof registro.mostrar_consejo_diario === 'boolean'
+        ? registro.mostrar_consejo_diario
+        : PREFERENCIAS_DEFAULT.mostrar_consejo_diario,
+    consejo_diario: consejoDiario,
   };
 }
 
@@ -74,18 +520,20 @@ function serializarPerfilBasico(usuario) {
   };
 }
 
-async function obtenerPreferenciasYAvatar(usuarioId) {
-  const registro = await PreferenciaUsuario.findOne({
-    where: { usuario_id: usuarioId },
-  });
+async function obtenerPreferenciasYAvatar(usuarioOId) {
+  const usuarioId = typeof usuarioOId === 'object' ? usuarioOId?.id : usuarioOId;
+  const [registro, contexto] = await Promise.all([
+    PreferenciaUsuario.findOne({ where: { usuario_id: usuarioId } }),
+    evaluarContextoConsejoUsuario(usuarioOId),
+  ]);
   return {
-    preferencias: serializarPreferencias(registro),
+    preferencias: serializarPreferencias(registro, usuarioId, contexto),
     avatar_data_url: construirAvatarDataUrl(registro),
   };
 }
 
 async function obtenerPerfilYPreferencias(usuario) {
-  const estado = await obtenerPreferenciasYAvatar(usuario.id);
+  const estado = await obtenerPreferenciasYAvatar(usuario);
   return {
     perfil: serializarPerfilBasico(usuario),
     preferencias: estado.preferencias,
@@ -115,6 +563,36 @@ async function actualizarPreferencias(usuarioId, cambios) {
     }
   }
 
+  const [registroActualizado, contexto] = await Promise.all([
+    sequelize.transaction(async (transaction) => {
+      const [registro] = await PreferenciaUsuario.findOrCreate({
+        where: { usuario_id: usuarioId },
+        defaults: {
+          usuario_id: usuarioId,
+          ...PREFERENCIAS_DEFAULT,
+        },
+        transaction,
+      });
+
+      if (Object.keys(camposActualizar).length > 0) {
+        await registro.update(camposActualizar, { transaction });
+      }
+
+      return registro;
+    }),
+    evaluarContextoConsejoUsuario(usuarioId),
+  ]);
+
+  return {
+    preferencias: serializarPreferencias(registroActualizado, usuarioId, contexto),
+    avatar_data_url: construirAvatarDataUrl(registroActualizado),
+  };
+}
+
+async function marcarConsejoDiarioVisto(usuarioId, { indice } = {}) {
+  const fechaHoyCr = obtenerFechaHoyCostaRica();
+  const contexto = await evaluarContextoConsejoUsuario(usuarioId);
+
   const registroActualizado = await sequelize.transaction(async (transaction) => {
     const [registro] = await PreferenciaUsuario.findOrCreate({
       where: { usuario_id: usuarioId },
@@ -125,16 +603,26 @@ async function actualizarPreferencias(usuarioId, cambios) {
       transaction,
     });
 
-    if (Object.keys(camposActualizar).length > 0) {
-      await registro.update(camposActualizar, { transaction });
-    }
+    const estadoPrevio = calcularEstadoConsejoDiario(registro, fechaHoyCr, contexto);
+    const indiceValidoParaRol = esIndiceValidoParaRol(indice, contexto.rol_contexto);
+    const indiceFinal = indiceValidoParaRol ? Number(indice) : estadoPrevio.indice;
+
+    await registro.update(
+      {
+        ultimo_consejo_fecha: fechaHoyCr,
+        ultimo_consejo_indice: indiceFinal,
+      },
+      { transaction }
+    );
 
     return registro;
   });
 
+  const preferencias = serializarPreferencias(registroActualizado, usuarioId, contexto);
   return {
-    preferencias: serializarPreferencias(registroActualizado),
+    preferencias,
     avatar_data_url: construirAvatarDataUrl(registroActualizado),
+    consejo_diario: preferencias.consejo_diario,
   };
 }
 
@@ -192,7 +680,16 @@ async function eliminarAvatar(usuarioId) {
 }
 
 module.exports = {
+  POOLS_CONSEJOS_POR_ESTADO,
+  ESTADOS_POR_ROL,
+  ESTADO_BASE_POR_ROL,
+  INDICES_VALIDOS_POR_ROL,
+  TOTAL_CONSEJOS_DIARIOS,
   PREFERENCIAS_DEFAULT,
+  esIndiceValidoParaRol,
+  obtenerFechaHoyCostaRica,
+  evaluarContextoConsejoUsuario,
+  calcularEstadoConsejoDiario,
   serializarPreferencias,
   construirAvatarDataUrl,
   serializarPerfilBasico,
@@ -200,6 +697,7 @@ module.exports = {
   obtenerPerfilYPreferencias,
   actualizarPerfilBasico,
   actualizarPreferencias,
+  marcarConsejoDiarioVisto,
   actualizarAvatar,
   eliminarAvatar,
 };

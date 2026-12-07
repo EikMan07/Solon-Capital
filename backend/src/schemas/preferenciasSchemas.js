@@ -38,11 +38,18 @@ const actualizarPreferenciasSchema = z
     efecto_spotlight: z.boolean().optional(),
     animaciones_interfaz: z.boolean().optional(),
     densidad_interfaz: z.enum(DENSIDADES).optional(),
+    mostrar_consejo_diario: z.boolean().optional(),
   })
   .strict()
   .refine((data) => Object.keys(data).length > 0, {
     message: 'Debe enviar al menos una preferencia para actualizar.',
   });
+
+const registrarConsejoDiarioVistoSchema = z
+  .object({
+    indice: z.number().int().min(0).max(100).optional(),
+  })
+  .strict();
 
 module.exports = {
   TEMAS,
@@ -52,4 +59,5 @@ module.exports = {
   DENSIDADES,
   actualizarPerfilBasicoSchema,
   actualizarPreferenciasSchema,
+  registrarConsejoDiarioVistoSchema,
 };

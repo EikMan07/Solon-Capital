@@ -19,7 +19,8 @@ const listarSolicitudesEliminacion = asyncHandler(async (req, res) => {
 });
 
 const generarReporteCumplimiento = asyncHandler(async (req, res) => {
-  const resultado = await auditoriaService.generarReporteCumplimiento(req.usuario);
+  const idioma = req.body?.idioma || 'es';
+  const resultado = await auditoriaService.generarReporteCumplimiento(req.usuario, { idioma });
   return res.status(200).json(resultado);
 });
 

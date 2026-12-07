@@ -52,7 +52,7 @@ async function listarSolicitudesEliminacion({ limite = 100 } = {}) {
   });
 }
 
-async function generarReporteCumplimiento(auditor) {
+async function generarReporteCumplimiento(auditor, { idioma = 'es' } = {}) {
   const [
     totalEjecucionesIa,
     ejecucionesFallidas,
@@ -81,6 +81,7 @@ async function generarReporteCumplimiento(auditor) {
   const reporte = await cumplimientoLey8968Agent.generarReporteCumplimientoIa({
     usuarioId: auditor.id,
     metricasGobernanza,
+    idioma,
   });
 
   return {
