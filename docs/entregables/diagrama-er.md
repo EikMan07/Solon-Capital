@@ -3,7 +3,7 @@
 * **Autor:** Eiker Manuel Abarca Murillo (`@EikMan07`)
 * **Programa:** FWD Costa Rica
 * **Fuente de verdad:** [docs/designs/solon-capital.md](../designs/solon-capital.md)
-* **Migraciones asociadas:** `backend/src/migrations/20261126000001` a `20261203000001` (8 migraciones reversibles; 15 tablas de dominio en 3FN dentro del esquema `public`)
+* **Migraciones asociadas:** `backend/src/migrations/20261126000001` a `20261207000001` (10 migraciones reversibles; 16 tablas de dominio en 3FN + `SequelizeMeta` = 17 tablas en esquema `public`)
 
 ---
 
@@ -230,7 +230,17 @@ erDiagram
         TIMESTAMPTZ updated_at
     }
 
+    tokens_recuperacion_password {
+        INTEGER id PK
+        INTEGER usuario_id FK
+        VARCHAR token_hash UK
+        TIMESTAMPTZ expira_en
+        TIMESTAMPTZ usado_en
+        TIMESTAMPTZ creado_en
+    }
+
     usuarios ||--o| preferencias_usuario : "configura 1:1 (CASCADE)"
+    usuarios ||--o{ tokens_recuperacion_password : "genera recuperacion (CASCADE)"
     usuarios ||--o{ deudas_actuales : "declara (CASCADE)"
     usuarios ||--o{ analisis_creditos : "realiza (CASCADE)"
     comercios_conocidos |o--o{ analisis_creditos : "emite oferta (SET NULL)"
@@ -255,7 +265,7 @@ erDiagram
 ### Primera Forma Normal (1FN)
 * **Valores atómicos por celda**: ninguna tabla almacena listas separadas por comas ni arreglos textuales (`deudas_actuales` separa cada deuda en su propia fila; `simulaciones_amortizacion` separa cada escenario; `comparaciones_precio` separa cada tienda comparada; `preferencias_usuario` separa cada preferencia visual y de accesibilidad en atributos atómicos).
 * **Ausencia de grupos repetitivos**: no existen columnas numeradas (`cuota1`, `cuota2`, `comercio1`).
-* **Clave primaria explícita en las 15 tablas**: 14 tablas usan clave entera autoincremental (`id INTEGER`) y `parametros_sistema` usa `clave VARCHAR(60) PRIMARY KEY`.
+* **Clave primaria explícita en las 16 tablas de dominio**: 15 tablas usan clave entera autoincremental (`id INTEGER`) y `parametros_sistema` usa `clave VARCHAR(60) PRIMARY KEY`.
 
 ### Segunda Forma Normal (2FN)
 * Todas las tablas poseen claves primarias simples de un solo atributo, por lo que ningún atributo no clave puede depender parcialmente de una clave compuesta.
@@ -271,7 +281,7 @@ erDiagram
 ## 3. Excepciones Controladas Documentadas (`AGENTS.md`)
 
 1. **Cuatro roles fijos con RBAC estricto (`usuarios.rol`)**: la rúbrica académica de FWD Costa Rica exige `deudor`, `asesor_financiero`, `administrador` y `auditor_gobernanza` validados mediante `CHECK` en BD y middleware en servidor.
-2. **Borrado físico irreversible en `usuarios` (Ley N.º 8968)**: `DELETE /api/cuenta` ejecuta `DELETE` físico sobre `usuarios` (`ON DELETE CASCADE` sobre `preferencias_usuario`, `deudas_actuales`, `analisis_creditos`, `simulaciones_amortizacion`, `comparaciones_precio` y `casos_asesoria`), acompañado de `ON DELETE SET NULL` + `hash_usuario_anonimo` irreversible en `consentimientos_legales` y `bitacora_agentes_ia`, y registro anónimo en `solicitudes_eliminacion`.
+2. **Borrado físico irreversible en `usuarios` (Ley N.º 8968)**: `DELETE /api/cuenta` ejecuta `DELETE` físico sobre `usuarios` (`ON DELETE CASCADE` sobre `preferencias_usuario`, `tokens_recuperacion_password`, `deudas_actuales`, `analisis_creditos`, `simulaciones_amortizacion`, `comparaciones_precio` y `casos_asesoria`), acompañado de `ON DELETE SET NULL` + `hash_usuario_anonimo` irreversible en `consentimientos_legales` y `bitacora_agentes_ia`, y registro anónimo en `solicitudes_eliminacion`.
 3. **Precisión monetaria `DECIMAL(12,2)` / `DECIMAL(14,2)`**: se emplea `DECIMAL(12,2)` y `DECIMAL(14,2)` en lugar de `DECIMAL(10,2)` para representar montos elevados en colones costarricenses sin desbordamiento.
 4. **Instantáneas históricas inmutables (`analisis_creditos` y `comparaciones_precio`)**:
    * `analisis_creditos` conserva los valores calculados (`dti_porcentaje`, `tramo_dti`, `excedente_libre_residual`, `costo_total_real`) al momento de su creación para que cambios posteriores en el salario o en `tipos_cambio` no alteren diagnósticos históricos ya emitidos.

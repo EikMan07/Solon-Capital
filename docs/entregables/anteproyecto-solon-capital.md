@@ -56,7 +56,7 @@ Desarrollar e implementar una plataforma web full-stack responsiva de análisis 
 | :--- | :--- | :--- | :--- |
 | **Frontend SPA** | React 19, Vite 6, React Router 7, Framer Motion 14, Lucide React | **Vercel** (`https://solon-capital.vercel.app`) | Interfaz responsiva para 4 roles, proxy mismo origen `/api/:path*`, sesión exclusivamente en memoria, i18n completo en 5 idiomas y accesibilidad WCAG |
 | **Backend API** | Node.js 20 LTS (CommonJS), Express 4.21, Sequelize v6.37, Zod 3.24, `bcryptjs`, `jsonwebtoken`, `helmet` | **Render Oregon** (`https://solon-capital-api.onrender.com`) | Motor financiero determinista, RBAC estricto, cookie `__Host-sid`, CSRF HMAC, 8 agentes IA e integraciones HTTPS |
-| **Base de Datos** | PostgreSQL 15+ en 3FN (`15` tablas de dominio + `SequelizeMeta` en `public`, esquema separado `n8n`) | **Supabase** (Session Pooler IPv4 `:5432`) | Persistencia relacional, `9` migraciones reversibles (`20261126000001`–`20261204000001`), FTS español con índice GIN para RAG |
+| **Base de Datos** | PostgreSQL 15+ en 3FN (`16` tablas de dominio + `SequelizeMeta` = `17` en `public`, esquema separado `n8n`) | **Supabase** (Session Pooler IPv4 `:5432`) | Persistencia relacional, `10` migraciones reversibles (`20261126000001`–`20261207000001`), FTS español con índice GIN para RAG y recuperación segura por hash SHA-256 |
 | **IA y Razonamiento** | Groq API (`groq-sdk`): `qwen/qwen3.8-27b` (visión) y `openai/gpt-oss-120b` (texto/búsqueda) | **Groq Cloud** (invocado desde Express en Render) | Extracción visual desde RAM (`0 s` de retención), cláusulas, comparador anti-SSRF, RAG fail-closed, asistencia y auditoría |
 | **Automatización y Correo** | n8n Docker (`docker.io/n8nio/n8n:1.80.3`), GitHub Actions (`cron-bccr-diario.yml`), Brevo API v3 HTTPS (respaldo Resend) | **Render Oregon** (`https://solon-capital-n8n.onrender.com`) + GitHub | 3 workflows JSON sin PII (`WF1`, `WF2`, `WF3`) con validación `notEmpty` + `equals` sobre `X-N8N-Secret` y envío transaccional HTTPS |
 
@@ -95,8 +95,8 @@ Desarrollar e implementar una plataforma web full-stack responsiva de análisis 
 | `RF-14` | Administración de roles, parámetros y BCCR | Permite cambiar roles (protegiendo el último administrador), editar parámetros, sincronizar tipo de cambio BCCR y emitir reportes ejecutivos (`Agente 7`). | Alta | `administrador` / `AdminPanelPage.jsx` | Implementado |
 | `RF-15` | Panel de auditoría, filtros horarios y Ley 8968 | Expone bitácora IA, consentimientos y bajas anónimas con `SelectorFechaAero`, sello `HH:mm:ss` y generación de informe multiidioma (`Agente 8`). | Alta | `auditor_gobernanza` / `AuditorPanelPage.jsx` | Implementado |
 | `RF-16` | Baja definitiva Ley N.º 8968 (`deudor`) y notificaciones HTTPS | Ejecuta borrado físico de usuario, anonimización SHA-256 en bitácoras/consentimientos, envío de correos vía Brevo API v3 (respaldo Resend) y aviso WF1/WF3 a n8n. | Alta | `deudor` (`CuentaDeudorPage`) / Backend | Implementado |
-| `RF-17` | Recuperación de contraseña con token temporal por correo | Permitirá solicitar restablecimiento en `/login`, enviar enlace temporal hasheado vía Brevo API v3 y definir una nueva contraseña segura. | Alta | Todos / Auth (`LoginPage.jsx`) | Planificado (Bloque 2) |
-| `RF-18` | Baja definitiva en UI para los otros 3 roles | Expondrá `ModalBajaCuenta` en `/perfil` (`PerfilUsuarioPage.jsx`) para que `asesor_financiero`, `administrador` y `auditor_gobernanza` ejecuten baja desde UI. | Media | Todos / Perfil (`PerfilUsuarioPage.jsx`) | Planificado (Bloque 2) |
+| `RF-17` | Recuperación de contraseña con token temporal por correo | Permite solicitar restablecimiento en `/recuperar-password`, almacena hash SHA-256 en `tokens_recuperacion_password` (vigencia 30 min), envía enlace real vía Brevo API v3 y revoca sesiones previas al restablecer en `/restablecer-password`. | Alta | Todos / Auth (`RecuperarPasswordPage.jsx`, `RestablecerPasswordPage.jsx`) | Completado |
+| `RF-18` | Baja definitiva en UI para los 4 roles | Expone `ModalBajaCuenta` dentro de `/perfil` (`PerfilUsuarioPage.jsx`) para `deudor`, `asesor_financiero`, `administrador` (con manejo `HTTP 409` de administrador único) y `auditor_gobernanza`. | Media | Todos / Perfil (`PerfilUsuarioPage.jsx`) | Completado |
 
 ### 4.2 Requerimientos No Funcionales (`RNF-01` a `RNF-10`)
 
@@ -107,11 +107,11 @@ Desarrollar e implementar una plataforma web full-stack responsiva de análisis 
 | `RNF-03` | Defensa anti-SSRF y anti-prompt-injection | Verificación DNS anti-SSRF por salto HTTP en `comparadorComerciosAgent.js` (`<= 24576 B`) y escape de `<UNTRUSTED_DATA>` en `groqClient.js`. | Alta | Backend IA | Implementado |
 | `RNF-04` | Privacidad cero PII en n8n y logs | Bloqueo `notEmpty` + `equals` fail-closed en los 3 workflows JSON de n8n, `EXECUTIONS_DATA_SAVE_ON_SUCCESS=none` (`1 h`) y enmascaramiento en logs. | Alta | Backend / `workflows-n8n/` | Implementado |
 | `RNF-05` | Resiliencia de integraciones externas | Cascada BCCR en 4 niveles (`8000 ms`), caché Hacienda (`4000 ms`, 7 días), Brevo (`6000 ms`) con respaldo Resend y fallback determinista en los 8 agentes. | Alta | Backend Services | Implementado |
-| `RNF-06` | Integridad relacional 3FN sin alteraciones destructivas | Esquema PostgreSQL de 15 tablas en 3FN mediante 9 migraciones reversibles (`up`/`down`) con restricciones `CHECK` y sin `sequelize.sync({ force/alter })`. | Alta | Base de Datos | Implementado |
+| `RNF-06` | Integridad relacional 3FN sin alteraciones destructivas | Esquema PostgreSQL de 16 tablas de dominio en 3FN mediante 10 migraciones reversibles (`up`/`down`) con restricciones `CHECK` y sin `sequelize.sync({ force/alter })`. | Alta | Base de Datos | Completado |
 | `RNF-07` | Diseño responsivo sin desbordamiento y pantallas HTTP | Operación fluida en escritorio (`1440px`) y móvil (`390px`) sin scroll horizontal no deseado, con vistas dedicadas `401`, `403`, `404` y `429`. | Media | Frontend | Implementado |
 | `RNF-08` | Accesibilidad e internacionalización integral | 5 idiomas completos, 7 filtros SVG reales de daltonismo, 3 escalas tipográficas y preferencia de movimiento reducido en `preferencias_usuario`. | Media | Frontend | Implementado |
 | `RNF-09` | Cobertura de pruebas automatizadas y auditoría continua | Suite Jest + Supertest en backend (`>= 85%` ramas en módulos críticos), Vitest + RTL en frontend y scripts `lint-backend` / `audit-web-security` con 0 fallos. | Alta | QA / Gobernanza | Implementado |
-| `RNF-10` | Transparencia ampliada en aviso legal UI | Completará en `LegalPage.jsx` el listado explícito de terceros externos (Groq, Brevo, Resend, Supabase, Render, Vercel), retención y límites de IA. | Media | Frontend Legal | Planificado (Bloque 2) |
+| `RNF-10` | Transparencia ampliada en aviso legal UI | Expone en `LegalPage.jsx` el listado explícito de datos no recolectados, terceros externos (Groq, BCCR, Hacienda, Brevo, Resend, Supabase, Render, Vercel y n8n sin PII), plazos de retención, uso aceptable y límites de IA. | Media | Frontend Legal (`LegalPage.jsx`) | Completado |
 
 ---
 
@@ -211,7 +211,7 @@ Desarrollar e implementar una plataforma web full-stack responsiva de análisis 
 * **Criterios de aceptación:**
   1. `DELETE /api/cuenta` valida la contraseña actual con `bcryptjs`, borra `usuarios` en transacción ACID y anonimiza bitácoras y consentimientos con SHA-256.
   2. Express envía la confirmación mediante Brevo API v3 HTTPS (con respaldo Resend y logging sin PII) y notifica a `WF3` en n8n con `{ solicitud_id, hash_anonimo, fecha_baja }`.
-  3. En el Bloque 2 se habilitará el modal de baja en `/perfil` para los roles `asesor_financiero`, `administrador` y `auditor_gobernanza`.
+  3. Los 4 roles (`deudor`, `asesor_financiero`, `administrador` y `auditor_gobernanza`) disponen de acceso a `ModalBajaCuenta` directamente desde `/perfil` (`PerfilUsuarioPage.jsx`) con bloqueo `HTTP 409` controlado si el usuario es el único administrador activo.
 
 ### HU-14 · Accesibilidad visual e internacionalización transversal en escritorio y móvil
 **Como** persona usuaria en computadora o teléfono móvil, **quiero** alternar tema oscuro/claro, idioma, tamaño tipográfico y filtros de daltonismo sin perder legibilidad ni desbordar la pantalla, **para** operar la plataforma en condiciones accesibles.  

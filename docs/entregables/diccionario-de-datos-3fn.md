@@ -1,6 +1,6 @@
 # Diccionario de Datos 3FN — Solón Capital
 
-* **Motor:** PostgreSQL · **ORM:** Sequelize v6 (`underscored: true`) · **Migraciones:** `20261126000001`–`20261204000001` (15 tablas de dominio en esquema `public` + esquema `n8n`)
+* **Motor:** PostgreSQL · **ORM:** Sequelize v6 (`underscored: true`) · **Migraciones:** `20261126000001`–`20261207000001` (10 migraciones reversibles; 16 tablas de dominio + `SequelizeMeta` = 17 en esquema `public` + esquema `n8n`)
 * **Convención:** nombres en `snake_case`, timestamps `created_at` y `updated_at` (`TIMESTAMPTZ`), dinero en `DECIMAL(12,2)`/`DECIMAL(14,2)`, tasas en `DECIMAL(7,4)`/`DECIMAL(10,4)`, catálogos en `VARCHAR` + `CHECK` (sin tipos `ENUM`).
 
 ---
@@ -255,3 +255,13 @@
 | `actualizado_por` | `INTEGER` | `NULL` | `NULL` | `FK -> usuarios(id) ON DELETE SET NULL`, índice `idx_parametros_sistema_actualizado_por` | Operativo |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
+
+### 16. Tabla `tokens_recuperacion_password` (`20261207000001`)
+| Columna | Tipo SQL | Nulabilidad | Default | Restricciones / Índices | Ley N.º 8968 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `id` | `INTEGER` (IDENTITY) | `NOT NULL` | Auto | `PRIMARY KEY` | Interno |
+| `usuario_id` | `INTEGER` | `NOT NULL` | — | `FK -> usuarios(id) ON UPDATE CASCADE ON DELETE CASCADE`, índice `idx_tokens_recuperacion_usuario_id` | Restringido |
+| `token_hash` | `VARCHAR(64)` | `NOT NULL` | — | `UNIQUE` (`uq_tokens_recuperacion_token_hash`), hash SHA-256 (sin token plano) | Restringido (hash) |
+| `expira_en` | `TIMESTAMPTZ` | `NOT NULL` | — | `CHECK (expira_en > creado_en)` (`chk_tokens_recuperacion_expira_posterior`) | Operativo |
+| `usado_en` | `TIMESTAMPTZ` | `NULL` | `NULL` | Marca uso único o invalidación previa | Operativo |
+| `creado_en` | `TIMESTAMPTZ` | `NOT NULL` | `CURRENT_TIMESTAMP` | Fecha de emisión | Operativo |
