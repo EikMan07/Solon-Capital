@@ -5,7 +5,7 @@
 **Hitos oficiales:** Hito 1 (`3 de diciembre de 2026`), Hito 2 (`9 de diciembre de 2026`) y Defensa Final (`15 de diciembre de 2026`).
 
 > [!NOTE]
-> Este cronograma refleja únicamente el estado real verificado en el repositorio. Las tareas programadas para bloques posteriores (`Bloque 2` y `Bloque 3`) figuran explícitamente como **Planificado** hasta completar su implementación y pruebas.
+> Este cronograma refleja únicamente el estado real verificado en el repositorio. Únicamente el QA Profundo consolidado, la verificación manual en producción y la Defensa Final permanecen como **Pendiente**.
 
 ---
 
@@ -34,7 +34,8 @@
 | `2026-12-07` | Lunes | Mejoras UX post-despliegue: primer ingreso unisex con 12 máximas de Solón, Bóveda v3.0 reactiva solo en círculo orbital y script CLI `crear-cuentas-defensa.js` sin secretos en repositorio | `RF-04`, `RNF-04`, `RNF-08` | `backend/scripts/crear-cuentas-defensa.js`, `preferenciasService.js`, `consejosDiarios.js` | Completado |
 | `2026-12-07` | Lunes | **Bloque 1 Pre-Defensa:** integración principal Brevo Transactional Email API v3 por HTTPS (respaldo Resend y logging sin PII), blindaje `notEmpty` + `and` en 3 workflows n8n, seeder 004 vía `DEMO_USERS_PASSWORD`, `emailService.test.js` y documentación completa en `docs/entregables/` | `RF-16`, `RNF-04`, `RNF-05`, `RNF-09`, `HU-13` | `emailService.js`, `emailService.test.js`, `workflows-n8n/*.json`, `anteproyecto-solon-capital.md/.pdf`, `libro-de-marca-v3.md`, `cronograma-proyecto.md`, `documentacion-agentes-y-apis.md` | Completado |
 | `2026-12-07` | Lunes | **Bloque 2 Pre-Defensa:** migración #10 `tokens_recuperacion_password` (3FN), endpoints `/api/auth/olvide-password` y `/restablecer-password` con envío real Brevo API v3, vistas `/recuperar-password` y `/restablecer-password`, baja definitiva en `/perfil` para los 4 roles, `LegalPage.jsx` ampliada bajo Ley N.º 8968 y 5 idiomas (`es`, `en`, `ja`, `pt`, `de`) | `RF-17`, `RF-18`, `RNF-10`, `HU-13` | Migración #10, `authRecuperacion.test.js`, páginas React, pruebas Vitest y docs 3FN | Completado |
-| `2026-12-09` | Miércoles | **Cierre Hito 2 (Entrega Final / Segundo Avance):** consolidación de pruebas adicionales (`adminService`, `haciendaService`, Agentes 1 y 7), limpieza de handles Jest y validación integral pre-defensa (**Bloque 3**) | `RNF-09` | Reporte de cobertura completo y verificación en producción | Planificado (Bloque 3) |
+| `2026-12-07` | Lunes | **Bloque 3 Pre-Defensa:** pruebas unitarias aisladas (`adminService.test.js`, `haciendaService.test.js`, `agentesVisionYReportes.test.js`), cierre raíz de *open handles* en Jest (`21/21` suites, `125/125` pruebas) y sincronización documental integral | `RNF-09` | Nuevas suites unitarias (`100%` `adminService`, `98.61%` `haciendaService`, `100%` Agentes 1 y 7), `README.md`, `CHANGELOG.md`, `cronograma-proyecto.md` y `documentacion-agentes-y-apis.md` | Completado |
+| `2026-12-09` | Miércoles | **Cierre Hito 2 (QA Profundo Consolidado y QA Manual en Producción):** validación integral pre-defensa en vivo (Vercel, Render API/n8n, Brevo y Supabase) | `RNF-09` | Evidencia de QA Profundo y verificación en producción | Pendiente |
 
 ---
 
@@ -42,4 +43,4 @@
 
 | Fecha | Día | Actividad | RF / HU | Entregable | Estado |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `2026-12-15` | Martes | Verificación previa en vivo de servicios HTTPS (`solon-capital.vercel.app`, `solon-capital-api.onrender.com`, `solon-capital-n8n.onrender.com`) considerando arranque en frío (`30–50 s` en Render) y demostración de los 4 roles con cuentas limpias de defensa | `RF-01`–`RF-18`, `HU-01`–`HU-14` | Demostración en vivo ante evaluación FWD Costa Rica | Planificado |
+| `2026-12-15` | Martes | Verificación previa en vivo de servicios HTTPS (`solon-capital.vercel.app`, `solon-capital-api.onrender.com`, `solon-capital-n8n.onrender.com`) considerando arranque en frío (`30–50 s` en Render) y demostración de los 4 roles con cuentas limpias de defensa | `RF-01`–`RF-18`, `HU-01`–`HU-14` | Demostración en vivo ante evaluación FWD Costa Rica | Pendiente |

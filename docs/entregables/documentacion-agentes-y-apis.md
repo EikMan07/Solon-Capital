@@ -1,6 +1,6 @@
 # Documentación Técnica de Agentes de IA e Integraciones Externas — Solón Capital
 
-**Versión:** `1.0.0` (sincronizada con Bloque 1 Pre-Defensa)  
+**Versión:** `1.1.0` (sincronizada con Bloques 1, 2 y 3 Pre-Defensa)  
 **Política arquitectónica:** [ADR-0001](../adr/0001-modelo-y-proveedor-de-ia.md), [ADR-0002](../adr/0002-que-decide-la-ia.md) y [ADR-0003](../adr/0003-donde-viven-los-datos.md).
 
 ---
@@ -111,6 +111,24 @@ Todos los agentes invocan exclusivamente **Groq API** mediante el cliente centra
 | **Ministerio de Hacienda — Tipo de Cambio** | `https://api.hacienda.go.cr/indicadores/tc/dolar` (`bccrService.js`) | Respaldo oficial costarricense cuando BCCR SDDE rechaza o excede timeout desde nube. | `8000 ms`, nivel 2 automático dentro de `sincronizarTipoCambioBccr()`. | Cero PII; reflejado en `tipos_cambio.fuente` y `/admin`. |
 | **Ministerio de Hacienda — Situación Tributaria** | `https://api.hacienda.go.cr/fe/ae?identificacion=...` (`haciendaService.js`) | Validar condición tributaria del comercio por cédula jurídica (`3-XXX-XXXXXX`). | `4000 ms`, caché local en `comercios_conocidos` por **7 días**, degradación controlada a `dato_por_validar`. | Envía únicamente cédula jurídica del comercio (preservada por `piiMasker.js`); visible con insignia en `DetalleAnalisisPage.jsx`. |
 | **Open Exchange Rates (`open.er-api.com`)** | `https://open.er-api.com/v6/latest/USD` (`bccrService.js`) | Nivel 3 referencial cuando BCCR y Hacienda están simultáneamente inalcanzables. | `8000 ms`, estima compra con factor `0.988` y marca fuente referencial. | Cero PII; respaldo transparente en `tipos_cambio`. |
-| **Brevo Transactional Email API v3 (Principal)** | `https://api.brevo.com/v3/smtp/email` (`emailService.js`) | Enviar correos reales a cualquier destinatario externo (bienvenida, confirmación de baja Ley N.º 8968 y alertas cambiarias BCCR). | `6000 ms` vía `fetch` HTTPS (`api-key`), **sin `nodemailer` ni SMTP**; logging `console.warn` sin PII ni secretos ante fallo HTTP/timeout y activación automática de respaldo Resend. | Ejecución exclusiva desde Express; nunca bloquea registro ni baja definitiva en BD. |
+| **Brevo Transactional Email API v3 (Principal)** | `https://api.brevo.com/v3/smtp/email` (`emailService.js`) | Enviar correos reales a cualquier destinatario externo (bienvenida, recuperación de contraseña `/api/auth/olvide-password` con enlace de 30 min, confirmación de baja Ley N.º 8968 y alertas cambiarias BCCR). | `6000 ms` vía `fetch` HTTPS (`api-key`), **sin `nodemailer` ni SMTP**; logging `console.warn` sin PII ni secretos ante fallo HTTP/timeout y activación automática de respaldo Resend. | Ejecución exclusiva desde Express; nunca bloquea registro ni baja definitiva en BD y no expone tokens en respuesta ni logs. |
 | **Resend API (Respaldo Opcional)** | `https://api.resend.com/emails` (`emailService.js`) | Respaldo transaccional HTTPS si Brevo falla o no está configurado (`RESEND_API_KEY` / `EMAIL_API_KEY`). | `4000 ms` vía `fetch` HTTPS, logging estructurado sin PII ni credenciales. | Mismo encapsulamiento en servidor Express; cero exposición en frontend o n8n. |
 | **n8n `1.80.3` + Cron GitHub Actions** | `https://solon-capital-n8n.onrender.com` (`workflows-n8n/01..03*.json` + `cron-bccr-diario.yml`) | Desacoplar auditoría de alta (`WF1`), disparo diario BCCR a las `14:00 UTC` / `8:00 a. m.` CST (`WF2`) y trazabilidad de baja (`WF3`). | Autenticación fail-closed con validación `notEmpty` + `equals` sobre `$env.N8N_WEBHOOK_SECRET` y cabecera `X-N8N-Secret`; retención `none` en éxito (`1 h` en error); timeouts `4000 ms` / `10000 ms`. | **Cero PII y cero nodos de correo** en los 3 JSON; `WF1` y `WF3` invocados por `n8nClientService.js`; `WF2` dispara `POST /api/webhooks/n8n/sincronizar-bccr`. |
+
+---
+
+## 3. Cobertura Automatizada Verificada de Agentes e Integraciones
+
+Resultados reales verificados con `cd backend && npm test -- --coverage --detectOpenHandles` (`21/21` suites, `125/125` pruebas aprobadas y `0` *open handles*):
+
+| Módulo | Sentencias | Ramas | Funciones | Líneas | Suite Principal Asociada |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| `motorFinancieroService.js` | `98.47%` | `89.93%` | `100.00%` | `98.36%` | `motorFinanciero.test.js` |
+| `piiMasker.js` | `100.00%` | `96.77%` | `100.00%` | `100.00%` | `piiMasker.test.js` |
+| `comparadorComerciosAgent.js` | `98.57%` | `87.61%` | `95.83%` | `99.35%` | `comparadorFilter.test.js` |
+| `adminService.js` | `100.00%` | `96.15%` | `100.00%` | `100.00%` | `adminService.test.js` |
+| `haciendaService.js` | `98.61%` | `92.00%` | `85.71%` | `100.00%` | `haciendaService.test.js` |
+| `extractorEtiquetasAgent.js` (Agente 1) | `100.00%` | `85.71%` | `100.00%` | `100.00%` | `agentesVisionYReportes.test.js` |
+| `reportesEjecutivosAgent.js` (Agente 7) | `100.00%` | `100.00%` | `100.00%` | `100.00%` | `agentesVisionYReportes.test.js` |
+| `bccrService.js` | `91.45%` | `70.76%` | `63.63%` | `93.85%` | `bccrService.test.js` |
+| `emailService.js` | `84.09%` | `54.87%` | `66.66%` | `88.09%` | `emailService.test.js` y `authRecuperacion.test.js` |

@@ -4,6 +4,22 @@ Todos los cambios notables de este proyecto se documentarán en este archivo sig
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-07
+
+### Added
+- **Bloque 1 Pre-Defensa:** integración principal de **Brevo Transactional Email API v3** vía `fetch` HTTPS (`6000 ms`, sin `nodemailer` ni SMTP) en `backend/src/config/env.js` y `backend/src/services/emailService.js` con respaldo automático en Resend, suite `backend/tests/unit/emailService.test.js` (`6` pruebas) y documentación académica completa en `docs/entregables/` (`anteproyecto-solon-capital.md/.pdf`, `libro-de-marca-v3.md`, `cronograma-proyecto.md` y `documentacion-agentes-y-apis.md`).
+- **Bloque 2 Pre-Defensa:** flujo completo de recuperación de contraseña sin enumeración de usuarios: migración reversible #10 (`20261207000001-tokens-recuperacion-password.js`) y modelo `TokenRecuperacionPassword` (`16` tablas de dominio / `17` en `public`), endpoints `POST /api/auth/olvide-password` y `POST /api/auth/restablecer-password` con hash SHA-256 de 30 minutos y rotación de `token_version`, plantilla HTML de recuperación en `emailService.js`, vistas React `RecuperarPasswordPage.jsx` (`/recuperar-password`) y `RestablecerPasswordPage.jsx` (`/restablecer-password`), baja definitiva global en `PerfilUsuarioPage.jsx` (`/perfil`) para los 4 roles con manejo de `HTTP 409` al último administrador, `LegalPage.jsx` ampliada a 5 secciones bajo la Ley N.º 8968 y límites de IA, paridad i18n en `5` idiomas y suites `backend/tests/integration/authRecuperacion.test.js` (`4` pruebas) y `frontend/src/tests/recuperacionYBajaGlobal.test.jsx` (`4` pruebas).
+- **Bloque 3 Pre-Defensa:** suites unitarias aisladas con mocks en `backend/tests/unit/haciendaService.test.js` (`5` pruebas), `backend/tests/unit/adminService.test.js` (`6` pruebas) y `backend/tests/unit/agentesVisionYReportes.test.js` (`4` pruebas para Agente 1 `extractorEtiquetasAgent.js` y Agente 7 `reportesEjecutivosAgent.js`), alcanzando `21/21` suites y `125/125` pruebas aprobadas en Jest (`adminService.js` `100%` stmts / `96.15%` ramas, `haciendaService.js` `98.61%` stmts / `92%` ramas, `extractorEtiquetasAgent.js` `100%` stmts / `85.71%` ramas, `reportesEjecutivosAgent.js` `100%`) y `9/9` archivos (`55/55` pruebas) en Vitest con compilación Vite (`2,265` módulos).
+
+### Changed
+- Actualizados `README.md`, `docs/entregables/cronograma-proyecto.md`, `docs/entregables/documentacion-agentes-y-apis.md`, `docs/entregables/diagrama-er.md`, `docs/entregables/diccionario-de-datos-3fn.md`, `docs/entregables/anteproyecto-solon-capital.md/.pdf` y `docs/gobernanza/inventario-de-datos.md` (`11` ítems) reflejando el esquema 3FN de `16` tablas de dominio / `10` migraciones y las coberturas verificadas de Bloques 1 a 3.
+
+### Fixed
+- Eliminado de raíz el aviso de *open handles* en Jest al finalizar `npm test` (`--detectOpenHandles` limpio sin `--forceExit`) mediante el mock de `BitacoraAgenteIa.create` en `backend/tests/unit/comparadorFilter.test.js`, evitando conexiones reales al pool PostgreSQL durante pruebas unitarias de degradación del Agente 3.
+
+### Security
+- Endurecidos los 3 workflows `workflows-n8n/01..03*.json` con validación fail-closed `string.notEmpty` + `combinator: "and"` sobre `$env.N8N_WEBHOOK_SECRET` (verificada en `n8nWorkflows.test.js`) y eliminada la contraseña literal en `backend/src/seeders/20261126000004-usuarios-demo-4-roles.js` inyectándola vía `process.env.DEMO_USERS_PASSWORD` sin credenciales estáticas en el repositorio.
+
 ## [1.0.0] - 2026-12-07
 
 ### Added
