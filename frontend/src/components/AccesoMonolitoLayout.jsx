@@ -2,19 +2,22 @@ import { Link } from 'react-router-dom';
 import { Cpu, Lock, Scale } from 'lucide-react';
 import { usePreferencesOpcional } from '../hooks/usePreferences';
 import SolonLogo from './SolonLogo';
+import TransicionPaginaAero from './TransicionPaginaAero';
 
 export default function AccesoMonolitoLayout({
   modo = 'login',
   titulo,
   subtitulo,
   maxWidth = '450px',
+  mostrarSelectorModo = true,
   children,
 }) {
   const { t } = usePreferencesOpcional();
 
   return (
     <div className="monolith-stage">
-      <section className="monolito-card" style={{ maxWidth }}>
+      <TransicionPaginaAero style={{ width: '100%', maxWidth }}>
+        <section className="monolito-card" style={{ maxWidth }}>
         <div
           style={{
             display: 'flex',
@@ -31,14 +34,16 @@ export default function AccesoMonolitoLayout({
           </p>
         </div>
 
-        <nav className="monolith-tabs" aria-label={t('acceso.tabsAria')}>
-          <Link to="/login" className={`monolith-tab ${modo === 'login' ? 'active' : ''}`}>
-            {t('acceso.tabLogin')}
-          </Link>
-          <Link to="/registro" className={`monolith-tab ${modo === 'registro' ? 'active' : ''}`}>
-            {t('acceso.tabRegistro')}
-          </Link>
-        </nav>
+        {mostrarSelectorModo && (
+          <nav className="monolith-tabs" aria-label={t('acceso.tabsAria')}>
+            <Link to="/login" className={`monolith-tab ${modo === 'login' ? 'active' : ''}`}>
+              {t('acceso.tabLogin')}
+            </Link>
+            <Link to="/registro" className={`monolith-tab ${modo === 'registro' ? 'active' : ''}`}>
+              {t('acceso.tabRegistro')}
+            </Link>
+          </nav>
+        )}
 
         {children}
 
@@ -57,6 +62,7 @@ export default function AccesoMonolitoLayout({
           </span>
         </div>
       </section>
+      </TransicionPaginaAero>
     </div>
   );
 }

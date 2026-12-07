@@ -748,17 +748,29 @@ select option {
 
 /* Monolito Orbital (Login y Registro) */
 .monolith-stage {
-  min-height: calc(100vh - 68px);
+  min-height: calc(100vh - var(--navbar-height, 68px));
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1.75rem 1rem 2.25rem 1rem;
+  padding: 2rem 1rem 2.5rem 1rem;
 }
 
 .monolito-card {
   width: 100%;
   border-radius: var(--radius-l);
   padding: 1.65rem 1.75rem 1.35rem 1.75rem;
+}
+
+@media (max-width: 640px), (max-height: 740px) {
+  .monolith-stage {
+    align-items: flex-start;
+    padding-top: 2.25rem;
+    padding-bottom: 2.5rem;
+  }
+
+  .monolito-card {
+    padding: 1.5rem 1.25rem 1.35rem 1.25rem;
+  }
 }
 
 .monolith-tabs {
@@ -845,6 +857,14 @@ select option {
   border-radius: 999px;
   background-color: var(--line);
   transition: background-color 0.22s ease;
+}
+
+.strength-label--vacio {
+  color: #B6C7DD;
+}
+
+:root[data-theme="light"] .strength-label--vacio {
+  color: #334155;
 }
 
 .monolith-guarantees {
@@ -4303,9 +4323,17 @@ html:not([data-daltonismo="ninguno"]) .btn-accion-analisis-eliminar {
 
 .auditoria-filtros-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  grid-template-columns: minmax(210px, 1.85fr) repeat(2, minmax(145px, 1fr)) repeat(2, minmax(148px, 1fr));
   gap: 0.7rem;
   align-items: end;
+}
+
+.auditoria-filtros-grid[data-selectores="3"] {
+  grid-template-columns: minmax(190px, 1.55fr) repeat(3, minmax(128px, 1fr)) repeat(2, minmax(136px, 1fr));
+}
+
+.auditoria-filtros-grid[data-sin-fechas="true"] {
+  grid-template-columns: minmax(220px, 2fr) repeat(auto-fit, minmax(160px, 1fr));
 }
 
 .auditoria-filtro-campo {
@@ -4316,7 +4344,7 @@ html:not([data-daltonismo="ninguno"]) .btn-accion-analisis-eliminar {
 }
 
 .auditoria-filtro-campo--busqueda {
-  grid-column: span 2;
+  grid-column: span 1;
 }
 
 .auditoria-filtro-label {
@@ -4440,7 +4468,25 @@ html:not([data-daltonismo="ninguno"]) .btn-accion-analisis-eliminar {
   font-size: 0.8rem;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 1023px) {
+  .auditoria-filtros-grid,
+  .auditoria-filtros-grid[data-selectores="3"],
+  .auditoria-filtros-grid[data-sin-fechas="true"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .auditoria-filtro-campo--busqueda {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 600px) {
+  .auditoria-filtros-grid,
+  .auditoria-filtros-grid[data-selectores="3"],
+  .auditoria-filtros-grid[data-sin-fechas="true"] {
+    grid-template-columns: 1fr;
+  }
+
   .auditoria-filtro-campo--busqueda {
     grid-column: span 1;
   }
@@ -5232,4 +5278,127 @@ html:not([data-daltonismo="ninguno"]) .btn-accion-analisis-eliminar {
 
 :root[data-theme="light"] .modal-consejo-bienvenida-desc {
   color: #1E293B;
+}
+
+/* Utilidad accesible solo para lectores de pantalla */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Esqueletos aeroespaciales de carga (Mar Egeo / Marmol Pentelico) */
+.esqueleto-aero {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.esqueleto-aero-header {
+  padding: 1.35rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  background-color: #0B1627;
+}
+
+.esqueleto-aero-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 1rem;
+}
+
+.esqueleto-aero-tarjetas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1rem;
+}
+
+.esqueleto-aero-card {
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  background-color: #0B1627;
+}
+
+.esqueleto-aero-tabla {
+  padding: 1.25rem 1.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  background-color: #0B1627;
+}
+
+.esqueleto-aero-fila {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.esqueleto-aero-fila:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.esqueleto-aero-linea {
+  height: 12px;
+  width: 100%;
+  border-radius: var(--radius-pill);
+  background-color: #162844;
+  animation: solonEsqueletoPulso 1.5s ease-in-out infinite;
+}
+
+.esqueleto-aero-linea--titulo {
+  height: 20px;
+  width: 58%;
+}
+
+.esqueleto-aero-linea--media {
+  width: 68%;
+}
+
+.esqueleto-aero-linea--corta {
+  width: 34%;
+}
+
+:root[data-theme="light"] .esqueleto-aero-header,
+:root[data-theme="light"] .esqueleto-aero-card,
+:root[data-theme="light"] .esqueleto-aero-tabla {
+  background-color: #FFFFFF;
+}
+
+:root[data-theme="light"] .esqueleto-aero-linea {
+  background-color: #DCE4F0;
+}
+
+@keyframes solonEsqueletoPulso {
+  0%, 100% {
+    opacity: 0.52;
+  }
+  50% {
+    opacity: 0.94;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .esqueleto-aero-linea {
+    animation: none;
+    opacity: 0.78;
+  }
+}
+
+html[data-reduced-motion="true"] .esqueleto-aero-linea,
+:root[data-reduced-motion="true"] .esqueleto-aero-linea {
+  animation: none;
+  opacity: 0.78;
 }

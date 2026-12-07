@@ -9,8 +9,10 @@ import { useAuth } from '../hooks/useAuth';
 import { usePreferences } from '../hooks/usePreferences';
 import DtiBadge from '../components/DtiBadge';
 import CountUpNumero from '../components/CountUpNumero';
+import EsqueletoAero from '../components/EsqueletoAero';
 import ModalConfirmacionEliminarAnalisis from '../components/ModalConfirmacionEliminarAnalisis';
 import TarjetaRecordatorioConsejo from '../components/TarjetaRecordatorioConsejo';
+import TransicionPaginaAero from '../components/TransicionPaginaAero';
 import {
   emitirEstadoBoveda,
   mapearContextoANivelBoveda,
@@ -362,26 +364,20 @@ export default function DeudorDashboardPage() {
     monedaPrincipal === 'CRC' ? t('panel.sinCuotasColones') : t('panel.sinCuotasDolares');
 
   return (
-    <div className="solon-container solon-page" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-      <AnimatePresence mode="wait">
-        {cargando ? (
-          <motion.div
-            key="panel-cargando"
-            className="surface-aero panel-cargando-estado"
-            role="status"
-            aria-live="polite"
-            initial={movimientoReducido ? false : { opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={movimientoReducido ? undefined : { opacity: 0 }}
-            transition={{ duration: movimientoReducido ? 0 : 0.2 }}
-          >
-            <span className="font-mono" style={{ fontSize: '0.82rem', color: 'var(--gold)', fontWeight: 700 }}>
-              {t('panel.cargandoResumen')}
-            </span>
-            <div className="panel-cargando-linea" aria-hidden="true" />
-            <div className="panel-cargando-linea panel-cargando-linea--corta" aria-hidden="true" />
-          </motion.div>
-        ) : (
+    <>
+      <TransicionPaginaAero className="solon-container solon-page" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+        <AnimatePresence mode="wait" initial={false}>
+          {cargando ? (
+            <motion.div
+              key="panel-cargando"
+              initial={movimientoReducido ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={movimientoReducido ? undefined : { opacity: 0 }}
+              transition={{ duration: movimientoReducido ? 0 : 0.2 }}
+            >
+              <EsqueletoAero variante="panel" etiqueta={t('panel.cargandoResumen')} />
+            </motion.div>
+          ) : (
           <motion.div
             key="panel-contenido"
             className="panel-contenido-stack"
@@ -866,6 +862,7 @@ export default function DeudorDashboardPage() {
           </motion.div>
         )}
       </AnimatePresence>
+      </TransicionPaginaAero>
 
       <ModalConfirmacionEliminarAnalisis
         analisis={analisisAEliminar}
@@ -875,6 +872,6 @@ export default function DeudorDashboardPage() {
         onConfirmar={manejarConfirmarEliminarAnalisis}
         onCerrarExito={() => setExitoEliminacionAnalisis(null)}
       />
-    </div>
+    </>
   );
 }

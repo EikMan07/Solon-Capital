@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { ClipboardCheck } from 'lucide-react';
 import { apiFetch } from '../services/apiClient';
 import { usePreferences } from '../hooks/usePreferences';
 import BarraFiltrosAuditoria from '../components/BarraFiltrosAuditoria';
+import EsqueletoAero from '../components/EsqueletoAero';
 import TarjetaRecordatorioConsejo from '../components/TarjetaRecordatorioConsejo';
+import TransicionPaginaAero from '../components/TransicionPaginaAero';
 import {
   extraerOpcionesUnicas,
   FILTROS_BAJAS_INICIALES,
@@ -124,7 +127,7 @@ export default function AuditorPanelPage() {
   };
 
   return (
-    <div className="solon-container solon-page" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+    <TransicionPaginaAero className="solon-container solon-page" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
       <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
           <ClipboardCheck size={22} style={{ color: 'var(--ac)' }} />
@@ -185,9 +188,17 @@ export default function AuditorPanelPage() {
 
       {error && <div className="alert alert-error">{error}</div>}
 
-      {cargando ? (
-        <p className="field-help">{t('auditoria.cargando')}</p>
-      ) : tab === 'bitacora' ? (
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={cargando ? 'auditoria-cargando' : `auditoria-${tab}`}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -4 }}
+          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+        >
+          {cargando ? (
+            <EsqueletoAero variante="tabla" filas={5} etiqueta={t('auditoria.cargando')} />
+          ) : tab === 'bitacora' ? (
         <div className="auditoria-modulo-stack">
           <BarraFiltrosAuditoria
             idPrefijo="auditoria-bitacora"
@@ -556,6 +567,8 @@ export default function AuditorPanelPage() {
           )}
         </div>
       )}
-    </div>
+        </motion.div>
+      </AnimatePresence>
+    </TransicionPaginaAero>
   );
 }

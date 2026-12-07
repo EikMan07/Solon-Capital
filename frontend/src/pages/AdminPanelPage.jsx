@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { RefreshCw, Settings, Shield, TrendingUp, Users } from 'lucide-react';
 import { apiFetch } from '../services/apiClient';
 import { usePreferences } from '../hooks/usePreferences';
+import EsqueletoAero from '../components/EsqueletoAero';
 import TarjetaRecordatorioConsejo from '../components/TarjetaRecordatorioConsejo';
+import TransicionPaginaAero from '../components/TransicionPaginaAero';
 import { obtenerEtiquetaParametro, obtenerEtiquetaRol } from '../utils/etiquetasI18n';
 import {
   formatearFecha,
@@ -121,7 +124,7 @@ export default function AdminPanelPage() {
   };
 
   return (
-    <div className="solon-container solon-page" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+    <TransicionPaginaAero className="solon-container solon-page" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
       <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
           <Shield size={22} style={{ color: 'var(--gold)' }} />
@@ -161,9 +164,17 @@ export default function AdminPanelPage() {
       {error && <div className="alert alert-error">{error}</div>}
       {mensaje && <div className="alert alert-info">{mensaje}</div>}
 
-      {cargando ? (
-        <p className="field-help">{t('admin.cargando')}</p>
-      ) : tab === 'usuarios' ? (
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={cargando ? 'admin-cargando' : `admin-${tab}`}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -4 }}
+          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+        >
+          {cargando ? (
+            <EsqueletoAero variante="panel" etiqueta={t('admin.cargando')} />
+          ) : tab === 'usuarios' ? (
         <div className="table-wrapper">
           <table className="solon-table">
             <thead>
@@ -316,6 +327,8 @@ export default function AdminPanelPage() {
           )}
         </div>
       )}
-    </div>
+        </motion.div>
+      </AnimatePresence>
+    </TransicionPaginaAero>
   );
 }

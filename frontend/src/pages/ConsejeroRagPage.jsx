@@ -4,6 +4,7 @@ import ReactMarkdown from 'react-markdown';
 import { BookOpen, MessageSquareText, Send } from 'lucide-react';
 import { apiFetch } from '../services/apiClient';
 import { usePreferences } from '../hooks/usePreferences';
+import TransicionPaginaAero from '../components/TransicionPaginaAero';
 
 const COMPONENTES_MARKDOWN = {
   a: ({ href, children }) => (
@@ -45,7 +46,7 @@ export default function ConsejeroRagPage() {
   };
 
   return (
-    <div className="solon-container solon-page" style={{ maxWidth: '880px', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+    <TransicionPaginaAero className="solon-container solon-page" style={{ maxWidth: '880px', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
       <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
           <BookOpen size={22} style={{ color: 'var(--gold)' }} />
@@ -147,6 +148,6 @@ export default function ConsejeroRagPage() {
           )}
         </section>
       )}
-    </div>
+    </TransicionPaginaAero>
   );
 }

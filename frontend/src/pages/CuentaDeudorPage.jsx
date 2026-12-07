@@ -15,9 +15,11 @@ import {
 import { useAuth } from '../hooks/useAuth';
 import { usePreferences } from '../hooks/usePreferences';
 import BarraFiltrosDeudas from '../components/BarraFiltrosDeudas';
+import EsqueletoAero from '../components/EsqueletoAero';
 import ModalBajaCuenta from '../components/ModalBajaCuenta';
 import ModalConfirmacionAccionDeuda from '../components/ModalConfirmacionAccionDeuda';
 import MontoInput from '../components/MontoInput';
+import TransicionPaginaAero from '../components/TransicionPaginaAero';
 import {
   FILTROS_DEUDAS_INICIALES,
   filtrarYOrdenarDeudas,
@@ -635,7 +637,8 @@ export default function CuentaDeudorPage() {
   };
 
   return (
-    <div className="solon-container solon-page" style={{ maxWidth: '940px' }}>
+    <>
+      <TransicionPaginaAero className="solon-container solon-page" style={{ maxWidth: '940px' }}>
       <h1 style={{ margin: '0 0 0.35rem 0', fontSize: 'clamp(1.5rem, 3vw, 2rem)' }}>
         {t('cuenta.titulo')}
       </h1>
@@ -684,16 +687,16 @@ export default function CuentaDeudorPage() {
         </div>
       )}
 
-      <AnimatePresence mode="wait">
+      <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={cargando ? 'cargando' : pestanaActiva}
-          initial={{ opacity: 0, y: 8 }}
+          initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -6 }}
-          transition={{ duration: 0.18, ease: 'easeOut' }}
+          exit={{ opacity: 0, y: -4 }}
+          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
         >
           {cargando ? (
-            <p className="field-help">{t('cuenta.cargando')}</p>
+            <EsqueletoAero variante="panel" etiqueta={t('cuenta.cargando')} />
           ) : pestanaActiva === 'perfil' ? (
             <form onSubmit={guardarPerfil} className="surface-aero" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
           <div className="form-grid">
@@ -1247,6 +1250,7 @@ export default function CuentaDeudorPage() {
       )}
         </motion.div>
       </AnimatePresence>
+      </TransicionPaginaAero>
 
       <ModalConfirmacionAccionDeuda
         abierto={Boolean(confirmacionDeuda)}
@@ -1270,6 +1274,6 @@ export default function CuentaDeudorPage() {
           manejarBajaCompletada(resp);
         }}
       />
-    </div>
+    </>
   );
 }

@@ -25,6 +25,7 @@ import { useAuth } from '../hooks/useAuth';
 import { usePreferences } from '../hooks/usePreferences';
 import DtiBadge from '../components/DtiBadge';
 import DatoPorValidarBadge from '../components/DatoPorValidarBadge';
+import EsqueletoAero from '../components/EsqueletoAero';
 import FormularioConfirmacionEscaneo from '../components/FormularioConfirmacionEscaneo';
 import ModalConfirmacionEliminarAnalisis from '../components/ModalConfirmacionEliminarAnalisis';
 import ModalConsentimientoAsesor from '../components/ModalConsentimientoAsesor';
@@ -40,6 +41,15 @@ import {
   parsearNumeroFormateado,
   tieneValorNumerico,
 } from '../utils/formatters';
+
+function formatearResumenSaludVisible(texto, etiquetaValidacion) {
+  const crudo = String(texto || '').trim();
+  if (!crudo) return '';
+  return crudo
+    .replace(/\n{0,2}Nota de validaci[oó]n:\s*existen referencias marcadas como \[DATO POR VALIDAR\]\.?/gi, '')
+    .replace(/\[DATO POR VALIDAR\]\s*:?/g, `${etiquetaValidacion}:`)
+    .trim();
+}
 
 export default function DetalleAnalisisPage() {
   const { id } = useParams();
@@ -391,45 +401,75 @@ export default function DetalleAnalisisPage() {
     };
   }, []);
 
-  if (cargando) {
-    return (
-      <div className="solon-container solon-page">
-        <p className="field-help">{t('analisis.cargando')}</p>
-      </div>
-    );
-  }
-
-  if (codigoErrorCarga === 403) {
-    return <Error403Page />;
-  }
-
-  if (codigoErrorCarga === 404) {
-    return <Error404Page />;
-  }
-
-  if (!analisis) {
-    return (
-      <div className="solon-container solon-page">
-        <div className="alert alert-error">{errorGeneral || t('analisis.noEncontrado')}</div>
-      </div>
-    );
-  }
-
-  const excedenteNegativo = Number(analisis.excedente_libre_residual) <= 0;
-  const dtiCritico = Number(analisis.dti_porcentaje) > 50;
+  const excedenteNegativo = Number(analisis?.excedente_libre_residual) <= 0;
+  const dtiCritico = Number(analisis?.dti_porcentaje) > 50;
   const tieneProyeccionEscalonada =
-    Boolean(analisis.tiene_tasa_escalonada) &&
-    analisis.proyeccion_escalonada !== null &&
-    analisis.proyeccion_escalonada !== undefined &&
-    tieneValorNumerico(analisis.proyeccion_escalonada.cuota_promocional_mensual) &&
-    tieneValorNumerico(analisis.proyeccion_escalonada.cuota_escalonada_mensual);
-  const etiquetaMonedaTexto = obtenerEtiquetaMoneda(analisis.moneda, t);
+    Boolean(analisis?.tiene_tasa_escalonada) &&
+    analisis?.proyeccion_escalonada !== null &&
+    analisis?.proyeccion_escalonada !== undefined &&
+    tieneValorNumerico(analisis?.proyeccion_escalonada?.cuota_promocional_mensual) &&
+    tieneValorNumerico(analisis?.proyeccion_escalonada?.cuota_escalonada_mensual);
+  const etiquetaMonedaTexto = obtenerEtiquetaMoneda(analisis?.moneda || 'CRC', t);
   const monedaExcedente = normalizarMoneda(
-    analisis.moneda_perfil || usuario?.moneda_preferida || analisis.moneda
+    analisis?.moneda_perfil || usuario?.moneda_preferida || analisis?.moneda || 'CRC'
+  );
+  const resumenSaludVisible = formatearResumenSaludVisible(
+    resumenSalud,
+    t('componentes.datoPorValidar.etiqueta')
   );
 
   return (
-    <div className="solon-container solon-page" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+    <>
+      <AnimatePresence mode="wait" initial={false}>
+        {cargando ? (
+          <motion.div
+            key="detalle-cargando"
+            className="solon-container solon-page"
+            initial={movimientoReducido ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={movimientoReducido ? undefined : { opacity: 0 }}
+            transition={{ duration: movimientoReducido ? 0 : 0.2 }}
+          >
+            <EsqueletoAero variante="detalle" etiqueta={t('analisis.cargando')} />
+          </motion.div>
+        ) : codigoErrorCarga === 403 ? (
+          <motion.div
+            key="detalle-403"
+            initial={movimientoReducido ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: movimientoReducido ? 0 : 0.2 }}
+          >
+            <Error403Page />
+          </motion.div>
+        ) : codigoErrorCarga === 404 ? (
+          <motion.div
+            key="detalle-404"
+            initial={movimientoReducido ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: movimientoReducido ? 0 : 0.2 }}
+          >
+            <Error404Page />
+          </motion.div>
+        ) : !analisis ? (
+          <motion.div
+            key="detalle-vacio"
+            className="solon-container solon-page"
+            initial={movimientoReducido ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: movimientoReducido ? 0 : 0.2 }}
+          >
+            <div className="alert alert-error">{errorGeneral || t('analisis.noEncontrado')}</div>
+          </motion.div>
+        ) : (
+          <motion.div
+            key={`detalle-contenido-${analisis.id}`}
+            className="solon-container solon-page"
+            style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}
+            initial={movimientoReducido ? false : { opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={movimientoReducido ? undefined : { opacity: 0 }}
+            transition={{ duration: movimientoReducido ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
+          >
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem' }}>
         <div>
           <span className="font-mono" style={{ fontSize: '0.78rem', color: 'var(--ac)' }}>
@@ -621,9 +661,9 @@ export default function DetalleAnalisisPage() {
             {t('analisis.saludTitulo')}
           </h3>
           {cargandoSalud ? (
-            <p className="field-help" style={{ margin: 0 }}>{t('analisis.saludCargando')}</p>
+            <EsqueletoAero variante="tabla" filas={2} etiqueta={t('analisis.saludCargando')} />
           ) : (
-            <p style={{ margin: 0, whiteSpace: 'pre-line', fontSize: '0.92rem' }}>{resumenSalud}</p>
+            <p style={{ margin: 0, whiteSpace: 'pre-line', fontSize: '0.92rem' }}>{resumenSaludVisible}</p>
           )}
         </div>
 
@@ -1114,25 +1154,33 @@ export default function DetalleAnalisisPage() {
         </section>
       </div>
 
-      <ModalConsentimientoAsesor
-        abierto={modalAsesorAbierto}
-        analisisId={analisis.id}
-        onCerrar={() => setModalAsesorAbierto(false)}
-        onSolicitar={async (idAnalisis) => {
-          const resp = await solicitarAcompanamientoAsesor(idAnalisis);
-          setCasoAsesoriaCreado(resp.caso);
-          setModalAsesorAbierto(false);
-        }}
-      />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-      <ModalConfirmacionEliminarAnalisis
-        analisis={confirmarEliminar ? analisis : null}
-        procesando={eliminandoAnalisis}
-        eventoExito={exitoEliminacion}
-        onCancelar={() => setConfirmarEliminar(false)}
-        onConfirmar={manejarConfirmarEliminar}
-        onCerrarExito={manejarCerrarExitoEliminar}
-      />
-    </div>
+      {analisis && (
+        <>
+          <ModalConsentimientoAsesor
+            abierto={modalAsesorAbierto}
+            analisisId={analisis.id}
+            onCerrar={() => setModalAsesorAbierto(false)}
+            onSolicitar={async (idAnalisis) => {
+              const resp = await solicitarAcompanamientoAsesor(idAnalisis);
+              setCasoAsesoriaCreado(resp.caso);
+              setModalAsesorAbierto(false);
+            }}
+          />
+
+          <ModalConfirmacionEliminarAnalisis
+            analisis={confirmarEliminar ? analisis : null}
+            procesando={eliminandoAnalisis}
+            eventoExito={exitoEliminacion}
+            onCancelar={() => setConfirmarEliminar(false)}
+            onConfirmar={manejarConfirmarEliminar}
+            onCerrarExito={manejarCerrarExitoEliminar}
+          />
+        </>
+      )}
+    </>
   );
 }

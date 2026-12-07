@@ -242,9 +242,9 @@ describe('Paridad i18n en 5 idiomas y ModalConfirmacionEliminarAnalisis', () => 
     expect(screen.getByText('Healthy')).toBeInTheDocument();
     expect(screen.getByText('Up to 25%')).toBeInTheDocument();
     expect(screen.getByText('Showing 1 of 3 records')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Audit and governance' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Audit and governance' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Technical log without PII' })).toBeInTheDocument();
-    expect(screen.getByText('0 ms')).toBeInTheDocument();
+    expect(await screen.findByText('0 ms')).toBeInTheDocument();
     expect(screen.getByText(/:\d{2}:\d{2}/)).toBeInTheDocument();
     expect(screen.getByText(/Dec/)).toBeInTheDocument();
     expect(screen.getAllByText('Visual offer extractor').length).toBeGreaterThan(0);
@@ -272,9 +272,9 @@ describe('Paridad i18n en 5 idiomas y ModalConfirmacionEliminarAnalisis', () => 
     expect(screen.getByText('危険な過剰債務')).toBeInTheDocument();
     expect(screen.getByText('50%超')).toBeInTheDocument();
     expect(screen.getByText('4 件中 2 件を表示')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '監査とガバナンス' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '監査とガバナンス' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: '個人情報除外ログ' })).toBeInTheDocument();
-    expect(screen.getByText('0 ms')).toBeInTheDocument();
+    expect(await screen.findByText('0 ms')).toBeInTheDocument();
     expect(screen.getByText(/12月/)).toBeInTheDocument();
     expect(screen.getAllByText('オファー画像読取').length).toBeGreaterThan(0);
     expect(screen.getByText('正常完了')).toBeInTheDocument();
@@ -302,7 +302,7 @@ describe('Paridad i18n en 5 idiomas y ModalConfirmacionEliminarAnalisis', () => 
       );
     });
 
-    expect(screen.getByText('US$50,370.80')).toBeInTheDocument();
+    expect(await screen.findByText('US$50,370.80')).toBeInTheDocument();
     expect(screen.getByText('₡21,467.31')).toBeInTheDocument();
     expect(screen.queryByText('US$21,467.31')).not.toBeInTheDocument();
 

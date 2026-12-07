@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
   ArrowRight,
@@ -13,6 +14,8 @@ import {
 import { conversarAsistente, obtenerContextoAsistente } from '../services/asistenteService';
 import { usePreferences } from '../hooks/usePreferences';
 import DtiBadge from '../components/DtiBadge';
+import EsqueletoAero from '../components/EsqueletoAero';
+import TransicionPaginaAero from '../components/TransicionPaginaAero';
 import { formatearMoneda, formatearPorcentaje, tieneValorNumerico } from '../utils/formatters';
 
 function formatearPlantilla(plantilla, valores = {}) {
@@ -296,7 +299,7 @@ export default function AsistenteFinancieroPage() {
   };
 
   return (
-    <div className="solon-container solon-page asistente-layout">
+    <TransicionPaginaAero className="solon-container solon-page asistente-layout">
       <div className="asistente-header">
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
@@ -329,8 +332,27 @@ export default function AsistenteFinancieroPage() {
 
       {errorContexto && <div className="alert alert-error">{errorContexto}</div>}
 
-      {contexto && (
-        <section className="asistente-contexto-grid" aria-label={t('asistente.titulo')}>
+      <AnimatePresence mode="wait" initial={false}>
+        {cargandoContexto && !contexto ? (
+          <motion.div
+            key="asistente-contexto-cargando"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <EsqueletoAero variante="tarjetas" tarjetas={4} etiqueta={t('panel.cargandoResumen')} />
+          </motion.div>
+        ) : contexto ? (
+          <motion.section
+            key="asistente-contexto-listo"
+            className="asistente-contexto-grid"
+            aria-label={t('asistente.titulo')}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          >
           <article className="aero-panel asistente-kpi-card">
             <span className="asistente-kpi-label">{t('asistente.kpiIngreso')}</span>
             <span className="asistente-kpi-valor">
@@ -383,8 +405,9 @@ export default function AsistenteFinancieroPage() {
               />
             </div>
           </article>
-        </section>
-      )}
+          </motion.section>
+        ) : null}
+      </AnimatePresence>
 
       {contexto?.tipo_cambio?.dato_por_validar && (
         <div className="field-help" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
@@ -540,6 +563,6 @@ export default function AsistenteFinancieroPage() {
           </button>
         </form>
       </section>
-    </div>
+    </TransicionPaginaAero>
   );
 }

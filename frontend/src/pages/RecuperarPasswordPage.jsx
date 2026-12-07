@@ -41,6 +41,7 @@ export default function RecuperarPasswordPage() {
       titulo={t('recuperar.titulo')}
       subtitulo={t('recuperar.subtitulo')}
       maxWidth="460px"
+      mostrarSelectorModo={false}
     >
       {error && (
         <div className="alert alert-error" style={{ marginBottom: '0.9rem' }}>

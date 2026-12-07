@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
   Camera,
@@ -22,6 +23,7 @@ import { IDIOMAS_DISPONIBLES } from '../i18n';
 import { eliminarCuentaDefinitiva } from '../services/cuentaService';
 import { comprimirImagenAvatar } from '../utils/imageCompressor';
 import ModalBajaCuenta from '../components/ModalBajaCuenta';
+import TransicionPaginaAero from '../components/TransicionPaginaAero';
 
 const SECCIONES_VALIDAS = new Set(['perfil', 'configuracion', 'accesibilidad']);
 
@@ -214,7 +216,8 @@ export default function PerfilUsuarioPage() {
   ];
 
   return (
-    <div className="solon-container solon-page">
+    <>
+      <TransicionPaginaAero className="solon-container solon-page">
       <div style={{ marginBottom: '1.5rem' }}>
         <h1 style={{ margin: '0 0 0.45rem 0', fontSize: 'clamp(1.6rem, 3vw, 2.15rem)' }}>
           {t('perfil.titulo')}
@@ -261,7 +264,16 @@ export default function PerfilUsuarioPage() {
         </aside>
 
         <section style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-          {seccionActiva === 'perfil' && (
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={`perfil-seccion-${seccionActiva}`}
+              style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            >
+              {seccionActiva === 'perfil' && (
             <div
               className="aero-panel card-spotlight"
               onMouseMove={manejarSpotlight}
@@ -725,8 +737,11 @@ export default function PerfilUsuarioPage() {
               </div>
             </>
           )}
+            </motion.div>
+          </AnimatePresence>
         </section>
       </div>
+      </TransicionPaginaAero>
 
       <ModalBajaCuenta
         abierto={modalBajaAbierto}
@@ -736,6 +751,6 @@ export default function PerfilUsuarioPage() {
           await manejarBajaCompletada();
         }}
       />
-    </div>
+    </>
   );
 }

@@ -6,6 +6,7 @@ import RecuperarPasswordPage from '../pages/RecuperarPasswordPage';
 import RestablecerPasswordPage from '../pages/RestablecerPasswordPage';
 import PerfilUsuarioPage from '../pages/PerfilUsuarioPage';
 import LegalPage from '../pages/LegalPage';
+import EsqueletoAero from '../components/EsqueletoAero';
 import { PreferencesProvider } from '../context/PreferencesContext';
 import { apiFetch } from '../services/apiClient';
 
@@ -59,15 +60,17 @@ afterEach(() => {
 });
 
 describe('Recuperacion de contrasena, baja global en /perfil y LegalPage', () => {
-  test('RecuperarPasswordPage envia solicitud neutra y muestra enlace de regreso a /login', async () => {
+  test('RecuperarPasswordPage envia solicitud neutra, oculta selector de modo y muestra enlace de regreso a /login', async () => {
     const user = userEvent.setup();
-    render(
+    const { container } = render(
       <MemoryRouter initialEntries={['/recuperar-password']}>
         <PreferencesProvider>
           <RecuperarPasswordPage />
         </PreferencesProvider>
       </MemoryRouter>
     );
+
+    expect(container.querySelector('.monolith-tabs')).not.toBeInTheDocument();
 
     const inputCorreo = screen.getByLabelText(/Correo electrónico/i);
     await user.type(inputCorreo, 'persona@solon.test');
@@ -104,13 +107,18 @@ describe('Recuperacion de contrasena, baja global en /perfil y LegalPage', () =>
     cleanup();
 
     const tokenValido = 'a'.repeat(64);
-    render(
+    const { container: resetContainer } = render(
       <MemoryRouter initialEntries={[`/restablecer-password?token=${tokenValido}`]}>
         <PreferencesProvider>
           <RestablecerPasswordPage />
         </PreferencesProvider>
       </MemoryRouter>
     );
+
+    expect(resetContainer.querySelector('.monolith-tabs')).not.toBeInTheDocument();
+    expect(screen.queryByText(/bytes/i)).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Repita la contraseña')).toBeInTheDocument();
+    expect(screen.getByText('Sin ingresar')).toHaveClass('strength-label--vacio');
 
     await user.type(screen.getByLabelText(/^Nueva contraseña$/i), 'NuevaClave#2026');
     await user.type(screen.getByLabelText(/^Confirmar nueva contraseña$/i), 'NuevaClave#2026');
@@ -195,7 +203,28 @@ describe('Recuperacion de contrasena, baja global en /perfil y LegalPage', () =>
     expect(screen.getByText(/4\. Derecho al olvido y baja definitiva bajo Ley N\.º 8968/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: /Términos de uso/i }));
-    expect(screen.getByText(/4\. Uso aceptable de los agentes de inteligencia artificial/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/4\. Uso aceptable de los agentes de inteligencia artificial/i)
+    ).toBeInTheDocument();
     expect(screen.getByText(/5\. Límites de responsabilidad de la inteligencia artificial/i)).toBeInTheDocument();
+  });
+
+  test('EsqueletoAero renderiza role status, aria-busy y las cuatro variantes aeroespaciales', () => {
+    const { rerender, container } = render(<EsqueletoAero variante="panel" etiqueta="Cargando panel" />);
+    const estado = screen.getByRole('status', { name: 'Cargando panel' });
+    expect(estado).toHaveAttribute('aria-busy', 'true');
+    expect(estado).toHaveAttribute('aria-live', 'polite');
+    expect(container.querySelector('.esqueleto-aero-kpi-grid')).toBeInTheDocument();
+    expect(container.querySelector('.esqueleto-aero-tabla')).toBeInTheDocument();
+
+    rerender(<EsqueletoAero variante="detalle" etiqueta="Cargando detalle" />);
+    expect(screen.getByRole('status', { name: 'Cargando detalle' })).toBeInTheDocument();
+    expect(container.querySelector('.esqueleto-aero--detalle')).toBeInTheDocument();
+
+    rerender(<EsqueletoAero variante="tabla" filas={3} etiqueta="Cargando tabla" />);
+    expect(container.querySelectorAll('.esqueleto-aero-fila')).toHaveLength(3);
+
+    rerender(<EsqueletoAero variante="tarjetas" tarjetas={2} etiqueta="Cargando tarjetas" />);
+    expect(container.querySelectorAll('.esqueleto-aero-tarjetas .esqueleto-aero-card')).toHaveLength(2);
   });
 });

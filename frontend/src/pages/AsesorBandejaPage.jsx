@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Briefcase, Eraser, Maximize2, Minimize2, Send, Sparkles } from 'lucide-react';
 import { apiFetch } from '../services/apiClient';
 import { generarBorradorIaCaso } from '../services/asesoriaService';
 import { usePreferences } from '../hooks/usePreferences';
 import DtiBadge from '../components/DtiBadge';
+import EsqueletoAero from '../components/EsqueletoAero';
 import TarjetaRecordatorioConsejo from '../components/TarjetaRecordatorioConsejo';
+import TransicionPaginaAero from '../components/TransicionPaginaAero';
 import { obtenerEtiquetaEstadoAsesoria } from '../utils/etiquetasI18n';
 import {
   formatearFecha,
@@ -163,7 +166,7 @@ export default function AsesorBandejaPage() {
   };
 
   return (
-    <div className="solon-container solon-page" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+    <TransicionPaginaAero className="solon-container solon-page" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
       <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
           <Briefcase size={22} style={{ color: 'var(--gold)' }} />
@@ -186,9 +189,17 @@ export default function AsesorBandejaPage() {
         t={t}
       />
 
-      {cargando ? (
-        <p className="field-help">{t('asesor.cargando')}</p>
-      ) : casos.length === 0 ? (
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={cargando ? 'asesor-cargando' : 'asesor-contenido'}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -4 }}
+          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+        >
+          {cargando ? (
+            <EsqueletoAero variante="tarjetas" tarjetas={3} etiqueta={t('asesor.cargando')} />
+          ) : casos.length === 0 ? (
         <div className="surface-1" style={{ padding: '2rem', textAlign: 'center' }}>
           <p style={{ margin: 0, color: 'var(--mu)' }}>
             {t('asesor.vacio')}
@@ -389,6 +400,8 @@ export default function AsesorBandejaPage() {
           )}
         </div>
       )}
-    </div>
+        </motion.div>
+      </AnimatePresence>
+    </TransicionPaginaAero>
   );
 }

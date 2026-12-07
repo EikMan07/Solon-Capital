@@ -7,6 +7,7 @@ import { usePreferences } from '../hooks/usePreferences';
 import { comprimirImagenEtiqueta } from '../utils/imageCompressor';
 import { tieneValorNumerico } from '../utils/formatters';
 import FormularioConfirmacionEscaneo from '../components/FormularioConfirmacionEscaneo';
+import TransicionPaginaAero from '../components/TransicionPaginaAero';
 
 export default function EscanerCreditoPage() {
   const { usuario } = useAuth();
@@ -115,7 +116,7 @@ export default function EscanerCreditoPage() {
   };
 
   return (
-    <div className="solon-container solon-page" style={{ maxWidth: '920px', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+    <TransicionPaginaAero className="solon-container solon-page" style={{ maxWidth: '920px', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
       <div>
         <span className="font-mono" style={{ fontSize: '0.78rem', color: 'var(--gold)', fontWeight: 700 }}>
           {t('escaner.eyebrow')}
@@ -259,6 +260,6 @@ export default function EscanerCreditoPage() {
           />
         </section>
       )}
-    </div>
+    </TransicionPaginaAero>
   );
 }

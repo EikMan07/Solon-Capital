@@ -30,7 +30,11 @@ export default function BarraFiltrosAuditoria({
       className="auditoria-filtros-bar"
       aria-label={t('auditoria.filtros.etiquetaBarra')}
     >
-      <div className="auditoria-filtros-grid">
+      <div
+        className="auditoria-filtros-grid"
+        data-selectores={String(selectores.length)}
+        data-sin-fechas={onFechaDesdeChange || onFechaHastaChange ? 'false' : 'true'}
+      >
         <div className="auditoria-filtro-campo auditoria-filtro-campo--busqueda">
           <label className="auditoria-filtro-label" htmlFor={`${idPrefijo}-busqueda`}>
             {t('auditoria.filtros.buscarEtiqueta')}

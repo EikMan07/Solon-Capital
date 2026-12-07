@@ -82,6 +82,7 @@ export default function RestablecerPasswordPage() {
       titulo={t('restablecer.titulo')}
       subtitulo={t('restablecer.subtitulo')}
       maxWidth="460px"
+      mostrarSelectorModo={false}
     >
       {error && (
         <div className="alert alert-error" style={{ marginBottom: '0.9rem' }}>
@@ -157,7 +158,14 @@ export default function RestablecerPasswordPage() {
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
               <span className="field-help">{t('registro.passwordAyuda')}</span>
-              <span className="font-mono" style={{ fontSize: '0.75rem', fontWeight: 700, color: fortaleza.color }}>
+              <span
+                className={`font-mono ${fortaleza.nivel === 0 ? 'strength-label--vacio' : ''}`}
+                style={{
+                  fontSize: '0.75rem',
+                  fontWeight: 700,
+                  ...(fortaleza.nivel > 0 ? { color: fortaleza.color } : {}),
+                }}
+              >
                 {t(fortaleza.claveEtiqueta)}
               </span>
             </div>
