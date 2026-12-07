@@ -1,8 +1,9 @@
 'use strict';
 
 const { getEnv } = require('../config/env');
-const { enmascararPii } = require('../utils/piiMasker');
 
+const BREVO_ENDPOINT = 'https://api.brevo.com/v3/smtp/email';
+const TIMEOUT_BREVO_MS = 6000;
 const RESEND_ENDPOINT = 'https://api.resend.com/emails';
 const TIMEOUT_RESEND_MS = 4000;
 
@@ -32,17 +33,104 @@ function envolverHtmlCorreo(titulo, contenidoHtml) {
 </html>`;
 }
 
-async function enviarCorreoResend({ to, subject, html }) {
-  const apiKey = process.env.EMAIL_API_KEY;
-  if (!apiKey) {
-    return { enviado: false, motivo: 'EMAIL_API_KEY_NO_CONFIGURADA' };
+function obtenerConfigCorreo() {
+  let envValidado = {};
+  try {
+    envValidado = getEnv() || {};
+  } catch (_err) {
+    envValidado = {};
   }
 
-  let env;
+  const leerEnv = (clave, respaldo = '') =>
+    process.env[clave] !== undefined ? process.env[clave] : (envValidado[clave] ?? respaldo);
+
+  const brevoApiKey = String(leerEnv('BREVO_API_KEY', '')).trim();
+  const brevoSenderEmail = String(leerEnv('BREVO_SENDER_EMAIL', '')).trim();
+  const brevoSenderName = String(leerEnv('BREVO_SENDER_NAME', '')).trim() || 'Solon Capital';
+  const tieneResendEnProcess =
+    process.env.RESEND_API_KEY !== undefined || process.env.EMAIL_API_KEY !== undefined;
+  const resendApiKey = String(
+    tieneResendEnProcess
+      ? process.env.RESEND_API_KEY || process.env.EMAIL_API_KEY || ''
+      : envValidado.RESEND_API_KEY || envValidado.EMAIL_API_KEY || ''
+  ).trim();
+  const emailFromExplicito = String(leerEnv('EMAIL_FROM', '')).trim();
+  const emailFrom =
+    emailFromExplicito || (brevoSenderEmail ? `${brevoSenderName} <${brevoSenderEmail}>` : '');
+
+  return {
+    brevoApiKey,
+    brevoSenderEmail,
+    brevoSenderName,
+    resendApiKey,
+    emailFrom,
+  };
+}
+
+async function enviarViaBrevo({ para, asunto, html, tipo = 'transaccional' }) {
+  const { brevoApiKey, brevoSenderEmail, brevoSenderName } = obtenerConfigCorreo();
+  if (!brevoApiKey || !brevoSenderEmail) {
+    return { enviado: false, proveedor: 'brevo', motivo: 'BREVO_NO_CONFIGURADO' };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_BREVO_MS);
+
   try {
-    env = getEnv();
+    const response = await fetch(BREVO_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'api-key': brevoApiKey,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        sender: { name: brevoSenderName, email: brevoSenderEmail },
+        to: [{ email: para }],
+        subject: asunto,
+        htmlContent: html,
+      }),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      console.warn('[EmailService] Rechazo HTTP de proveedor', {
+        proveedor: 'brevo',
+        tipo,
+        status: response.status,
+      });
+      return {
+        enviado: false,
+        proveedor: 'brevo',
+        status: response.status,
+        motivo: 'BREVO_HTTP_ERROR',
+      };
+    }
+
+    const data = await response.json().catch(() => ({}));
+    return {
+      enviado: true,
+      proveedor: 'brevo',
+      id: data?.messageId || data?.id || null,
+    };
   } catch (err) {
-    return { enviado: false, motivo: 'ENTORNO_NO_VALIDADO' };
+    const motivo = err?.name === 'AbortError' ? 'BREVO_TIMEOUT' : 'BREVO_RED_ERROR';
+    console.warn('[EmailService] Fallo de envio de correo', {
+      proveedor: 'brevo',
+      tipo,
+      motivo,
+      error: err?.name || 'Error',
+    });
+    return { enviado: false, proveedor: 'brevo', motivo };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function enviarViaResend({ para, asunto, html, tipo = 'transaccional' }) {
+  const { resendApiKey, emailFrom } = obtenerConfigCorreo();
+  if (!resendApiKey || !emailFrom) {
+    return { enviado: false, proveedor: 'resend', motivo: 'RESEND_NO_CONFIGURADO' };
   }
 
   const controller = new AbortController();
@@ -52,31 +140,74 @@ async function enviarCorreoResend({ to, subject, html }) {
     const response = await fetch(RESEND_ENDPOINT, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${env.EMAIL_API_KEY}`,
+        Authorization: `Bearer ${resendApiKey}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        from: env.EMAIL_FROM,
-        to: [to],
-        subject,
+        from: emailFrom,
+        to: [para],
+        subject: asunto,
         html,
       }),
       signal: controller.signal,
     });
 
     if (!response.ok) {
-      return { enviado: false, status: response.status, motivo: 'RESEND_HTTP_ERROR' };
+      console.warn('[EmailService] Rechazo HTTP de proveedor', {
+        proveedor: 'resend',
+        tipo,
+        status: response.status,
+      });
+      return {
+        enviado: false,
+        proveedor: 'resend',
+        status: response.status,
+        motivo: 'RESEND_HTTP_ERROR',
+      };
     }
 
-    const data = await response.json();
-    return { enviado: true, id: data?.id || null };
+    const data = await response.json().catch(() => ({}));
+    return {
+      enviado: true,
+      proveedor: 'resend',
+      id: data?.id || null,
+    };
   } catch (err) {
     const motivo = err?.name === 'AbortError' ? 'RESEND_TIMEOUT' : 'RESEND_RED_ERROR';
-    console.warn('[EmailService] Envio diferido no completado:', enmascararPii(err?.message || motivo));
-    return { enviado: false, motivo };
+    console.warn('[EmailService] Fallo de envio de correo', {
+      proveedor: 'resend',
+      tipo,
+      motivo,
+      error: err?.name || 'Error',
+    });
+    return { enviado: false, proveedor: 'resend', motivo };
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function enviarCorreoHtml({ para, asunto, html, tipo = 'transaccional' }) {
+  const { brevoApiKey, brevoSenderEmail, resendApiKey, emailFrom } = obtenerConfigCorreo();
+  const tieneBrevo = Boolean(brevoApiKey && brevoSenderEmail);
+  const tieneResend = Boolean(resendApiKey && emailFrom);
+
+  if (tieneBrevo) {
+    const resBrevo = await enviarViaBrevo({ para, asunto, html, tipo });
+    if (resBrevo.enviado || !tieneResend) {
+      return resBrevo;
+    }
+    return enviarViaResend({ para, asunto, html, tipo });
+  }
+
+  if (tieneResend) {
+    return enviarViaResend({ para, asunto, html, tipo });
+  }
+
+  return {
+    enviado: false,
+    proveedor: 'ninguno',
+    motivo: 'PROVEEDOR_CORREO_NO_CONFIGURADO',
+  };
 }
 
 async function enviarCorreoBienvenida(email, nombre) {
@@ -89,10 +220,11 @@ async function enviarCorreoBienvenida(email, nombre) {
      <p>Puedes revisar tu capacidad real de pago, analizar cuotas y gestionar tus preferencias de privacidad en cualquier momento.</p>`
   );
 
-  return enviarCorreoResend({
-    to: email,
-    subject: 'Bienvenido a Solón Capital',
+  return enviarCorreoHtml({
+    para: email,
+    asunto: 'Bienvenido a Solón Capital',
     html,
+    tipo: 'bienvenida',
   });
 }
 
@@ -105,10 +237,11 @@ async function enviarCorreoConfirmacionBaja(email, nombre) {
      <p>Confirmamos que tu cuenta y tus datos personales fueron eliminados y anonimizados en <strong>Solón Capital</strong> conforme al derecho de supresión de la Ley N.º 8968.</p>`
   );
 
-  return enviarCorreoResend({
-    to: email,
-    subject: 'Confirmación de baja definitiva - Solón Capital',
+  return enviarCorreoHtml({
+    para: email,
+    asunto: 'Confirmación de baja definitiva - Solón Capital',
     html,
+    tipo: 'baja_ley8968',
   });
 }
 
@@ -128,16 +261,22 @@ async function enviarAlertaCambiaria(email, nombre, { fecha, compra_usd, venta_u
      <p>Si posees obligaciones activas en dólares y recibes ingresos en colones, te recomendamos revisar tu capacidad de pago proyectada.</p>`
   );
 
-  return enviarCorreoResend({
-    to: email,
-    subject: 'Alerta de variación cambiaria BCCR - Solón Capital',
+  return enviarCorreoHtml({
+    para: email,
+    asunto: 'Alerta de variación cambiaria BCCR - Solón Capital',
     html,
+    tipo: 'alerta_cambiaria',
   });
 }
 
 module.exports = {
+  enviarCorreoHtml,
+  enviarViaBrevo,
+  enviarViaResend,
   enviarCorreoBienvenida,
   enviarCorreoConfirmacionBaja,
+  enviarConfirmacionBaja: enviarCorreoConfirmacionBaja,
   enviarAlertaCambiaria,
+  TIMEOUT_BREVO_MS,
   TIMEOUT_RESEND_MS,
 };

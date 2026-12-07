@@ -26,6 +26,16 @@
           },
           "conditions": [
             {
+              "id": "wf2-cond-secret-not-empty",
+              "leftValue": "={{ $env.N8N_WEBHOOK_SECRET }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
               "id": "wf2-cond-secret",
               "leftValue": "={{ $json.headers['x-n8n-secret'] }}",
               "rightValue": "={{ $env.N8N_WEBHOOK_SECRET }}",

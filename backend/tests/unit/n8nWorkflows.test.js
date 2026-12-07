@@ -56,6 +56,36 @@ describe('Contratos n8n sin PII, Docker Compose y Cron GitHub Actions (Fase 4)',
     }
   });
 
+  test('Los 3 workflows exigen notEmpty sobre $env.N8N_WEBHOOK_SECRET con combinador and (fail-closed)', () => {
+    for (const archivo of WORKFLOW_FILES) {
+      const wf = JSON.parse(fs.readFileSync(path.join(WORKFLOWS_DIR, archivo), 'utf8'));
+      const nodoIf = wf.nodes.find((n) => n.name === 'Validar X-N8N-Secret' && n.type === 'n8n-nodes-base.if');
+      expect(nodoIf).toBeDefined();
+
+      const conditionsObj = nodoIf.parameters?.conditions;
+      expect(conditionsObj?.combinator).toBe('and');
+      expect(Array.isArray(conditionsObj?.conditions)).toBe(true);
+      expect(conditionsObj.conditions.length).toBeGreaterThanOrEqual(2);
+
+      const condNotEmpty = conditionsObj.conditions.find(
+        (c) =>
+          c.leftValue === '={{ $env.N8N_WEBHOOK_SECRET }}' &&
+          c.operator?.type === 'string' &&
+          c.operator?.operation === 'notEmpty'
+      );
+      expect(condNotEmpty).toBeDefined();
+
+      const condEquals = conditionsObj.conditions.find(
+        (c) =>
+          c.leftValue === "={{ $json.headers['x-n8n-secret'] }}" &&
+          c.rightValue === '={{ $env.N8N_WEBHOOK_SECRET }}' &&
+          c.operator?.type === 'string' &&
+          c.operator?.operation === 'equals'
+      );
+      expect(condEquals).toBeDefined();
+    }
+  });
+
   test('WF2 apunta exactamente a /api/webhooks/n8n/sincronizar-bccr y cumple webhookSchemas.js', () => {
     const wf2 = JSON.parse(
       fs.readFileSync(path.join(WORKFLOWS_DIR, '02-sincronizacion-bccr-alerta.json'), 'utf8')

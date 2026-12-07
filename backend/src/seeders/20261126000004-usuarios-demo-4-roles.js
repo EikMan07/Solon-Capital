@@ -14,7 +14,13 @@ module.exports = {
     }
 
     const now = new Date();
-    const demoHash = await bcrypt.hash('SolonDemo#2026', SALT_ROUNDS);
+    const demoPassword = String(process.env.DEMO_USERS_PASSWORD || '').trim();
+    if (demoPassword.length < 8) {
+      throw new Error(
+        'DEMO_USERS_PASSWORD es obligatoria (minimo 8 caracteres) para ejecutar el seeder demo de desarrollo.'
+      );
+    }
+    const demoHash = await bcrypt.hash(demoPassword, SALT_ROUNDS);
 
     const usuarios = [
       {

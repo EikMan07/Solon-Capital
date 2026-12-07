@@ -47,8 +47,12 @@ const envSchema = z.object({
   N8N_WEBHOOK_SECRET: z.string().min(16, 'N8N_WEBHOOK_SECRET debe tener al menos 16 caracteres'),
   N8N_WF1_URL: z.string().url('N8N_WF1_URL debe ser una URL valida'),
   N8N_WF3_URL: z.string().url('N8N_WF3_URL debe ser una URL valida'),
-  EMAIL_API_KEY: z.string().min(1, 'EMAIL_API_KEY es obligatoria'),
-  EMAIL_FROM: z.string().min(3, 'EMAIL_FROM es obligatorio'),
+  BREVO_API_KEY: z.string().trim().optional().default(''),
+  BREVO_SENDER_EMAIL: z.union([z.string().trim().email('BREVO_SENDER_EMAIL debe ser un correo valido'), z.literal('')]).optional().default(''),
+  BREVO_SENDER_NAME: z.string().trim().optional().default('Solon Capital'),
+  RESEND_API_KEY: z.string().trim().optional().default(''),
+  EMAIL_API_KEY: z.string().trim().optional().default(''),
+  EMAIL_FROM: z.string().trim().optional().default(''),
 }).superRefine((data, ctx) => {
   if (data.NODE_ENV === 'production' && !data.COOKIE_SECURE) {
     ctx.addIssue({
