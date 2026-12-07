@@ -7,7 +7,7 @@ Esta carpeta aloja la capa de automatización asíncrona de **Solón Capital** e
 ## Principios de Privacidad y Seguridad (ADR-0003 y Ley N.º 8968)
 
 - **Cero PII en n8n**: Express envía todos los correos transaccionales directamente mediante **Resend API HTTPS (puerto 443)**. Ninguno de los tres workflows recibe, procesa ni almacena direcciones de correo electrónico, nombres personales, teléfonos, cédulas físicas ni detalles individuales de deudas.
-- **Retención mínima por diseño**: los tres flujos y el contenedor están configurados con `EXECUTIONS_DATA_SAVE_ON_SUCCESS=none` (`saveDataSuccessExecution: "none"`), `EXECUTIONS_DATA_SAVE_ON_ERROR=all`, `EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS=false`, `EXECUTIONS_DATA_PRUNE=true` y `EXECUTIONS_DATA_MAX_AGE=1` (retención máxima de 1 hora para diagnósticos de error).
+- **Retención mínima por diseño con trazabilidad auditada**: los tres flujos y el contenedor están configurados con `EXECUTIONS_DATA_SAVE_ON_SUCCESS=all` (`saveDataSuccessExecution: "all"`), `EXECUTIONS_DATA_SAVE_ON_ERROR=all`, `EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS=false`, `EXECUTIONS_DATA_PRUNE=true` y `EXECUTIONS_DATA_MAX_AGE=1` (purga automática después de 1 hora). Al existir **cero PII** en todas las entradas y salidas, se habilita la verificación en la pestaña `Executions` sin comprometer la privacidad.
 - **Autenticación máquina-a-máquina**: cada webhook verifica en tiempo de ejecución mediante un nodo condicional estricto que la cabecera HTTP `X-N8N-Secret` coincida exactamente con la variable de entorno `N8N_WEBHOOK_SECRET`. Si falta o no coincide, el flujo responde inmediatamente con HTTP `401` (`{"error":"UNAUTHORIZED_WEBHOOK"}`).
 
 ---
@@ -240,7 +240,7 @@ Desplegado como Web Service Docker en **Render (Oregon US West)** con la imagen 
 - **URL pública verificada:** `https://solon-capital-n8n.onrender.com`
 - **Health check:** `GET https://solon-capital-n8n.onrender.com/healthz` (`200 {"status":"ok"}`)
 - **Base de datos:** **Supabase PostgreSQL** mediante **Session Pooler IPv4 (`:5432`)** sobre el esquema aislado `DB_POSTGRESDB_SCHEMA=n8n`
-- **Variables de operación y privacidad:** las definidas en `workflows-n8n/.env.example` con `BACKEND_URL=https://solon-capital-api.onrender.com`, `EXECUTIONS_DATA_SAVE_ON_SUCCESS=none`, `EXECUTIONS_DATA_PRUNE=true`, `EXECUTIONS_DATA_MAX_AGE=1` y `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`
+- **Variables de operación y privacidad:** las definidas en `workflows-n8n/.env.example` con `BACKEND_URL=https://solon-capital-api.onrender.com`, `EXECUTIONS_DATA_SAVE_ON_SUCCESS=all`, `EXECUTIONS_DATA_PRUNE=true`, `EXECUTIONS_DATA_MAX_AGE=1` y `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`
 - **Nota operativa:** en el plan gratuito de Render, el servicio puede requerir entre **30 y 50 segundos** de arranque en frío tras un periodo de inactividad.
 
 ### 4. Importar y activar los 3 workflows
@@ -273,15 +273,15 @@ En la interfaz web de n8n (`https://solon-capital-n8n.onrender.com`, opción `Im
 - **`Production URL` (`/webhook/...`)**: corresponde a los flujos activos/publicados que escuchan continuamente en segundo plano (por ejemplo `http://localhost:5678/webhook/solon-onboarding`). Es la ruta que utilizan Express y GitHub Actions.
 - **`Test URL` (`/webhook-test/...`)**: se activa únicamente durante una corrida manual al pulsar `Execute workflow` / `Listen for test event` dentro del editor visual de n8n (por ejemplo `http://localhost:5678/webhook-test/solon-bccr-diario`) y muestra el paso de datos nodo por nodo en pantalla.
 
-### Por qué la pestaña `Executions` aparece vacía por diseño
+### Trazabilidad efímera en `Executions` sin PII y purga automática
 
-Por cumplimiento estricto de la **Ley N.º 8968** y **ADR-0003**, los tres archivos JSON definen `"saveDataSuccessExecution": "none"` (respaldado por `EXECUTIONS_DATA_SAVE_ON_SUCCESS=none` en Docker). Por ello, las corridas exitosas responden `200` pero no dejan historial en `Executions`.
+Por cumplimiento de la **Ley N.º 8968** y **ADR-0003**, los tres archivos JSON definen `"saveDataSuccessExecution": "all"` respaldado por `EXECUTIONS_DATA_SAVE_ON_SUCCESS=all`, `EXECUTIONS_DATA_PRUNE=true` y `EXECUTIONS_DATA_MAX_AGE=1` en Docker Compose. Esto permite inspeccionar cada ejecución exitosa en la pestaña `Executions` de n8n únicamente con metadatos técnicos sin datos personales (`rol`, `fecha`, tasas agregadas o `hash_anonimo`), purgados automáticamente al cabo de **1 hora**.
 
-Si durante una demostración académica necesitas inspeccionar temporalmente el historial en `Executions`:
+Para validar la trazabilidad en cualquier corrida:
 
-1. Abre el flujo en n8n, ve a **Settings** y cambia `Save successful production executions` a `Save`.
-2. Ejecuta la prueba y revisa la traza limpia sin PII en `Executions`.
-3. Al finalizar la demostración, regresa el ajuste obligatoriamente a **`Do not save`** (`none`) para mantener la política de retención cero.
+1. Dispara el webhook correspondiente (por ejemplo `POST /webhook/solon-onboarding` o `POST /webhook/solon-bccr-diario`).
+2. Abre la pestaña **Executions** del flujo en n8n y verifica la entrada registrada con cero datos personales.
+3. Transcurrida **1 hora** (`EXECUTIONS_DATA_MAX_AGE=1`), la tarea de limpieza automática (`EXECUTIONS_DATA_PRUNE=true`) elimina las ejecuciones vencidas.
 
 ### Pruebas reproducibles en local (reemplaza `<N8N_WEBHOOK_SECRET>` por tu secreto local)
 

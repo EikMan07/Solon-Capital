@@ -213,16 +213,16 @@ async function enviarCorreoHtml({ para, asunto, html, tipo = 'transaccional' }) 
 async function enviarCorreoBienvenida(email, nombre) {
   const nombreSeguro = escaparHtml(nombre || 'Usuario');
   const html = envolverHtmlCorreo(
-    'Bienvenido a Solón Capital',
-    `<h2 style="color: #0F2942; margin-top: 0;">Bienvenido a Solón Capital</h2>
+    'Su cuenta en Solón Capital está lista',
+    `<h2 style="color: #0F2942; margin-top: 0;">Su cuenta en Solón Capital está lista</h2>
      <p>Hola ${nombreSeguro},</p>
-     <p>Tu cuenta en <strong>Solón Capital</strong> fue creada correctamente bajo tu consentimiento expreso conforme a la Ley N.º 8968 de Costa Rica.</p>
-     <p>Puedes revisar tu capacidad real de pago, analizar cuotas y gestionar tus preferencias de privacidad en cualquier momento.</p>`
+     <p>Su cuenta en <strong>Solón Capital</strong> fue creada correctamente bajo su consentimiento expreso conforme a la Ley N.º 8968 de Costa Rica.</p>
+     <p>Desde su panel puede revisar su capacidad real de pago, analizar ofertas comerciales y gestionar sus preferencias de privacidad en cualquier momento.</p>`
   );
 
   return enviarCorreoHtml({
     para: email,
-    asunto: 'Bienvenido a Solón Capital',
+    asunto: 'Su cuenta en Solón Capital está lista',
     html,
     tipo: 'bienvenida',
   });
@@ -234,7 +234,7 @@ async function enviarCorreoConfirmacionBaja(email, nombre) {
     'Confirmación de baja definitiva - Solón Capital',
     `<h2 style="color: #0F2942; margin-top: 0;">Confirmación de eliminación de cuenta</h2>
      <p>Hola ${nombreSeguro},</p>
-     <p>Confirmamos que tu cuenta y tus datos personales fueron eliminados y anonimizados en <strong>Solón Capital</strong> conforme al derecho de supresión de la Ley N.º 8968.</p>`
+     <p>Confirmamos que su cuenta y sus datos personales fueron eliminados y anonimizados en <strong>Solón Capital</strong> conforme al derecho de supresión de la Ley N.º 8968.</p>`
   );
 
   return enviarCorreoHtml({
@@ -258,7 +258,7 @@ async function enviarAlertaCambiaria(email, nombre, { fecha, compra_usd, venta_u
      <p>Hola ${nombreSeguro},</p>
      <p>El tipo de cambio de venta del dólar (USD) registrado por el BCCR el <strong>${fechaSegura}</strong> presentó una variación de <strong>${variacionFormateada}%</strong>.</p>
      <p>Compra USD: <strong>${compraFormateada} CRC</strong> | Venta USD: <strong>${ventaFormateada} CRC</strong>.</p>
-     <p>Si posees obligaciones activas en dólares y recibes ingresos en colones, te recomendamos revisar tu capacidad de pago proyectada.</p>`
+     <p>Si posee obligaciones activas en dólares y recibe ingresos en colones, le recomendamos revisar su capacidad de pago proyectada.</p>`
   );
 
   return enviarCorreoHtml({
@@ -279,24 +279,24 @@ async function enviarCorreoRecuperacionPassword({
   const enlaceSeguro = escaparHtml(enlaceRecuperacion);
   const minutos = Number.isFinite(Number(minutosExpiracion)) ? Number(minutosExpiracion) : 30;
   const html = envolverHtmlCorreo(
-    'Restablece tu contraseña - Solón Capital',
+    'Restablecer contraseña - Solón Capital',
     `<h2 style="color: #0F2942; margin-top: 0;">Solicitud de restablecimiento de contraseña</h2>
      <p>Hola ${nombreSeguro},</p>
-     <p>Recibimos una solicitud para definir una nueva contraseña en tu cuenta de <strong>Solón Capital</strong>.</p>
+     <p>Recibimos una solicitud para definir una nueva contraseña en su cuenta de <strong>Solón Capital</strong>.</p>
      <p style="margin: 22px 0;">
-       <a href="${enlaceSeguro}" style="display: inline-block; background-color: #0F2942; color: #E0B354; text-decoration: none; font-weight: 700; padding: 12px 20px; border-radius: 8px; border: 1px solid #C99A3B;">
+       <a href="${enlaceSeguro}" style="display: inline-block; background-color: #E0B354; color: #07111F; text-decoration: none; font-weight: 700; padding: 12px 20px; border-radius: 8px; border: 1px solid #C99A3B;">
          Restablecer contraseña
        </a>
      </p>
-     <p>Si el botón no abre en tu navegador, copia y pega este enlace:</p>
+     <p>Si el botón no abre en su navegador, copie y pegue este enlace:</p>
      <p style="word-break: break-all; font-size: 13px; color: #1B5E8A;">${enlaceSeguro}</p>
      <p>Este enlace vence en <strong>${minutos} minutos</strong> y solo puede utilizarse una vez.</p>
-     <p style="font-size: 13px; color: #4B607A;">Si no solicitaste este cambio, puedes ignorar este mensaje de forma segura; tu contraseña actual no será modificada.</p>`
+     <p style="font-size: 13px; color: #4B607A;">Si no solicitó este cambio, puede ignorar este mensaje de forma segura; su contraseña actual no será modificada.</p>`
   );
 
   return enviarCorreoHtml({
     para,
-    asunto: 'Restablece tu contraseña - Solón Capital',
+    asunto: 'Restablecer contraseña - Solón Capital',
     html,
     tipo: 'recuperacion_password',
   });

@@ -196,4 +196,50 @@ describe('emailService — Brevo API v3 principal y respaldo Resend sin PII ni s
     expect(logsSerializados).not.toContain(destinatarioPrueba);
     expect(logsSerializados).not.toContain(brevoKeyPrueba);
   });
+
+  test('Los cuatro correos usan usted formal, bienvenida unisex, ordinal N.º y boton Oro Atico de alto contraste', async () => {
+    process.env.BREVO_API_KEY = 'xkeysib-prueba-tono';
+    process.env.BREVO_SENDER_EMAIL = 'notificaciones@solon.test';
+    process.env.RESEND_API_KEY = '';
+    process.env.EMAIL_API_KEY = '';
+
+    const enviados = [];
+    global.fetch = jest.fn(async (_url, opciones) => {
+      enviados.push(JSON.parse(opciones.body));
+      return {
+        ok: true,
+        status: 201,
+        json: async () => ({ messageId: '<msg@solon.test>' }),
+      };
+    });
+
+    await emailService.enviarCorreoBienvenida('u@solon.test', 'Camila');
+    await emailService.enviarCorreoConfirmacionBaja('u@solon.test', 'Camila');
+    await emailService.enviarAlertaCambiaria('u@solon.test', 'Camila', {
+      fecha: '2026-12-07',
+      compra_usd: 503.1,
+      venta_usd: 510.85,
+      variacion_pct: 1.5,
+    });
+    await emailService.enviarCorreoRecuperacionPassword({
+      para: 'u@solon.test',
+      nombre: 'Camila',
+      enlaceRecuperacion: 'https://solon.test/restablecer-password?token=abc',
+    });
+
+    expect(enviados).toHaveLength(4);
+    expect(enviados[0].subject).toBe('Su cuenta en Solón Capital está lista');
+    expect(enviados[3].subject).toBe('Restablecer contraseña - Solón Capital');
+
+    for (const correo of enviados) {
+      const cuerpo = `${correo.subject} ${correo.htmlContent}`;
+      expect(cuerpo).not.toMatch(/Bienvenid[oa]/i);
+      expect(cuerpo).not.toMatch(/\b(tu|tus|posees|recibes|solicitaste|puedes|te recomendamos|Restablece tu)\b/i);
+      expect(cuerpo).not.toContain('N.°');
+    }
+
+    expect(enviados[0].htmlContent).toContain('Ley N.º 8968');
+    expect(enviados[1].htmlContent).toContain('Ley N.º 8968');
+    expect(enviados[3].htmlContent).toContain('background-color: #E0B354; color: #07111F;');
+  });
 });

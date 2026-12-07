@@ -137,7 +137,7 @@ describe('QA Bloque 1 - Regresiones de formato, RAG, tasa escalonada y correos R
 
       expect(llamadas).toHaveLength(3);
 
-      expect(llamadas[0].body.subject).toBe('Bienvenido a Solón Capital');
+      expect(llamadas[0].body.subject).toBe('Su cuenta en Solón Capital está lista');
       expect(llamadas[0].body.html).toContain('<html lang="es">');
 
       expect(llamadas[1].body.subject).toBe('Alerta de variación cambiaria BCCR - Solón Capital');

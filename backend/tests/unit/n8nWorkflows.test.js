@@ -15,7 +15,7 @@ const WORKFLOW_FILES = [
 ];
 
 describe('Contratos n8n sin PII, Docker Compose y Cron GitHub Actions (Fase 4)', () => {
-  test('Los 3 workflows JSON son importables en n8n v1, sin retencion exitosa y con validacion X-N8N-Secret', () => {
+  test('Los 3 workflows JSON son importables en n8n v1, con trazabilidad exitosa sin PII y validacion X-N8N-Secret', () => {
     for (const archivo of WORKFLOW_FILES) {
       const ruta = path.join(WORKFLOWS_DIR, archivo);
       expect(fs.existsSync(ruta)).toBe(true);
@@ -28,7 +28,7 @@ describe('Contratos n8n sin PII, Docker Compose y Cron GitHub Actions (Fase 4)',
       expect(wf.settings).toEqual(
         expect.objectContaining({
           executionOrder: 'v1',
-          saveDataSuccessExecution: 'none',
+          saveDataSuccessExecution: 'all',
           saveDataErrorExecution: 'all',
           timezone: 'America/Costa_Rica',
         })
@@ -125,7 +125,8 @@ describe('Contratos n8n sin PII, Docker Compose y Cron GitHub Actions (Fase 4)',
 
     const compose = fs.readFileSync(path.join(WORKFLOWS_DIR, 'docker-compose.yml'), 'utf8');
     expect(compose).toContain('DB_POSTGRESDB_SCHEMA: n8n');
-    expect(compose).toContain('EXECUTIONS_DATA_SAVE_ON_SUCCESS: none');
+    expect(compose).toContain('EXECUTIONS_DATA_SAVE_ON_SUCCESS: all');
+    expect(compose).toContain('EXECUTIONS_DATA_PRUNE: "true"');
     expect(compose).toContain('EXECUTIONS_DATA_MAX_AGE: 1');
     expect(compose).toContain('N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"');
     expect(compose).toContain('GENERIC_TIMEZONE: America/Costa_Rica');
