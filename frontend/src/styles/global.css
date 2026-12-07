@@ -5117,3 +5117,119 @@ html:not([data-daltonismo="ninguno"]) .btn-accion-analisis-eliminar {
     text-align: center;
   }
 }
+
+/* Indicador neutro de sesion en barra superior sin saltos de layout */
+.navbar-session-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 132px;
+  height: 38px;
+  padding: 0 0.85rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background-color: rgba(15, 41, 66, 0.35);
+}
+
+:root[data-theme="light"] .navbar-session-loading {
+  background-color: rgba(241, 245, 249, 0.85);
+}
+
+.navbar-session-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background-color: var(--gold);
+  animation: solonPulsoSutil 1.4s ease-in-out infinite;
+}
+
+.navbar-session-placeholder {
+  flex: 1;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background-color: rgba(148, 163, 184, 0.28);
+}
+
+/* Bloque compacto de espera al verificar sesion o rol */
+.ruta-verificando-card {
+  max-width: 420px;
+  margin: 2.5rem auto;
+  padding: 1.4rem 1.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  text-align: center;
+}
+
+.ruta-verificando-indicador {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  border: 2px solid var(--gold);
+  border-top-color: transparent;
+  flex-shrink: 0;
+  animation: solonGiroSutil 0.9s linear infinite;
+}
+
+@keyframes solonPulsoSutil {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+
+@keyframes solonGiroSutil {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navbar-session-dot,
+  .ruta-verificando-indicador {
+    animation: none;
+  }
+}
+
+:root[data-reduced-motion="true"] .navbar-session-dot,
+:root[data-reduced-motion="true"] .ruta-verificando-indicador {
+  animation: none;
+}
+
+/* Cita clasica de Bienvenida a Solon Capital */
+.modal-consejo-bienvenida-cita {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.modal-consejo-cita-solon {
+  margin: 0;
+  font-family: var(--font-editorial, var(--font-display));
+  font-style: italic;
+  font-size: 1.08rem;
+  font-weight: 600;
+  color: #E8C16A;
+}
+
+:root[data-theme="light"] .modal-consejo-cita-solon {
+  color: #78530E;
+}
+
+.modal-consejo-cita-autor {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #A9BDD6;
+}
+
+:root[data-theme="light"] .modal-consejo-cita-autor {
+  color: #475569;
+}
+
+.modal-consejo-bienvenida-desc {
+  margin: 0.25rem 0 0 0;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: #E2E8F0;
+}
+
+:root[data-theme="light"] .modal-consejo-bienvenida-desc {
+  color: #1E293B;
+}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { usePreferences } from '../hooks/usePreferences';
@@ -7,10 +7,53 @@ import { rutaInicioPorRol } from '../utils/formatters';
 import AccesoMonolitoLayout from '../components/AccesoMonolitoLayout';
 import { notificarEstadoBoveda } from '../components/BovedaSolonCanvas';
 
+const RUTAS_DEUDOR_RETORNO = new Set([
+  '/panel',
+  '/cuenta',
+  '/escaner',
+  '/asistente',
+  '/consejero',
+]);
+
+function resolverDestinoPostLogin(fromState, rol) {
+  const destinoBase = rutaInicioPorRol(rol);
+  if (!fromState || typeof fromState.pathname !== 'string') {
+    return destinoBase;
+  }
+  const ruta = fromState.pathname;
+  if (!ruta.startsWith('/') || ruta.startsWith('//') || ruta.includes('\\')) {
+    return destinoBase;
+  }
+  const busqueda =
+    typeof fromState.search === 'string' && fromState.search.startsWith('?')
+      ? fromState.search
+      : '';
+  if (ruta === '/perfil') {
+    return `${ruta}${busqueda}`;
+  }
+  if (
+    rol === 'deudor' &&
+    (RUTAS_DEUDOR_RETORNO.has(ruta) || /^\/analisis\/[^/]+$/.test(ruta))
+  ) {
+    return `${ruta}${busqueda}`;
+  }
+  if (rol === 'asesor_financiero' && ruta === '/asesor') {
+    return `${ruta}${busqueda}`;
+  }
+  if (rol === 'administrador' && ruta === '/admin') {
+    return `${ruta}${busqueda}`;
+  }
+  if (rol === 'auditor_gobernanza' && ruta === '/auditoria') {
+    return `${ruta}${busqueda}`;
+  }
+  return destinoBase;
+}
+
 export default function LoginPage() {
   const { iniciarSesion, autenticado, usuario, mensajeSesion } = useAuth();
   const { t } = usePreferences();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -20,9 +63,9 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (autenticado && usuario) {
-      navigate(rutaInicioPorRol(usuario.rol), { replace: true });
+      navigate(resolverDestinoPostLogin(location.state?.from, usuario.rol), { replace: true });
     }
-  }, [autenticado, usuario, navigate]);
+  }, [autenticado, usuario, location.state, navigate]);
 
   useEffect(() => {
     notificarEstadoBoveda({ mode: 'auth', vaultLocked: false });
@@ -37,7 +80,9 @@ export default function LoginPage() {
     setEnviando(true);
     try {
       const usuarioLogueado = await iniciarSesion({ email, password });
-      navigate(rutaInicioPorRol(usuarioLogueado.rol), { replace: true });
+      navigate(resolverDestinoPostLogin(location.state?.from, usuarioLogueado.rol), {
+        replace: true,
+      });
     } catch (err) {
       setError(err?.mensaje || t('login.errorCredenciales'));
     } finally {

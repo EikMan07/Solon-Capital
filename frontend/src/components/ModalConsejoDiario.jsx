@@ -22,6 +22,13 @@ const ICONOS_CATEGORIA = Object.freeze({
   gobernanza: ClipboardCheck,
 });
 
+const ROLES_VALIDOS = new Set([
+  'deudor',
+  'asesor_financiero',
+  'administrador',
+  'auditor_gobernanza',
+]);
+
 function traducirSeguro(t, clave) {
   return typeof t === 'function' ? t(clave) : clave;
 }
@@ -32,6 +39,7 @@ export default function ModalConsejoDiario({
   fechaHoy = null,
   locale = 'es-CR',
   onCerrar,
+  esBienvenida = false,
   soloLecturaManual = false,
   mostrarAutomatico = true,
   t,
@@ -43,6 +51,7 @@ export default function ModalConsejoDiario({
   const [noMostrarMas, setNoMostrarMas] = useState(false);
 
   const visible = Boolean(abierto && consejo);
+  const esVistaBienvenida = Boolean(esBienvenida);
   const indiceSeguro =
     consejo &&
     consejo.indice !== null &&
@@ -53,17 +62,23 @@ export default function ModalConsejoDiario({
 
   useEffect(() => {
     setNoMostrarMas(false);
-  }, [visible, indiceSeguro]);
+  }, [visible, indiceSeguro, esVistaBienvenida]);
 
   const categoriaClave = consejo?.categoria || 'solon';
-  const IconoEditorial = ICONOS_CATEGORIA[categoriaClave] || Landmark;
+  const IconoEditorial = esVistaBienvenida
+    ? Landmark
+    : ICONOS_CATEGORIA[categoriaClave] || Landmark;
   const fechaFormateada = formatearFecha(fechaHoy || new Date().toISOString(), locale);
-  const textoContexto = consejo?.claveContexto
-    ? traducirSeguro(t, consejo.claveContexto)
-    : traducirSeguro(t, 'consejoDiario.etiquetaDia');
+  const rolBruto = consejo?.rol_contexto || consejo?.rol || 'deudor';
+  const rolSeguro = ROLES_VALIDOS.has(rolBruto) ? rolBruto : 'deudor';
+  const textoContexto = esVistaBienvenida
+    ? traducirSeguro(t, 'consejoDiario.bienvenida.contexto')
+    : consejo?.claveContexto
+      ? traducirSeguro(t, consejo.claveContexto)
+      : traducirSeguro(t, 'consejoDiario.etiquetaDia');
 
   const manejarCerrar = () => {
-    const marcarDesactivar = Boolean(noMostrarMas);
+    const marcarDesactivar = esVistaBienvenida ? false : Boolean(noMostrarMas);
     setNoMostrarMas(false);
     onCerrar?.(marcarDesactivar);
   };
@@ -83,7 +98,14 @@ export default function ModalConsejoDiario({
         <div className="modal-consejo-head-meta">
           <span className="modal-consejo-badge-editorial">
             <IconoEditorial size={14} aria-hidden="true" />
-            <span>{traducirSeguro(t, `consejoDiario.categorias.${categoriaClave}`)}</span>
+            <span>
+              {traducirSeguro(
+                t,
+                esVistaBienvenida
+                  ? 'consejoDiario.bienvenida.insignia'
+                  : `consejoDiario.categorias.${categoriaClave}`
+              )}
+            </span>
           </span>
           <span className="modal-consejo-fecha font-mono">{fechaFormateada}</span>
         </div>
@@ -91,7 +113,12 @@ export default function ModalConsejoDiario({
         <button
           type="button"
           className="modal-close-btn"
-          aria-label={traducirSeguro(t, 'consejoDiario.cerrarAria')}
+          aria-label={traducirSeguro(
+            t,
+            esVistaBienvenida
+              ? 'consejoDiario.bienvenida.cerrarAria'
+              : 'consejoDiario.cerrarAria'
+          )}
           onClick={manejarCerrar}
         >
           <X size={18} aria-hidden="true" />
@@ -107,37 +134,73 @@ export default function ModalConsejoDiario({
           </div>
           <div>
             <div className="modal-consejo-eyebrow">
-              {traducirSeguro(t, 'consejoDiario.etiquetaDia')}
+              {traducirSeguro(
+                t,
+                esVistaBienvenida
+                  ? 'consejoDiario.bienvenida.etiqueta'
+                  : 'consejoDiario.etiquetaDia'
+              )}
             </div>
             <h2 id={tituloId} className="modal-consejo-titulo">
-              {consejo ? traducirSeguro(t, consejo.claveTitulo) : ''}
+              {esVistaBienvenida
+                ? traducirSeguro(t, 'consejoDiario.bienvenida.titulo')
+                : consejo
+                  ? traducirSeguro(t, consejo.claveTitulo)
+                  : ''}
             </h2>
           </div>
         </div>
 
-        <blockquote id={descId} className="modal-consejo-mensaje">
-          {consejo ? traducirSeguro(t, consejo.claveMensaje) : ''}
-        </blockquote>
+        {esVistaBienvenida ? (
+          <>
+            <blockquote id={descId} className="modal-consejo-mensaje modal-consejo-bienvenida-cita">
+              <p className="modal-consejo-cita-solon">
+                {traducirSeguro(t, 'consejoDiario.bienvenida.cita')}
+              </p>
+              <footer className="modal-consejo-cita-autor">
+                — {traducirSeguro(t, 'consejoDiario.bienvenida.autor')}
+              </footer>
+              <p className="modal-consejo-bienvenida-desc">
+                {traducirSeguro(t, 'consejoDiario.bienvenida.descripcion')}
+              </p>
+            </blockquote>
 
-        <div className="modal-consejo-accion-box">
-          <div className="modal-consejo-accion-titulo">
-            {traducirSeguro(t, 'consejoDiario.accionTitulo')}
-          </div>
-          <p className="modal-consejo-accion-texto">
-            {consejo ? traducirSeguro(t, consejo.claveAccion) : ''}
-          </p>
-        </div>
+            <div className="modal-consejo-accion-box">
+              <div className="modal-consejo-accion-titulo">
+                {traducirSeguro(t, 'consejoDiario.bienvenida.primerPasoTitulo')}
+              </div>
+              <p className="modal-consejo-accion-texto">
+                {traducirSeguro(t, `consejoDiario.bienvenida.primerPaso.${rolSeguro}`)}
+              </p>
+            </div>
+          </>
+        ) : (
+          <>
+            <blockquote id={descId} className="modal-consejo-mensaje">
+              {consejo ? traducirSeguro(t, consejo.claveMensaje) : ''}
+            </blockquote>
 
-        {!soloLecturaManual && mostrarAutomatico !== false && (
-          <label htmlFor={checkboxId} className="modal-consejo-check-row">
-            <input
-              id={checkboxId}
-              type="checkbox"
-              checked={noMostrarMas}
-              onChange={(ev) => setNoMostrarMas(ev.target.checked)}
-            />
-            <span>{traducirSeguro(t, 'consejoDiario.noMostrarAuto')}</span>
-          </label>
+            <div className="modal-consejo-accion-box">
+              <div className="modal-consejo-accion-titulo">
+                {traducirSeguro(t, 'consejoDiario.accionTitulo')}
+              </div>
+              <p className="modal-consejo-accion-texto">
+                {consejo ? traducirSeguro(t, consejo.claveAccion) : ''}
+              </p>
+            </div>
+
+            {!soloLecturaManual && mostrarAutomatico !== false && (
+              <label htmlFor={checkboxId} className="modal-consejo-check-row">
+                <input
+                  id={checkboxId}
+                  type="checkbox"
+                  checked={noMostrarMas}
+                  onChange={(ev) => setNoMostrarMas(ev.target.checked)}
+                />
+                <span>{traducirSeguro(t, 'consejoDiario.noMostrarAuto')}</span>
+              </label>
+            )}
+          </>
         )}
       </div>
 
@@ -148,7 +211,12 @@ export default function ModalConsejoDiario({
           className="btn btn-primary"
           onClick={manejarCerrar}
         >
-          {traducirSeguro(t, 'consejoDiario.btnEntendido')}
+          {traducirSeguro(
+            t,
+            esVistaBienvenida
+              ? 'consejoDiario.bienvenida.btnComenzar'
+              : 'consejoDiario.btnEntendido'
+          )}
         </button>
       </div>
     </ModalAerospaceShell>

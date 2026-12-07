@@ -234,7 +234,12 @@ describe('estadoBoveda', () => {
   it('mantiene luminancia relativa oscura WCAG <= 0.06 en los 4 niveles oscuros y distancia cromatica bicolor real >= 90 RGB', () => {
     const palSaludable = PALETAS_BOVEDA.dark.saludable;
     expect(calcularLuminanciaRelativaWcag(palSaludable.nebulosaPrimaria)).toBeLessThanOrEqual(0.06);
-    expect(palSaludable.nebulosaFactor).toBe(0.78);
+    expect(palSaludable.fondoCentro).toEqual([6, 15, 32]);
+    expect(palSaludable.fondoBorde).toEqual([3, 7, 16]);
+    expect(palSaludable.nebulosaPrimaria).toEqual([10, 34, 78]);
+    expect(palSaludable.nebulosaSecundaria).toEqual([14, 52, 112]);
+    expect(palSaludable.columnaLuz).toEqual([20, 68, 138]);
+    expect(palSaludable.nebulosaFactor).toBe(0.52);
     expect(PALETAS_BOVEDA.dark.atencion.nebulosaFactor).toBe(0.84);
     expect(PALETAS_BOVEDA.dark.riesgo_alto.nebulosaFactor).toBe(0.85);
     expect(PALETAS_BOVEDA.dark.critico.nebulosaFactor).toBe(0.86);

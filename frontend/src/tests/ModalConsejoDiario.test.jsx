@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import fs from 'node:fs';
 import path from 'node:path';
 import ModalConsejoDiario from '../components/ModalConsejoDiario';
+import Navbar from '../components/Navbar';
 import TarjetaRecordatorioConsejo from '../components/TarjetaRecordatorioConsejo';
 import {
   CONSEJOS_DIARIOS,
@@ -81,6 +83,7 @@ function ConsumidorConsejoTest() {
   const {
     consejoDiario,
     consejoDiarioActivo,
+    esBienvenidaConsejo,
     modalConsejoAbierto,
     modoManualConsejo,
     preferencias,
@@ -104,6 +107,7 @@ function ConsumidorConsejoTest() {
         fechaHoy={consejoDiario?.fecha_hoy || null}
         locale={locale}
         onCerrar={cerrarConsejoDiario}
+        esBienvenida={esBienvenidaConsejo}
         soloLecturaManual={modoManualConsejo}
         mostrarAutomatico={preferencias.mostrar_consejo_diario !== false}
         t={t}
@@ -333,5 +337,94 @@ describe('ModalConsejoDiario contextual, TarjetaRecordatorioConsejo y catalogo m
         }
       }
     }
+  });
+
+  test('Modo Bienvenida muestra cita real de Solon, primer paso por rol y boton Comenzar sin casilla diaria', async () => {
+    const user = userEvent.setup();
+    const onCerrar = vi.fn();
+
+    const { rerender } = render(
+      <ModalConsejoDiario
+        abierto
+        esBienvenida
+        consejo={obtenerConsejoDiarioPorIndice(0, 'deudor')}
+        fechaHoy="2026-12-07"
+        locale="es-CR"
+        onCerrar={onCerrar}
+        soloLecturaManual={false}
+        mostrarAutomatico
+        t={(clave) => traducir('es', clave)}
+      />
+    );
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).not.toContain('CONSEJO DIARIO DE SOLÓN');
+    expect(screen.getByText('Bienvenida')).toBeInTheDocument();
+    expect(screen.getByText('BIENVENIDA A SOLÓN CAPITAL')).toBeInTheDocument();
+    expect(screen.getByText('Le damos la bienvenida a Solón Capital')).toBeInTheDocument();
+    expect(screen.getByText('«Nada en demasía.»')).toBeInTheDocument();
+    expect(screen.getByText(/Solón de Atenas/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Configure su ingreso neto mensual y sus gastos fijos esenciales antes de cotizar créditos.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Comenzar' }));
+    expect(onCerrar).toHaveBeenCalledWith(false);
+
+    rerender(
+      <ModalConsejoDiario
+        abierto
+        esBienvenida
+        consejo={obtenerConsejoDiarioPorIndice(40, 'administrador')}
+        fechaHoy="2026-12-07"
+        locale="es-CR"
+        onCerrar={onCerrar}
+        soloLecturaManual={false}
+        mostrarAutomatico
+        t={(clave) => traducir('es', clave)}
+      />
+    );
+    expect(
+      screen.getByText(
+        'Verifique la vigencia del tipo de cambio oficial del Banco Central y los parámetros generales de la plataforma.'
+      )
+    ).toBeInTheDocument();
+  });
+
+  test('PreferencesContext evita GET redundante cuando auth ya hidrato consejo_diario y Navbar oculta Iniciar sesion al cargar', async () => {
+    authMock.usuario = { id: 25, nombre: 'Deudor Nuevo', email: 'nuevo@solon.test', rol: 'deudor' };
+    authMock.autenticado = true;
+    authMock.cargando = true;
+    authMock.preferenciasSesion = {
+      idioma: 'es',
+      mostrar_consejo_diario: true,
+      consejo_diario: {
+        mostrar_hoy: true,
+        ya_visto_hoy: false,
+        es_bienvenida: true,
+        fecha_hoy: '2026-12-07',
+        indice: 0,
+        rol_contexto: 'deudor',
+        estado_contexto: 'deudor_sin_perfil',
+      },
+    };
+
+    render(
+      <MemoryRouter>
+        <PreferencesProvider>
+          <Navbar />
+          <ConsumidorConsejoTest />
+        </PreferencesProvider>
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByText('Iniciar sesión')).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('status', { name: 'Verificando su sesión de forma segura...' })
+    ).toBeInTheDocument();
+    expect(apiFetchMock).not.toHaveBeenCalledWith('/usuario/preferencias');
   });
 });

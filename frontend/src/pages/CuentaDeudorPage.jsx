@@ -46,12 +46,12 @@ function formatearMesAnio(isoFecha, locale = 'es-CR') {
 
 export default function CuentaDeudorPage() {
   const { actualizarUsuarioLocal, limpiarSesionLocal } = useAuth();
-  const { t, locale } = usePreferences();
+  const { t, locale, recargarPreferencias } = usePreferences();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const monedaInicializadaRef = useRef(false);
 
-  const tabParam = searchParams.get('tab');
+  const tabParam = (searchParams.get('tab') || '').trim().toLowerCase();
   const pestanaActiva = PESTANAS_VALIDAS.includes(tabParam) ? tabParam : 'perfil';
 
   const [monedaPreferida, setMonedaPreferida] = useState('CRC');
@@ -101,6 +101,14 @@ export default function CuentaDeudorPage() {
       setSearchParams({ tab: nuevaPestana }, { replace: true });
     }
   };
+
+  const sincronizarPreferenciasYContexto = useCallback(async () => {
+    try {
+      await recargarPreferencias?.();
+    } catch {
+      // Mantiene fluida la vista local si falla la sincronizacion secundaria
+    }
+  }, [recargarPreferencias]);
 
   const cargarCuenta = useCallback(async ({ silencioso = false } = {}) => {
     if (!silencioso) {
@@ -234,6 +242,7 @@ export default function CuentaDeudorPage() {
         gastos_fijos_mensuales: gastosNum,
       });
       actualizarUsuarioLocal(res.perfil);
+      await sincronizarPreferenciasYContexto();
       setMensaje(t('cuenta.perfilGuardadoSiguientePaso'));
       setSearchParams({ tab: 'deudas' }, { replace: true });
       if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
@@ -309,7 +318,7 @@ export default function CuentaDeudorPage() {
       setCuotaDeuda('');
       setMesesRestantesDeuda('');
       setSaldoPendienteDeuda('');
-      await cargarCuenta({ silencioso: true });
+      await Promise.all([cargarCuenta({ silencioso: true }), sincronizarPreferenciasYContexto()]);
     } catch (err) {
       setError(err?.mensaje || t('deudas.errorRegistro'));
     } finally {
@@ -457,7 +466,7 @@ export default function CuentaDeudorPage() {
         pagosRegistrados,
       });
 
-      await cargarCuenta({ silencioso: true });
+      await Promise.all([cargarCuenta({ silencioso: true }), sincronizarPreferenciasYContexto()]);
     } catch (err) {
       setError(err?.mensaje || t('deudas.errorRegistrarPago'));
     } finally {
@@ -484,7 +493,7 @@ export default function CuentaDeudorPage() {
         };
         setDeudas((prev) => prev.map((item) => (item.id === deudaActualizada.id ? deudaActualizada : item)));
       }
-      await cargarCuenta({ silencioso: true });
+      await Promise.all([cargarCuenta({ silencioso: true }), sincronizarPreferenciasYContexto()]);
     } catch (err) {
       setError(err?.mensaje || t('deudas.errorActualizar'));
     } finally {
@@ -538,7 +547,7 @@ export default function CuentaDeudorPage() {
           : pagosRegistrados,
       });
 
-      await cargarCuenta({ silencioso: true });
+      await Promise.all([cargarCuenta({ silencioso: true }), sincronizarPreferenciasYContexto()]);
     } catch (err) {
       setError(err?.mensaje || t('deudas.errorArchivar'));
     } finally {
@@ -581,7 +590,7 @@ export default function CuentaDeudorPage() {
         origenHistorial: Boolean(esHistorial),
       });
 
-      await cargarCuenta({ silencioso: true });
+      await Promise.all([cargarCuenta({ silencioso: true }), sincronizarPreferenciasYContexto()]);
     } catch (err) {
       setError(err?.mensaje || t('deudas.errorEliminar'));
     } finally {

@@ -23,19 +23,19 @@ function congelarPaletaTema(mapa) {
 export const PALETAS_BOVEDA = Object.freeze({
   dark: congelarPaletaTema({
     saludable: {
-      fondoCentro: [8, 22, 46],
-      fondoBorde: [4, 9, 20],
-      nebulosaPrimaria: [14, 54, 118],
-      nebulosaSecundaria: [22, 82, 162],
+      fondoCentro: [6, 15, 32],
+      fondoBorde: [3, 7, 16],
+      nebulosaPrimaria: [10, 34, 78],
+      nebulosaSecundaria: [14, 52, 112],
       anilloPrimario: [56, 189, 248],
       anilloSecundario: [28, 112, 198],
       acentoArco: [232, 193, 106],
-      columnaLuz: [30, 102, 188],
+      columnaLuz: [20, 68, 138],
       particula: [125, 211, 252],
       particulaAcento: [232, 193, 106],
       nodoCentro: [248, 250, 252],
       pulso: [56, 189, 248],
-      nebulosaFactor: 0.78,
+      nebulosaFactor: 0.52,
     },
     atencion: {
       fondoCentro: [35, 25, 6],

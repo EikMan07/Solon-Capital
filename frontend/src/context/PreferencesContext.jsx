@@ -139,6 +139,11 @@ export function PreferencesProvider({ children }) {
       creado_en: usuario.creado_en || prev?.creado_en || null,
     }));
 
+    const sesionYaHidratada = Boolean(
+      preferenciasSesion &&
+        Object.prototype.hasOwnProperty.call(preferenciasSesion, 'consejo_diario')
+    );
+
     if (preferenciasSesion) {
       setPreferencias(normalizarPreferenciasSinConsejo(preferenciasSesion));
       if (preferenciasSesion.consejo_diario) {
@@ -147,6 +152,10 @@ export function PreferencesProvider({ children }) {
     }
     if (avatarSesion !== undefined) {
       setAvatarDataUrl(avatarSesion || null);
+    }
+
+    if (sesionYaHidratada) {
+      return undefined;
     }
 
     let activo = true;
@@ -276,6 +285,7 @@ export function PreferencesProvider({ children }) {
               ...prev,
               mostrar_hoy: false,
               ya_visto_hoy: true,
+              es_bienvenida: false,
             }
           : prev
       );
@@ -380,8 +390,14 @@ export function PreferencesProvider({ children }) {
       fecha_hoy: consejoDiario?.fecha_hoy || null,
       ya_visto_hoy: Boolean(consejoDiario?.ya_visto_hoy),
       mostrar_hoy: Boolean(consejoDiario?.mostrar_hoy),
+      es_bienvenida: Boolean(consejoDiario?.es_bienvenida),
+      rol_contexto: rolResuelto,
     };
   }, [autenticado, consejoDiario, modoManualConsejo, usuario?.rol]);
+
+  const esBienvenidaConsejo = Boolean(
+    !modoManualConsejo && consejoDiario?.es_bienvenida === true
+  );
 
   const idioma = preferencias.idioma || 'es';
   const locale = obtenerLocalePorIdioma(idioma);
@@ -393,6 +409,7 @@ export function PreferencesProvider({ children }) {
       preferencias,
       consejoDiario,
       consejoDiarioActivo,
+      esBienvenidaConsejo,
       modalConsejoAbierto,
       modoManualConsejo,
       avatarDataUrl,
@@ -415,6 +432,7 @@ export function PreferencesProvider({ children }) {
       preferencias,
       consejoDiario,
       consejoDiarioActivo,
+      esBienvenidaConsejo,
       modalConsejoAbierto,
       modoManualConsejo,
       avatarDataUrl,

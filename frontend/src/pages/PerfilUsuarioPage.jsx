@@ -93,7 +93,7 @@ export default function PerfilUsuarioPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const inputAvatarRef = useRef(null);
 
-  const seccionParam = searchParams.get('seccion');
+  const seccionParam = (searchParams.get('seccion') || '').trim().toLowerCase();
   const seccionActiva = SECCIONES_VALIDAS.has(seccionParam) ? seccionParam : 'perfil';
 
   const [nombreInput, setNombreInput] = useState(usuario?.nombre || '');

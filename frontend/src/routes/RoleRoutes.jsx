@@ -12,8 +12,15 @@ export default function RoleRoutes({ rolesPermitidos = [] }) {
   if (cargando) {
     return (
       <div className="solon-container solon-page">
-        <div className="surface-1" style={{ padding: '2rem', textAlign: 'center' }}>
-          <p className="field-help">{t('rutas.validandoPermisos')}</p>
+        <div
+          className="surface-1 ruta-verificando-card"
+          role="status"
+          aria-live="polite"
+        >
+          <span className="ruta-verificando-indicador" aria-hidden="true" />
+          <p className="field-help" style={{ margin: 0 }}>
+            {t('rutas.validandoPermisos')}
+          </p>
         </div>
       </div>
     );

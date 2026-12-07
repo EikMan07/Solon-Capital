@@ -51,7 +51,7 @@ function primerNombre(nombre, respaldo = 'Perfil') {
 }
 
 export default function Navbar() {
-  const { usuario, autenticado, cerrarSesion } = useAuth();
+  const { usuario, autenticado, cargando, cerrarSesion } = useAuth();
   const { avatarDataUrl, t } = usePreferences();
   const navigate = useNavigate();
   const location = useLocation();
@@ -95,6 +95,13 @@ export default function Navbar() {
       window.removeEventListener('keydown', cerrarConEscape);
     };
   }, [menuPerfilAbierto]);
+
+  useEffect(() => {
+    if (cargando) {
+      setMenuAbierto(false);
+      setMenuPerfilAbierto(false);
+    }
+  }, [cargando]);
 
   const enlacesRol = usuario ? enlacesPorRol(usuario.rol, t) : [];
   const iniciales = obtenerIniciales(usuario?.nombre);
@@ -152,135 +159,149 @@ export default function Navbar() {
           </Link>
 
           <div className="nav-right-group">
-            {autenticado && enlacesRol.length > 0 && (
-              <nav className="nav-links nav-links-desktop" aria-label={t('nav.navegacionPrincipal')}>
-                {enlacesRol.map((item) => (
-                  <NavLink key={item.to} to={item.to} className="nav-link">
-                    {item.label}
-                  </NavLink>
-                ))}
-              </nav>
-            )}
-
-            {!autenticado ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setModalA11yAbierto(true)}
-                  className="btn nav-a11y-icon-btn"
-                  aria-label={t('nav.accesibilidad')}
-                  title={t('nav.accesibilidad')}
-                >
-                  <Accessibility size={19} strokeWidth={1.8} aria-hidden="true" />
-                </button>
-
-                <Link
-                  to="/login"
-                  className="btn btn-primary nav-desktop-action"
-                  onClick={() => setMenuAbierto(false)}
-                >
-                  {t('nav.iniciarSesion')}
-                </Link>
-              </>
+            {cargando ? (
+              <div
+                className="navbar-session-loading"
+                role="status"
+                aria-live="polite"
+                aria-label={t('rutas.verificandoSesion')}
+              >
+                <span className="navbar-session-dot" aria-hidden="true" />
+                <span className="navbar-session-placeholder" aria-hidden="true" />
+              </div>
             ) : (
-              <div className="navbar-profile-wrap nav-desktop-action" ref={perfilMenuRef}>
-                <button
-                  type="button"
-                  className="navbar-profile-trigger"
-                  aria-expanded={menuPerfilAbierto}
-                  aria-haspopup="menu"
-                  aria-label={t('nav.menuPerfil')}
-                  onClick={() => setMenuPerfilAbierto((v) => !v)}
-                >
-                  <span className="navbar-avatar-circle">
-                    {avatarDataUrl ? (
-                      <img src={avatarDataUrl} alt={usuario?.nombre || t('nav.perfilCorto')} />
-                    ) : (
-                      <span>{iniciales}</span>
+              <>
+                {autenticado && enlacesRol.length > 0 && (
+                  <nav className="nav-links nav-links-desktop" aria-label={t('nav.navegacionPrincipal')}>
+                    {enlacesRol.map((item) => (
+                      <NavLink key={item.to} to={item.to} className="nav-link">
+                        {item.label}
+                      </NavLink>
+                    ))}
+                  </nav>
+                )}
+
+                {!autenticado ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setModalA11yAbierto(true)}
+                      className="btn nav-a11y-icon-btn"
+                      aria-label={t('nav.accesibilidad')}
+                      title={t('nav.accesibilidad')}
+                    >
+                      <Accessibility size={19} strokeWidth={1.8} aria-hidden="true" />
+                    </button>
+
+                    <Link
+                      to="/login"
+                      className="btn btn-primary nav-desktop-action"
+                      onClick={() => setMenuAbierto(false)}
+                    >
+                      {t('nav.iniciarSesion')}
+                    </Link>
+                  </>
+                ) : (
+                  <div className="navbar-profile-wrap nav-desktop-action" ref={perfilMenuRef}>
+                    <button
+                      type="button"
+                      className="navbar-profile-trigger"
+                      aria-expanded={menuPerfilAbierto}
+                      aria-haspopup="menu"
+                      aria-label={t('nav.menuPerfil')}
+                      onClick={() => setMenuPerfilAbierto((v) => !v)}
+                    >
+                      <span className="navbar-avatar-circle">
+                        {avatarDataUrl ? (
+                          <img src={avatarDataUrl} alt={usuario?.nombre || t('nav.perfilCorto')} />
+                        ) : (
+                          <span>{iniciales}</span>
+                        )}
+                      </span>
+                      <span>{primerNombre(usuario?.nombre, t('nav.perfilCorto'))}</span>
+                      <ChevronDown size={15} />
+                    </button>
+
+                    {menuPerfilAbierto && (
+                      <div className="navbar-profile-menu" role="menu">
+                        <div className="navbar-profile-header">
+                          <div className="navbar-profile-name">{usuario?.nombre}</div>
+                          <div className="navbar-profile-role">{rolLegible}</div>
+                        </div>
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className={`navbar-profile-item ${seccionPerfilActual === 'perfil' ? 'active' : ''}`}
+                          onClick={() => irASeccionPerfil('perfil')}
+                        >
+                          <User size={15} />
+                          <span>{t('nav.miPerfil')}</span>
+                        </button>
+
+                        {esDeudor && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className={`navbar-profile-item ${enCuenta ? 'active' : ''}`}
+                            onClick={irAFinanzasYPrivacidad}
+                          >
+                            <Wallet size={15} />
+                            <span>{t('nav.cuenta')}</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className={`navbar-profile-item ${seccionPerfilActual === 'configuracion' ? 'active' : ''}`}
+                          onClick={() => irASeccionPerfil('configuracion')}
+                        >
+                          <SlidersHorizontal size={15} />
+                          <span>{t('nav.configuracion')}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className={`navbar-profile-item ${seccionPerfilActual === 'accesibilidad' ? 'active' : ''}`}
+                          onClick={() => irASeccionPerfil('accesibilidad')}
+                        >
+                          <Eye size={15} />
+                          <span>{t('nav.accesibilidad')}</span>
+                        </button>
+
+                        <div className="navbar-profile-divider" />
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="navbar-profile-item navbar-profile-item--danger"
+                          onClick={solicitarCierreSesion}
+                        >
+                          <LogOut size={15} />
+                          <span>{t('nav.cerrarSesion')}</span>
+                        </button>
+                      </div>
                     )}
-                  </span>
-                  <span>{primerNombre(usuario?.nombre, t('nav.perfilCorto'))}</span>
-                  <ChevronDown size={15} />
-                </button>
-
-                {menuPerfilAbierto && (
-                  <div className="navbar-profile-menu" role="menu">
-                    <div className="navbar-profile-header">
-                      <div className="navbar-profile-name">{usuario?.nombre}</div>
-                      <div className="navbar-profile-role">{rolLegible}</div>
-                    </div>
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className={`navbar-profile-item ${seccionPerfilActual === 'perfil' ? 'active' : ''}`}
-                      onClick={() => irASeccionPerfil('perfil')}
-                    >
-                      <User size={15} />
-                      <span>{t('nav.miPerfil')}</span>
-                    </button>
-
-                    {esDeudor && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className={`navbar-profile-item ${enCuenta ? 'active' : ''}`}
-                        onClick={irAFinanzasYPrivacidad}
-                      >
-                        <Wallet size={15} />
-                        <span>{t('nav.cuenta')}</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className={`navbar-profile-item ${seccionPerfilActual === 'configuracion' ? 'active' : ''}`}
-                      onClick={() => irASeccionPerfil('configuracion')}
-                    >
-                      <SlidersHorizontal size={15} />
-                      <span>{t('nav.configuracion')}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className={`navbar-profile-item ${seccionPerfilActual === 'accesibilidad' ? 'active' : ''}`}
-                      onClick={() => irASeccionPerfil('accesibilidad')}
-                    >
-                      <Eye size={15} />
-                      <span>{t('nav.accesibilidad')}</span>
-                    </button>
-
-                    <div className="navbar-profile-divider" />
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="navbar-profile-item navbar-profile-item--danger"
-                      onClick={solicitarCierreSesion}
-                    >
-                      <LogOut size={15} />
-                      <span>{t('nav.cerrarSesion')}</span>
-                    </button>
                   </div>
                 )}
-              </div>
-            )}
 
-            <button
-              type="button"
-              onClick={() => setMenuAbierto((v) => !v)}
-              className="btn navbar-hamburger-btn"
-              aria-expanded={menuAbierto}
-              aria-label={t('nav.abrirMenu')}
-            >
-              {menuAbierto ? <X size={18} /> : <Menu size={18} />}
-            </button>
+                <button
+                  type="button"
+                  onClick={() => setMenuAbierto((v) => !v)}
+                  className="btn navbar-hamburger-btn"
+                  aria-expanded={menuAbierto}
+                  aria-label={t('nav.abrirMenu')}
+                >
+                  {menuAbierto ? <X size={18} /> : <Menu size={18} />}
+                </button>
+              </>
+            )}
           </div>
         </div>
 
-        {menuAbierto && (
+        {!cargando && menuAbierto && (
           <div className="navbar-mobile-drawer solon-container">
             {!autenticado ? (
               <>

@@ -161,6 +161,7 @@ export default function BovedaSolonCanvas() {
       nivelObjetivo: 'saludable',
       vaultLocked: false,
       lockMix: 0,
+      saludableMix: 1,
       scaleActual: 1,
       rotacion: 0,
       rotacionContra: 0,
@@ -254,6 +255,9 @@ export default function BovedaSolonCanvas() {
       estado.nebulosaFactorActual +=
         (factorNebulosaObjetivo - estado.nebulosaFactorActual) * factorRgb;
 
+      const objetivoSaludable = estado.nivelObjetivo === 'saludable' ? 1 : 0;
+      estado.saludableMix += (objetivoSaludable - estado.saludableMix) * factorRgb;
+
       for (const clave of CLAVES_COLOR) {
         let dest = paletaBase[clave];
         if (
@@ -341,26 +345,39 @@ export default function BovedaSolonCanvas() {
 
       // CAPA 2: Doble nebulosa envolvente + rejilla geometrica sutil
       const factorNeb = estado.nebulosaFactorActual;
+      const mezclaSaludableOscuro = estado.esOscuro ? estado.saludableMix : 0;
       const pulsoRespiracion = enAnimacion
         ? (Math.sin(estado.faseRespiracion) + 1) * 0.5
         : 0.45;
       const opNebPrimaria = estado.esOscuro
         ? (0.36 + pulsoRespiracion * estado.dinamicaActual.pulsoAmp) * factorNeb
         : (0.1 + pulsoRespiracion * 0.025) * factorNeb;
-      const radioNebPrimaria = Math.max(ancho, alto) * 0.78;
+      const radioNebPrimaria =
+        Math.max(ancho, alto) * (0.78 + mezclaSaludableOscuro * 0.18);
       const gradNeb1 = ctx.createRadialGradient(
         cx,
         cy,
-        R * 0.14,
+        R * (0.14 + mezclaSaludableOscuro * 0.14),
         cx,
         cy,
         radioNebPrimaria
       );
-      gradNeb1.addColorStop(0, rgbStr(pal.nebulosaPrimaria, opNebPrimaria * 0.72));
-      gradNeb1.addColorStop(0.28, rgbStr(pal.nebulosaPrimaria, opNebPrimaria));
       gradNeb1.addColorStop(
-        0.6,
-        rgbStr(pal.nebulosaSecundaria, estado.esOscuro ? opNebPrimaria * 0.44 : opNebPrimaria * 0.34)
+        0,
+        rgbStr(pal.nebulosaPrimaria, opNebPrimaria * (0.72 - mezclaSaludableOscuro * 0.36))
+      );
+      gradNeb1.addColorStop(
+        0.32 + mezclaSaludableOscuro * 0.08,
+        rgbStr(pal.nebulosaPrimaria, opNebPrimaria * (1 - mezclaSaludableOscuro * 0.3))
+      );
+      gradNeb1.addColorStop(
+        0.64 + mezclaSaludableOscuro * 0.06,
+        rgbStr(
+          pal.nebulosaSecundaria,
+          estado.esOscuro
+            ? opNebPrimaria * (0.44 - mezclaSaludableOscuro * 0.14)
+            : opNebPrimaria * 0.34
+        )
       );
       gradNeb1.addColorStop(1, rgbStr(pal.fondoBorde, 0));
       ctx.fillStyle = gradNeb1;
@@ -488,7 +505,9 @@ export default function BovedaSolonCanvas() {
         radioHalo
       );
       const opHalo = estado.esOscuro
-        ? 0.16 + estado.lockMix * 0.14 + pulsoRespiracion * 0.05
+        ? 0.16 * (1 - mezclaSaludableOscuro * 0.45) +
+          estado.lockMix * 0.14 +
+          pulsoRespiracion * 0.05 * (1 - mezclaSaludableOscuro * 0.35)
         : 0.08 + estado.lockMix * 0.06;
       gradHalo.addColorStop(0, rgbStr(pal.acentoArco, opHalo));
       gradHalo.addColorStop(
