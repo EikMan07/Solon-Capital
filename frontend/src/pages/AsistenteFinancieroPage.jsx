@@ -7,6 +7,7 @@ import {
   MessageSquareText,
   RotateCcw,
   Send,
+  ShieldCheck,
   Sparkles,
 } from 'lucide-react';
 import { conversarAsistente, obtenerContextoAsistente } from '../services/asistenteService';
@@ -137,6 +138,7 @@ export default function AsistenteFinancieroPage() {
         siguientePregunta: data?.siguiente_pregunta_sugerida || null,
         simulacion: data?.simulacion_escenario || null,
         degradado: Boolean(data?.degradado),
+        pii_protegida: Boolean(data?.pii_protegida),
       };
 
       setMensajes((prev) => [...prev, turnoAsistente]);
@@ -204,14 +206,14 @@ export default function AsistenteFinancieroPage() {
           </p>
 
           <div className="table-wrapper">
-            <table>
+            <table className="asistente-tabla-escenarios">
               <thead>
                 <tr>
                   <th>{t('asistente.colPlazo')}</th>
-                  <th>{t('asistente.colCuota')}</th>
-                  <th>{t('asistente.colCompromiso')}</th>
-                  <th>{t('asistente.colLibre')}</th>
-                  <th>{t('asistente.colIntereses')}</th>
+                  <th className="col-moneda">{t('asistente.colCuota')}</th>
+                  <th className="col-moneda">{t('asistente.colCompromiso')}</th>
+                  <th className="col-moneda">{t('asistente.colLibre')}</th>
+                  <th className="col-moneda">{t('asistente.colIntereses')}</th>
                   <th>{t('asistente.colViabilidad')}</th>
                 </tr>
               </thead>
@@ -226,21 +228,21 @@ export default function AsistenteFinancieroPage() {
                         <div className="field-help">{t('asistente.plazoPedidoTag')}</div>
                       )}
                     </td>
-                    <td className="font-mono tabular-nums">
+                    <td className="col-moneda">
                       {formatearMoneda(fila.cuota_mensual_estimada, monedaSim)}
                     </td>
-                    <td className="font-mono tabular-nums">
+                    <td className="col-moneda">
                       {formatearPorcentaje(fila.nuevo_dti_pct)}
                     </td>
                     <td
-                      className="font-mono tabular-nums"
+                      className="col-moneda"
                       style={{
                         color: Number(fila.nuevo_excedente_libre) <= 0 ? 'var(--dti-critico)' : 'inherit',
                       }}
                     >
                       {formatearMoneda(fila.nuevo_excedente_libre, monedaSim)}
                     </td>
-                    <td className="font-mono tabular-nums">
+                    <td className="col-moneda">
                       {formatearMoneda(fila.intereses_totales_estimados, monedaSim)}
                     </td>
                     <td>
@@ -449,6 +451,13 @@ export default function AsistenteFinancieroPage() {
                     ? t('asistente.etiquetaUsuario')
                     : t('asistente.etiquetaAsistente')}
                 </span>
+
+                {msg.rol === 'asistente' && msg.pii_protegida && (
+                  <span className="asistente-pii-badge" role="note">
+                    <ShieldCheck size={14} aria-hidden="true" />
+                    <span>{t('asistente.piiProtegida')}</span>
+                  </span>
+                )}
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
                   {String(msg.texto || '')

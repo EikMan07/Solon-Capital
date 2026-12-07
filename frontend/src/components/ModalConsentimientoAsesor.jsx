@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { ShieldCheck, X } from 'lucide-react';
+import { usePreferencesOpcional } from '../hooks/usePreferences';
 import ModalAerospaceShell from './ModalAerospaceShell';
 
 export default function ModalConsentimientoAsesor({ abierto, analisisId, onCerrar, onSolicitar }) {
+  const { t } = usePreferencesOpcional();
   const [aceptado, setAceptado] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState('');
@@ -18,7 +20,7 @@ export default function ModalConsentimientoAsesor({ abierto, analisisId, onCerra
     e.preventDefault();
     setError('');
     if (!aceptado) {
-      setError('Debe marcar el consentimiento expreso antes de compartir su análisis.');
+      setError(t('modalAsesor.errorConsentimiento'));
       return;
     }
 
@@ -27,7 +29,7 @@ export default function ModalConsentimientoAsesor({ abierto, analisisId, onCerra
       await onSolicitar(analisisId);
       setAceptado(false);
     } catch (err) {
-      setError(err?.mensaje || 'No se pudo registrar su solicitud de acompañamiento.');
+      setError(err?.mensaje || t('modalAsesor.errorRegistro'));
     } finally {
       setEnviando(false);
     }
@@ -45,7 +47,7 @@ export default function ModalConsentimientoAsesor({ abierto, analisisId, onCerra
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
           <ShieldCheck size={18} style={{ color: 'var(--ac)' }} aria-hidden="true" />
           <h3 id="titulo-modal-asesor" style={{ margin: 0, fontSize: '1rem' }}>
-            Acompañamiento financiero voluntario
+            {t('modalAsesor.titulo')}
           </h3>
         </div>
         <button
@@ -53,7 +55,7 @@ export default function ModalConsentimientoAsesor({ abierto, analisisId, onCerra
           className="btn"
           disabled={enviando}
           onClick={onCerrar}
-          aria-label="Cerrar ventana"
+          aria-label={t('modalAsesor.cerrarAria')}
         >
           <X size={16} aria-hidden="true" />
         </button>
@@ -65,13 +67,10 @@ export default function ModalConsentimientoAsesor({ abierto, analisisId, onCerra
         style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1rem' }}
       >
         <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--mu)' }}>
-          En cumplimiento del derecho de autodeterminación informativa conforme a la Ley N.º 8968, ningún asesor
-          financiero puede acceder a su diagnóstico sin su autorización expresa.
+          {t('modalAsesor.parrafo1')}
         </p>
         <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--mu)' }}>
-          Al autorizar esta revisión, un asesor acreditado podrá consultar las cifras de este análisis
-          para emitirle una recomendación educativa. Usted podrá revocar este acceso en cualquier momento
-          desde su panel principal.
+          {t('modalAsesor.parrafo2')}
         </p>
 
         <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.6rem', fontSize: '0.88rem', cursor: 'pointer' }}>
@@ -81,19 +80,17 @@ export default function ModalConsentimientoAsesor({ abierto, analisisId, onCerra
             onChange={(e) => setAceptado(e.target.checked)}
             style={{ marginTop: '0.2rem' }}
           />
-          <span>
-            Autorizo expresamente compartir este diagnóstico de deuda con un asesor financiero bajo mi consentimiento revocable.
-          </span>
+          <span>{t('modalAsesor.checkboxTexto')}</span>
         </label>
 
         {error && <div className="alert alert-error">{error}</div>}
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
           <button type="button" className="btn" disabled={enviando} onClick={onCerrar}>
-            Cancelar
+            {t('modalLogout.cancelar')}
           </button>
           <button type="submit" className="btn btn-primary" disabled={enviando}>
-            {enviando ? 'Enviando solicitud...' : 'Confirmar y solicitar revisión'}
+            {enviando ? t('modalAsesor.enviando') : t('modalAsesor.btnConfirmar')}
           </button>
         </div>
       </form>

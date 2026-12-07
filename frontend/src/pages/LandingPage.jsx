@@ -15,8 +15,8 @@ import {
 } from 'lucide-react';
 import SolonLogo from '../components/SolonLogo';
 import DtiBadge from '../components/DtiBadge';
-import { notificarEstadoBoveda } from '../components/BovedaSolonCanvas';
 import { usePreferences } from '../context/PreferencesContext';
+import { emitirEstadoBoveda, normalizarNivelBoveda } from '../utils/estadoBoveda';
 import { formatearMoneda, formatearNumero, formatearPorcentaje, tieneValorNumerico } from '../utils/formatters';
 
 function clasificarTramoLocal(dti) {
@@ -69,80 +69,40 @@ const COLORES_CSS_TRAMO = {
   sobreendeudamiento_critico: 'var(--dti-critico)',
 };
 
-const PASOS_USO = [
-  {
-    numero: '01',
-    titulo: 'Configure su presupuesto',
-    tituloCompleto: 'Configure su presupuesto mensual',
-    detalle:
-      'Indique su salario neto, gastos fijos esenciales y deudas activas para conocer su capacidad real antes de asumir una nueva cuota.',
-    clave: 'Calculamos su margen mensual libre sin solicitar cédula personal ni historial en burós.',
-  },
-  {
-    numero: '02',
-    titulo: 'Escanee o digite la oferta',
-    tituloCompleto: 'Escanee o ingrese la oferta de crédito',
-    detalle:
-      'Suba una fotografía de la etiqueta comercial o digite el precio de contado, la prima, el monto de cuota y el plazo.',
-    clave: 'Las fotografías se procesan únicamente en memoria temporal y se descartan al terminar.',
-  },
-  {
-    numero: '03',
-    titulo: 'Descubra el costo real',
-    tituloCompleto: 'Descubra el costo real y las cláusulas',
-    detalle:
-      'Calculamos la tasa anual nominal y efectiva real, validamos saltos de tasa escalonada y revisamos posibles penalizaciones.',
-    clave: 'Despejamos la tasa implícita automáticamente aunque la etiqueta comercial la omita.',
-  },
-  {
-    numero: '04',
-    titulo: 'Compare y planifique abonos',
-    tituloCompleto: 'Compare opciones y planifique abonos',
-    detalle:
-      'Contraste precios de contado verificables en comercios de Costa Rica y simule cuánto ahorro genera cada abono extraordinario al capital.',
-    clave: 'Solo mostramos enlaces de comercios públicos verificados antes de que firme.',
-  },
+const PASOS_CONFIG = [
+  { numero: '01', prefijo: 'landing.pasos.p1' },
+  { numero: '02', prefijo: 'landing.pasos.p2' },
+  { numero: '03', prefijo: 'landing.pasos.p3' },
+  { numero: '04', prefijo: 'landing.pasos.p4' },
 ];
 
-const MATRIZ_TRAMOS = [
+const TRAMOS_CONFIG = [
   {
     id: 'saludable',
-    titulo: 'Saludable',
-    rango: 'Hasta 25.00%',
+    prefijo: 'landing.matriz.saludable',
     color: 'var(--dti-saludable)',
     colorHex: '#38BDF8',
-    resumen: 'Compromiso moderado y equilibrado frente a su ingreso mensual neto.',
-    accion: 'Margen favorable para atender compromisos, conservar su fondo de reserva y elegir la oferta con menor costo total.',
     posicionPct: 12.5,
   },
   {
     id: 'precaucion',
-    titulo: 'Precaución',
-    rango: '25.01% a 35.00%',
+    prefijo: 'landing.matriz.precaucion',
     color: 'var(--dti-precaucion)',
     colorHex: '#F5B73B',
-    resumen: 'Zona intermedia donde el presupuesto empieza a perder flexibilidad ante imprevistos.',
-    accion: 'Compare tasas efectivas y evite plazos extensos con cuotas aparentemente bajas que multiplican intereses.',
     posicionPct: 37.5,
   },
   {
     id: 'riesgo_alto',
-    titulo: 'Riesgo elevado',
-    rango: '35.01% a 50.00%',
+    prefijo: 'landing.matriz.riesgoAlto',
     color: 'var(--dti-riesgo-alto)',
     colorHex: '#F97316',
-    resumen: 'Presión alta sobre su liquidez mensual disponible tras cubrir gastos esenciales.',
-    accion: 'Considere aumentar la prima inicial, negociar una tasa menor o ahorrar previamente para pago de contado.',
     posicionPct: 62.5,
   },
   {
     id: 'sobreendeudamiento_critico',
-    titulo: 'Sobreendeudamiento crítico',
-    rango: 'Más de 50.00%',
+    prefijo: 'landing.matriz.critico',
     color: 'var(--dti-critico)',
     colorHex: '#F43F5E',
-    resumen: 'Compromete rubros esenciales como vivienda, alimentación o servicios básicos.',
-    accion: 'Detenga la firma de nuevas cuotas y valore solicitar acompañamiento financiero voluntario y revocable.',
     posicionPct: 87.5,
   },
 ];
@@ -209,17 +169,16 @@ export default function LandingPage() {
   }, [montoLab, tasaPromoLab, tasaPostLab, mesSaltoLab]);
 
   useEffect(() => {
-    notificarEstadoBoveda({
+    emitirEstadoBoveda({
       mode: 'landing',
-      tier: calculoSim.tramo,
-      tramo: calculoSim.tramo,
+      nivel: normalizarNivelBoveda(calculoSim.tramo),
       vaultLocked: false,
     });
   }, [calculoSim.tramo]);
 
   useEffect(() => {
     return () => {
-      notificarEstadoBoveda({ mode: 'default', tier: 'default', tramo: 'default', vaultLocked: false });
+      emitirEstadoBoveda({ mode: 'app', restaurarBase: true, vaultLocked: false });
     };
   }, []);
 
@@ -313,8 +272,10 @@ export default function LandingPage() {
     };
   });
 
-  const tramoSeleccionado = MATRIZ_TRAMOS.find((t) => t.id === tramoMatrizActivo) || MATRIZ_TRAMOS[0];
-  const anchoRielProgreso = `${(pasoActivo / (PASOS_USO.length - 1)) * 100}%`;
+  const tramoConfigActual =
+    TRAMOS_CONFIG.find((item) => item.id === tramoMatrizActivo) || TRAMOS_CONFIG[0];
+  const pasoConfigActual = PASOS_CONFIG[pasoActivo] || PASOS_CONFIG[0];
+  const anchoRielProgreso = `${(pasoActivo / (PASOS_CONFIG.length - 1)) * 100}%`;
 
   return (
     <div>
@@ -323,7 +284,7 @@ export default function LandingPage() {
           <div>
             <div className="badge font-mono hero-bccr-pill">
               <Activity size={13} className="hero-bccr-pill-icon" aria-hidden="true" />
-              <span>Referencia cambiaria oficial BCCR 317 · 318</span>
+              <span>{t('landing.hero.bccrBadge')}</span>
             </div>
 
             <h1
@@ -335,26 +296,25 @@ export default function LandingPage() {
                 margin: 0,
               }}
             >
-              El costo real de cada crédito,{' '}
-              <span className="hero-egeo-accent">sin letra pequeña.</span>
+              {t('landing.hero.tituloParte1')}{' '}
+              <span className="hero-egeo-accent">{t('landing.hero.tituloAcento')}</span>
             </h1>
 
             <p style={{ marginTop: '1.15rem', fontSize: '1.08rem', color: 'var(--mu)', maxWidth: '56ch' }}>
-              Solón Capital calcula con precisión exacta el interés real, la tasa implícita y el impacto en su
-              presupuesto antes de firmar una cuota comercial en Costa Rica.
+              {t('landing.hero.descripcion')}
             </p>
 
             <blockquote className="font-serif hero-editorial-quote">
-              «Claridad para decidir, libertad para avanzar.»
+              {t('landing.hero.cita')}
             </blockquote>
 
             <div style={{ marginTop: '1.65rem', display: 'flex', flexWrap: 'wrap', gap: '0.85rem', alignItems: 'center' }}>
               <Link to="/registro" className="btn btn-primary btn-lg">
-                <span>Analizar mi capacidad de pago</span>
+                <span>{t('landing.hero.ctaPrincipal')}</span>
                 <ArrowRight size={17} />
               </Link>
               <Link to="/login" className="btn btn-secondary btn-lg">
-                Ya tengo cuenta
+                {t('landing.hero.ctaSecundario')}
               </Link>
             </div>
           </div>
@@ -367,10 +327,10 @@ export default function LandingPage() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
               <div>
                 <span className="font-mono" style={{ fontSize: '0.72rem', color: 'var(--gold)', fontWeight: 700 }}>
-                  SIMULADOR EN VIVO
+                  {t('landing.simulador.eyebrow')}
                 </span>
                 <div className="font-display" style={{ fontWeight: 700, fontSize: '1rem' }}>
-                  Capacidad real de pago
+                  {t('landing.simulador.titulo')}
                 </div>
               </div>
               <SolonLogo variant="isotipo" size={32} />
@@ -381,7 +341,7 @@ export default function LandingPage() {
                 viewBox="0 0 260 190"
                 style={{ width: '100%', maxWidth: '260px', height: 'auto', overflow: 'visible' }}
                 role="img"
-                aria-label="Medidor orbital calibrado de nivel de endeudamiento"
+                aria-label={t('landing.simulador.medidorAria')}
               >
                 {marcasCalibracion.map((m) => (
                   <g key={m.idx}>
@@ -450,7 +410,7 @@ export default function LandingPage() {
                   {formatearPorcentaje(calculoSim.dti)}
                 </text>
                 <text x={gaugeCx} y={gaugeCy + 22} textAnchor="middle" fill="var(--mu)" fontSize="10.5" fontWeight="600">
-                  Compromiso del ingreso
+                  {t('landing.simulador.compromisoIngreso')}
                 </text>
               </svg>
 
@@ -460,7 +420,7 @@ export default function LandingPage() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
               <div className="field">
                 <label className="field-label" htmlFor="sim-ingreso" style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Ingreso neto mensual</span>
+                  <span>{t('landing.simulador.ingresoLabel')}</span>
                   <span className="font-mono">{formatearMoneda(ingresoSim, 'CRC')}</span>
                 </label>
                 <input
@@ -481,7 +441,7 @@ export default function LandingPage() {
 
               <div className="field">
                 <label className="field-label" htmlFor="sim-gastos" style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Gastos esenciales fijos</span>
+                  <span>{t('landing.simulador.gastosLabel')}</span>
                   <span className="font-mono">{formatearMoneda(gastosSim, 'CRC')}</span>
                 </label>
                 <input
@@ -502,7 +462,7 @@ export default function LandingPage() {
 
               <div className="field">
                 <label className="field-label" htmlFor="sim-cuota" style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Total de cuotas mensuales</span>
+                  <span>{t('landing.simulador.cuotaLabel')}</span>
                   <span className="font-mono">{formatearMoneda(cuotaSim, 'CRC')}</span>
                 </label>
                 <input
@@ -535,9 +495,11 @@ export default function LandingPage() {
               }}
             >
               <div>
-                <div style={{ fontSize: '0.78rem', color: 'var(--mu)', fontWeight: 600 }}>Excedente libre residual</div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--mu)', fontWeight: 600 }}>
+                  {t('landing.simulador.excedenteLabel')}
+                </div>
                 <div style={{ fontSize: '0.76rem', color: calculoSim.deficit ? 'var(--dti-critico)' : 'var(--mu)' }}>
-                  {calculoSim.deficit ? 'Déficit mensual tras gastos esenciales' : 'Margen mensual positivo'}
+                  {calculoSim.deficit ? t('landing.simulador.deficit') : t('landing.simulador.margenPositivo')}
                 </div>
               </div>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
@@ -561,11 +523,10 @@ export default function LandingPage() {
       <section className="solon-container reveal-section" data-reveal style={{ paddingTop: '4rem', paddingBottom: '2.5rem' }}>
         <div style={{ maxWidth: '64ch', marginBottom: '2rem' }}>
           <h2 className="font-display" style={{ fontSize: 'clamp(1.5rem, 3vw, 2.25rem)', margin: 0 }}>
-            Cuatro garantías verificables antes de endeudarse
+            {t('landing.garantias.titulo')}
           </h2>
           <p style={{ color: 'var(--mu)', marginTop: '0.65rem' }}>
-            Inspirado en la Seisachtheia de Solón de Atenas, separamos el cálculo financiero exacto de la lectura
-            documental para proteger su patrimonio y evitar sorpresas en la cuota final.
+            {t('landing.garantias.subtitulo')}
           </p>
         </div>
 
@@ -575,11 +536,10 @@ export default function LandingPage() {
               <Calculator size={20} style={{ color: 'var(--ac)' }} />
             </div>
             <h3 style={{ marginTop: '0.9rem', marginBottom: '0.5rem', fontSize: '1.08rem' }}>
-              Matemática exacta y transparente
+              {t('landing.garantias.g1Titulo')}
             </h3>
             <p style={{ margin: 0, fontSize: '0.92rem', color: 'var(--mu)' }}>
-              Despejamos la tasa anual nominal y efectiva real a partir de la cuota, el precio de contado y el plazo,
-              simulando abonos directos al capital y saltos de tasa escalonados.
+              {t('landing.garantias.g1Desc')}
             </p>
           </article>
 
@@ -588,11 +548,10 @@ export default function LandingPage() {
               <ScanLine size={20} style={{ color: 'var(--gold)' }} />
             </div>
             <h3 style={{ marginTop: '0.9rem', marginBottom: '0.5rem', fontSize: '1.08rem' }}>
-              Lectura asistida sin invención
+              {t('landing.garantias.g2Titulo')}
             </h3>
             <p style={{ margin: 0, fontSize: '0.92rem', color: 'var(--mu)' }}>
-              Fotografíe una etiqueta comercial desde computadora o teléfono; las imágenes se descartan de inmediato al
-              terminar y cualquier campo incierto exige confirmación manual.
+              {t('landing.garantias.g2Desc')}
             </p>
           </article>
 
@@ -601,11 +560,10 @@ export default function LandingPage() {
               <Scale size={20} style={{ color: 'var(--ac)' }} />
             </div>
             <h3 style={{ marginTop: '0.9rem', marginBottom: '0.5rem', fontSize: '1.08rem' }}>
-              Comparación con fuentes verificadas
+              {t('landing.garantias.g3Titulo')}
             </h3>
             <p style={{ margin: 0, fontSize: '0.92rem', color: 'var(--mu)' }}>
-              Contrastamos el precio de contado contra comercios locales únicamente cuando existe enlace seguro
-              verificable, además de consultar la situación tributaria del comercio.
+              {t('landing.garantias.g3Desc')}
             </p>
           </article>
 
@@ -614,11 +572,10 @@ export default function LandingPage() {
               <Lock size={20} style={{ color: 'var(--gold)' }} />
             </div>
             <h3 style={{ marginTop: '0.9rem', marginBottom: '0.5rem', fontSize: '1.08rem' }}>
-              Protección Ley N.º 8968
+              {t('landing.garantias.g4Titulo')}
             </h3>
             <p style={{ margin: 0, fontSize: '0.92rem', color: 'var(--mu)' }}>
-              No solicitamos cédula personal, la asesoría especializada funciona por consentimiento expreso revocable y
-              puede ejercer la eliminación definitiva de su cuenta en cualquier momento.
+              {t('landing.garantias.g4Desc')}
             </p>
           </article>
         </div>
@@ -628,13 +585,13 @@ export default function LandingPage() {
         <div className="aero-panel" style={{ padding: '1.75rem' }}>
           <div style={{ marginBottom: '1.5rem' }}>
             <span className="font-mono" style={{ fontSize: '0.78rem', color: 'var(--gold)', fontWeight: 700 }}>
-              SIMULACIÓN EDUCATIVA · PLAZO FIJO DE 36 MESES
+              {t('landing.lab.eyebrow')}
             </span>
             <h2 className="font-display" style={{ fontSize: 'clamp(1.45rem, 2.8vw, 2rem)', margin: '0.35rem 0 0 0' }}>
-              Laboratorio interactivo de salto de tasa
+              {t('landing.lab.titulo')}
             </h2>
             <p style={{ color: 'var(--mu)', marginTop: '0.45rem', marginBottom: 0 }}>
-              Observe cómo cambia su cuota mensual cuando termina una tasa promocional inicial y se aplica una tasa ordinaria más alta.
+              {t('landing.lab.subtitulo')}
             </p>
           </div>
 
@@ -642,7 +599,7 @@ export default function LandingPage() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div className="field">
                 <label className="field-label" htmlFor="lab-monto" style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Monto financiado</span>
+                  <span>{t('landing.lab.montoLabel')}</span>
                   <span className="font-mono">{formatearMoneda(montoLab, 'CRC')}</span>
                 </label>
                 <input
@@ -663,7 +620,7 @@ export default function LandingPage() {
 
               <div className="field">
                 <label className="field-label" htmlFor="lab-promo" style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Tasa promocional anual</span>
+                  <span>{t('landing.lab.tasaPromoLabel')}</span>
                   <span className="font-mono">{formatearPorcentaje(tasaPromoLab)}</span>
                 </label>
                 <input
@@ -684,7 +641,7 @@ export default function LandingPage() {
 
               <div className="field">
                 <label className="field-label" htmlFor="lab-post" style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Tasa posterior anual</span>
+                  <span>{t('landing.lab.tasaPostLabel')}</span>
                   <span className="font-mono">{formatearPorcentaje(tasaPostLab)}</span>
                 </label>
                 <input
@@ -705,8 +662,10 @@ export default function LandingPage() {
 
               <div className="field">
                 <label className="field-label" htmlFor="lab-mes" style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Mes de inicio del salto</span>
-                  <span className="font-mono">Mes {mesSaltoLab}</span>
+                  <span>{t('landing.lab.mesSaltoLabel')}</span>
+                  <span className="font-mono">
+                    {t('landing.lab.mesValor').replace('{mes}', String(mesSaltoLab))}
+                  </span>
                 </label>
                 <input
                   id="lab-mes"
@@ -728,21 +687,21 @@ export default function LandingPage() {
             <div className="lab-chart-panel">
               <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', marginBottom: '0.5rem' }}>
                 <span className="font-mono" style={{ fontSize: '0.75rem', color: 'var(--mu)', fontWeight: 600 }}>
-                  PROYECCIÓN MENSUAL DE CUOTA
+                  {t('landing.lab.proyeccionEyebrow')}
                 </span>
                 <div style={{ display: 'flex', gap: '1rem', fontSize: '0.75rem', color: 'var(--mu)' }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
                     <span style={{ width: '10px', height: '3px', backgroundColor: '#F97316', display: 'inline-block' }} />
-                    <span>Cuota con salto</span>
+                    <span>{t('landing.lab.leyendaConSalto')}</span>
                   </span>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
                     <span style={{ width: '10px', height: '2px', borderTop: '2px dashed #38BDF8', display: 'inline-block' }} />
-                    <span>Referencia sin salto</span>
+                    <span>{t('landing.lab.leyendaSinSalto')}</span>
                   </span>
                 </div>
               </div>
 
-              <svg viewBox="0 0 520 230" style={{ width: '100%', height: 'auto' }} role="img" aria-label="Gráfica comparativa de cuota promocional y cuota escalonada">
+              <svg viewBox="0 0 520 230" style={{ width: '100%', height: 'auto' }} role="img" aria-label={t('landing.lab.graficaAria')}>
                 <defs>
                   <linearGradient id="gradPromoArea" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.34" />
@@ -754,11 +713,11 @@ export default function LandingPage() {
                   </linearGradient>
                 </defs>
 
-                {ticksY.map((t) => (
-                  <g key={`tick-${t.label}`}>
-                    <line x1={chartLeft} y1={t.y} x2={chartRight} y2={t.y} stroke="rgba(148, 179, 214, 0.14)" strokeWidth="1" />
-                    <text x={chartLeft - 8} y={t.y + 3} textAnchor="end" fill="var(--mu)" fontSize="10" className="font-mono">
-                      {t.label}
+                {ticksY.map((tick) => (
+                  <g key={`tick-${tick.label}`}>
+                    <line x1={chartLeft} y1={tick.y} x2={chartRight} y2={tick.y} stroke="rgba(148, 179, 214, 0.14)" strokeWidth="1" />
+                    <text x={chartLeft - 8} y={tick.y + 3} textAnchor="end" fill="var(--mu)" fontSize="10" className="font-mono">
+                      {tick.label}
                     </text>
                   </g>
                 ))}
@@ -813,13 +772,13 @@ export default function LandingPage() {
 
                 {/* Etiquetas eje X */}
                 <text x={chartLeft} y={chartBottom + 20} fill="var(--mu)" fontSize="10" className="font-mono">
-                  Mes 1
+                  {t('landing.lab.mesValor').replace('{mes}', '1')}
                 </text>
                 <text x={xSalto} y={chartTop - 8} textAnchor="middle" fill="#E0B354" fontSize="10.5" fontWeight="700" className="font-mono">
-                  Salto · Mes {laboratorioSalto.mesCorte}
+                  {t('landing.lab.saltoMes').replace('{mes}', String(laboratorioSalto.mesCorte))}
                 </text>
                 <text x={chartRight} y={chartBottom + 20} textAnchor="end" fill="var(--mu)" fontSize="10" className="font-mono">
-                  Mes 36
+                  {t('landing.lab.mesValor').replace('{mes}', '36')}
                 </text>
               </svg>
             </div>
@@ -827,19 +786,19 @@ export default function LandingPage() {
 
           <div className="lab-kpi-row">
             <div className="surface-2" style={{ padding: '1rem' }}>
-              <span className="field-help">Cuota inicial</span>
+              <span className="field-help">{t('landing.lab.cuotaInicial')}</span>
               <div className="font-mono" style={{ fontWeight: 700, color: 'var(--ac)', fontSize: '1.15rem', marginTop: '0.25rem' }}>
                 {formatearMoneda(laboratorioSalto.cuotaInicial, 'CRC')}
               </div>
             </div>
             <div className="surface-2" style={{ padding: '1rem' }}>
-              <span className="field-help">Cuota tras el salto</span>
+              <span className="field-help">{t('landing.lab.cuotaTrasSalto')}</span>
               <div className="font-mono" style={{ fontWeight: 700, color: 'var(--dti-riesgo-alto)', fontSize: '1.15rem', marginTop: '0.25rem' }}>
                 {formatearMoneda(laboratorioSalto.cuotaEscalonada, 'CRC')}
               </div>
             </div>
             <div className="surface-2" style={{ padding: '1rem' }}>
-              <span className="field-help">Sobrecosto estimado del salto</span>
+              <span className="field-help">{t('landing.lab.sobrecosto')}</span>
               <div className="font-mono" style={{ fontWeight: 700, color: 'var(--gold)', fontSize: '1.15rem', marginTop: '0.25rem' }}>
                 {formatearMoneda(laboratorioSalto.sobrecostoSalto, 'CRC')}
               </div>
@@ -851,10 +810,10 @@ export default function LandingPage() {
       <section className="solon-container reveal-section" data-reveal style={{ paddingTop: '2.5rem', paddingBottom: '2.5rem' }}>
         <div style={{ maxWidth: '64ch', marginBottom: '1.75rem' }}>
           <h2 className="font-display" style={{ fontSize: 'clamp(1.45rem, 2.8vw, 2.05rem)', margin: 0 }}>
-            Cómo funciona en cuatro pasos
+            {t('landing.pasos.titulo')}
           </h2>
           <p style={{ color: 'var(--mu)', marginTop: '0.55rem' }}>
-            Explore cada estación orbital para conocer el recorrido completo de evaluación financiera.
+            {t('landing.pasos.subtitulo')}
           </p>
         </div>
 
@@ -863,8 +822,8 @@ export default function LandingPage() {
             <div className="orbital-rail-fill" style={{ width: anchoRielProgreso }} />
           </div>
 
-          <div className="orbital-nodes-grid" role="tablist" aria-label="Línea de tiempo orbital">
-            {PASOS_USO.map((paso, idx) => {
+          <div className="orbital-nodes-grid" role="tablist" aria-label={t('landing.pasos.lineaAria')}>
+            {PASOS_CONFIG.map((paso, idx) => {
               const estadoClase = idx === pasoActivo ? 'active' : idx < pasoActivo ? 'completed' : '';
               return (
                 <button
@@ -876,7 +835,7 @@ export default function LandingPage() {
                   onClick={() => setPasoActivo(idx)}
                 >
                   <span className="orbital-circle">{paso.numero}</span>
-                  <strong style={{ fontSize: '0.94rem', lineHeight: 1.3 }}>{paso.titulo}</strong>
+                  <strong style={{ fontSize: '0.94rem', lineHeight: 1.3 }}>{t(`${paso.prefijo}.titulo`)}</strong>
                 </button>
               );
             })}
@@ -885,10 +844,14 @@ export default function LandingPage() {
 
         <div className="aero-panel" style={{ marginTop: '1.35rem', padding: '1.5rem' }}>
           <span className="font-mono" style={{ fontSize: '0.8rem', color: 'var(--gold)', fontWeight: 700 }}>
-            ESTACIÓN ORBITAL {PASOS_USO[pasoActivo].numero}
+            {t('landing.pasos.estacionEyebrow').replace('{num}', pasoConfigActual.numero)}
           </span>
-          <h3 style={{ margin: '0.3rem 0 0.45rem 0', fontSize: '1.2rem' }}>{PASOS_USO[pasoActivo].tituloCompleto}</h3>
-          <p style={{ margin: 0, color: 'var(--mu)', fontSize: '0.96rem' }}>{PASOS_USO[pasoActivo].detalle}</p>
+          <h3 style={{ margin: '0.3rem 0 0.45rem 0', fontSize: '1.2rem' }}>
+            {t(`${pasoConfigActual.prefijo}.tituloCompleto`)}
+          </h3>
+          <p style={{ margin: 0, color: 'var(--mu)', fontSize: '0.96rem' }}>
+            {t(`${pasoConfigActual.prefijo}.detalle`)}
+          </p>
           <div
             className="surface-2"
             style={{
@@ -901,7 +864,7 @@ export default function LandingPage() {
             }}
           >
             <CheckCircle2 size={16} style={{ color: 'var(--ac)', flexShrink: 0 }} />
-            <span>{PASOS_USO[pasoActivo].clave}</span>
+            <span>{t(`${pasoConfigActual.prefijo}.clave`)}</span>
           </div>
         </div>
       </section>
@@ -910,15 +873,15 @@ export default function LandingPage() {
         <div className="aero-panel" style={{ padding: '1.75rem' }}>
           <div style={{ marginBottom: '1.25rem' }}>
             <h2 className="font-display" style={{ fontSize: 'clamp(1.4rem, 2.6vw, 1.95rem)', margin: 0 }}>
-              Matriz interactiva de los cuatro tramos de endeudamiento
+              {t('landing.matriz.titulo')}
             </h2>
             <p style={{ color: 'var(--mu)', marginTop: '0.45rem', marginBottom: 0 }}>
-              Seleccione un tramo para visualizar el criterio de capacidad real y la acción sugerida.
+              {t('landing.matriz.subtitulo')}
             </p>
           </div>
 
-          <div className="tab-bar" role="tablist" aria-label="Tramos de endeudamiento">
-            {MATRIZ_TRAMOS.map((tramo) => (
+          <div className="tab-bar" role="tablist" aria-label={t('landing.matriz.tabsAria')}>
+            {TRAMOS_CONFIG.map((tramo) => (
               <button
                 key={tramo.id}
                 type="button"
@@ -927,7 +890,7 @@ export default function LandingPage() {
                 className={`tab-btn ${tramoMatrizActivo === tramo.id ? 'active' : ''}`}
                 onClick={() => setTramoMatrizActivo(tramo.id)}
               >
-                {tramo.titulo}
+                {t(`${tramo.prefijo}.titulo`)}
               </button>
             ))}
           </div>
@@ -936,8 +899,8 @@ export default function LandingPage() {
             <div
               className="spectral-marker"
               style={{
-                left: `${tramoSeleccionado.posicionPct}%`,
-                backgroundColor: tramoSeleccionado.colorHex,
+                left: `${tramoConfigActual.posicionPct}%`,
+                backgroundColor: tramoConfigActual.colorHex,
               }}
             />
             <div className="spectral-bar">
@@ -953,26 +916,30 @@ export default function LandingPage() {
               className="surface-2"
               style={{
                 padding: '1.35rem',
-                borderLeft: `4px solid ${tramoSeleccionado.color}`,
+                borderLeft: `4px solid ${tramoConfigActual.color}`,
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '0.55rem',
               }}
             >
               <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
-                <strong style={{ fontSize: '1.2rem', color: tramoSeleccionado.color }}>{tramoSeleccionado.titulo}</strong>
-                <span className="badge font-mono" style={{ borderColor: tramoSeleccionado.color, color: tramoSeleccionado.color }}>
-                  {tramoSeleccionado.rango}
+                <strong style={{ fontSize: '1.2rem', color: tramoConfigActual.color }}>
+                  {t(`${tramoConfigActual.prefijo}.titulo`)}
+                </strong>
+                <span className="badge font-mono" style={{ borderColor: tramoConfigActual.color, color: tramoConfigActual.color }}>
+                  {t(`${tramoConfigActual.prefijo}.rango`)}
                 </span>
               </div>
-              <p style={{ margin: 0, fontWeight: 600 }}>{tramoSeleccionado.resumen}</p>
+              <p style={{ margin: 0, fontWeight: 600 }}>{t(`${tramoConfigActual.prefijo}.resumen`)}</p>
             </div>
 
             <div className="surface-2" style={{ padding: '1.35rem', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
               <span className="font-mono" style={{ fontSize: '0.75rem', color: 'var(--gold)', fontWeight: 700 }}>
-                ACCIÓN RECOMENDADA
+                {t('landing.matriz.accionEyebrow')}
               </span>
-              <p style={{ margin: 0, color: 'var(--mu)', fontSize: '0.94rem' }}>{tramoSeleccionado.accion}</p>
+              <p style={{ margin: 0, color: 'var(--mu)', fontSize: '0.94rem' }}>
+                {t(`${tramoConfigActual.prefijo}.accion`)}
+              </p>
             </div>
           </div>
         </div>
@@ -981,10 +948,10 @@ export default function LandingPage() {
       <section className="solon-container reveal-section" data-reveal style={{ paddingTop: '2.5rem', paddingBottom: '3.5rem' }}>
         <div style={{ maxWidth: '64ch', marginBottom: '1.75rem' }}>
           <h2 className="font-display" style={{ fontSize: 'clamp(1.45rem, 2.8vw, 2.05rem)', margin: 0 }}>
-            Respaldo normativo en Costa Rica
+            {t('landing.respaldo.titulo')}
           </h2>
           <p style={{ color: 'var(--mu)', marginTop: '0.55rem' }}>
-            Cada análisis y cada consulta educativa se apoya en el marco vigente de defensa del consumidor y protección de datos.
+            {t('landing.respaldo.subtitulo')}
           </p>
         </div>
 
@@ -994,10 +961,10 @@ export default function LandingPage() {
               <FileSearch size={20} style={{ color: 'var(--ac)' }} />
             </div>
             <h3 style={{ marginTop: '0.85rem', marginBottom: '0.45rem', fontSize: '1.05rem' }}>
-              Ley N.º 7472 · Defensa del Consumidor
+              {t('landing.respaldo.ley7472Titulo')}
             </h3>
             <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--mu)' }}>
-              Respalda su derecho a conocer el precio de contado equivalente, el costo total real del crédito y la nulidad de cláusulas abusivas en contratos de adhesión.
+              {t('landing.respaldo.ley7472Desc')}
             </p>
           </article>
 
@@ -1006,10 +973,10 @@ export default function LandingPage() {
               <Landmark size={20} style={{ color: 'var(--gold)' }} />
             </div>
             <h3 style={{ marginTop: '0.85rem', marginBottom: '0.45rem', fontSize: '1.05rem' }}>
-              Ley N.º 9859 · Topes de Usura
+              {t('landing.respaldo.ley9859Titulo')}
             </h3>
             <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--mu)' }}>
-              Permite contrastar la tasa efectiva anual de su financiamiento frente a los límites máximos semestrales publicados por el Banco Central de Costa Rica.
+              {t('landing.respaldo.ley9859Desc')}
             </p>
           </article>
 
@@ -1018,10 +985,10 @@ export default function LandingPage() {
               <ShieldCheck size={20} style={{ color: 'var(--ac)' }} />
             </div>
             <h3 style={{ marginTop: '0.85rem', marginBottom: '0.45rem', fontSize: '1.05rem' }}>
-              Ley N.º 8968 · Protección de Datos
+              {t('landing.respaldo.ley8968Titulo')}
             </h3>
             <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--mu)' }}>
-              Garantiza consentimiento informado para datos socioeconómicos sensibles, acceso revocable para asesoría y eliminación definitiva en un clic.
+              {t('landing.respaldo.ley8968Desc')}
             </p>
           </article>
         </div>
@@ -1043,23 +1010,23 @@ export default function LandingPage() {
           <div style={{ maxWidth: '56ch' }}>
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', color: 'var(--gold)', fontSize: '0.86rem', fontWeight: 600 }}>
               <CheckCircle2 size={16} />
-              <span>Acceso gratuito y sin historial crediticio externo</span>
+              <span>{t('landing.ctaFinal.badge')}</span>
             </div>
             <h2 className="font-display" style={{ margin: '0.4rem 0 0.35rem 0', fontSize: '1.5rem' }}>
-              Evalúe hoy su próxima compra a plazo antes de firmar
+              {t('landing.ctaFinal.titulo')}
             </h2>
             <p style={{ margin: 0, color: 'var(--mu)', fontSize: '0.94rem' }}>
-              Cree su cuenta personal en menos de un minuto o consulte el marco de privacidad completo.
+              {t('landing.ctaFinal.subtitulo')}
             </p>
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem' }}>
             <Link to="/registro" className="btn btn-primary btn-lg">
-              <span>Crear cuenta gratuita</span>
+              <span>{t('landing.ctaFinal.btnCrear')}</span>
               <ArrowRight size={17} />
             </Link>
             <Link to="/legal" className="btn btn-secondary btn-lg">
-              Consultar marco legal
+              {t('landing.ctaFinal.btnLegal')}
             </Link>
           </div>
         </div>
@@ -1078,7 +1045,7 @@ export default function LandingPage() {
         >
           <SolonLogo variant="horizontal" size={30} />
           <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--mu)' }}>
-            Herramienta educativa y de defensa financiera en Costa Rica. No emite dictámenes crediticios vinculantes.
+            {t('landing.footer.nota')}
           </p>
           <Link to="/legal" className="btn btn-secondary">
             {t('footer.politicaLegal')}

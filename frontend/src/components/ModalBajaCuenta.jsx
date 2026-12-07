@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Trash2, X } from 'lucide-react';
+import { usePreferencesOpcional } from '../hooks/usePreferences';
 import ModalAerospaceShell from './ModalAerospaceShell';
 
 export default function ModalBajaCuenta({ abierto, onCerrar, onConfirmarEliminar }) {
+  const { t } = usePreferencesOpcional();
   const [password, setPassword] = useState('');
   const [confirmado, setConfirmado] = useState(false);
   const [enviando, setEnviando] = useState(false);
@@ -20,11 +22,11 @@ export default function ModalBajaCuenta({ abierto, onCerrar, onConfirmarEliminar
     e.preventDefault();
     setError('');
     if (!confirmado) {
-      setError('Confirme que comprende que la eliminación de cuenta es permanente.');
+      setError(t('modalBaja.errorConfirmacion'));
       return;
     }
     if (!password) {
-      setError('Ingrese su contraseña actual para verificar su identidad.');
+      setError(t('modalBaja.errorPassword'));
       return;
     }
 
@@ -33,7 +35,7 @@ export default function ModalBajaCuenta({ abierto, onCerrar, onConfirmarEliminar
       await onConfirmarEliminar(password);
       setPassword('');
     } catch (err) {
-      setError(err?.mensaje || 'No se pudo completar la eliminación de la cuenta.');
+      setError(err?.mensaje || t('modalBaja.errorEliminar'));
     } finally {
       setEnviando(false);
     }
@@ -51,7 +53,7 @@ export default function ModalBajaCuenta({ abierto, onCerrar, onConfirmarEliminar
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--dti-critico)' }}>
           <Trash2 size={18} aria-hidden="true" />
           <h3 id="titulo-modal-baja" style={{ margin: 0, fontSize: '1rem' }}>
-            Eliminar cuenta de forma definitiva
+            {t('modalBaja.titulo')}
           </h3>
         </div>
         <button
@@ -59,7 +61,7 @@ export default function ModalBajaCuenta({ abierto, onCerrar, onConfirmarEliminar
           className="btn"
           disabled={enviando}
           onClick={onCerrar}
-          aria-label="Cerrar ventana"
+          aria-label={t('modalAsesor.cerrarAria')}
         >
           <X size={16} aria-hidden="true" />
         </button>
@@ -71,13 +73,12 @@ export default function ModalBajaCuenta({ abierto, onCerrar, onConfirmarEliminar
         style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1rem' }}
       >
         <div className="alert alert-warning">
-          Conforme al derecho de supresión de la Ley N.º 8968, esta acción elimina su usuario,
-          sus deudas registradas y sus análisis de crédito, y anonimiza de forma irreversible los registros de auditoría.
+          {t('modalBaja.avisoLegal')}
         </div>
 
         <div className="field">
           <label className="field-label" htmlFor="baja-password">
-            Contraseña actual
+            {t('modalBaja.passwordLabel')}
           </label>
           <input
             id="baja-password"
@@ -97,17 +98,17 @@ export default function ModalBajaCuenta({ abierto, onCerrar, onConfirmarEliminar
             onChange={(e) => setConfirmado(e.target.checked)}
             style={{ marginTop: '0.2rem' }}
           />
-          <span>Comprendo que esta acción es irreversible y cerrará mi sesión de inmediato.</span>
+          <span>{t('modalBaja.checkboxTexto')}</span>
         </label>
 
         {error && <div className="alert alert-error">{error}</div>}
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
           <button type="button" className="btn" disabled={enviando} onClick={onCerrar}>
-            Cancelar
+            {t('modalLogout.cancelar')}
           </button>
           <button type="submit" className="btn btn-danger" disabled={enviando}>
-            {enviando ? 'Procesando baja...' : 'Eliminar cuenta definitivamente'}
+            {enviando ? t('modalBaja.procesando') : t('modalBaja.btnConfirmar')}
           </button>
         </div>
       </form>

@@ -1,8 +1,12 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { BrowserRouter as Router, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import DaltonismoSvgFilters from '../components/DaltonismoSvgFilters';
 import BovedaSolonCanvas from '../components/BovedaSolonCanvas';
+import ModalConsejoDiario from '../components/ModalConsejoDiario';
 import Navbar from '../components/Navbar';
+import { useAuth } from '../context/AuthContext';
+import { usePreferences } from '../context/PreferencesContext';
+import { emitirEstadoBoveda, mapearContextoANivelBoveda } from '../utils/estadoBoveda';
 import PrivateRoutes from './PrivateRoutes';
 import RoleRoutes from './RoleRoutes';
 
@@ -69,12 +73,150 @@ function ManejadorEventosHttp() {
   return null;
 }
 
+const RUTAS_PUBLICAS_SIN_CONSEJO = new Set([
+  '/',
+  '/login',
+  '/registro',
+  '/legal',
+  '/401',
+  '/403',
+  '/404',
+  '/429',
+]);
+
+const RUTAS_BOVEDA_PROPIA = new Set([
+  '/',
+  '/login',
+  '/registro',
+  '/401',
+  '/403',
+  '/404',
+  '/429',
+]);
+
+const RUTAS_APP_CONOCIDAS = new Set([
+  '/legal',
+  '/perfil',
+  '/panel',
+  '/cuenta',
+  '/escaner',
+  '/asistente',
+  '/consejero',
+  '/asesor',
+  '/admin',
+  '/auditoria',
+]);
+
+function esRutaAppConocida(pathname) {
+  return RUTAS_APP_CONOCIDAS.has(pathname) || /^\/analisis\/[^/]+$/.test(pathname);
+}
+
+function SincronizadorBovedaGlobal() {
+  const location = useLocation();
+  const { autenticado } = useAuth();
+  const { consejoDiario } = usePreferences();
+  const rutaAnteriorRef = useRef(location.pathname);
+
+  useEffect(() => {
+    const pathname = location.pathname;
+    const rutaCambio = rutaAnteriorRef.current !== pathname;
+    rutaAnteriorRef.current = pathname;
+
+    const usaBovedaPropia =
+      RUTAS_BOVEDA_PROPIA.has(pathname) || !esRutaAppConocida(pathname);
+
+    if (!autenticado) {
+      if (usaBovedaPropia) {
+        emitirEstadoBoveda({
+          origen: 'global',
+          soloBase: true,
+          nivel: 'saludable',
+        });
+      } else {
+        emitirEstadoBoveda({
+          mode: 'app',
+          origen: 'global',
+          nivel: 'saludable',
+          vaultLocked: false,
+        });
+      }
+      return;
+    }
+
+    const nivelCuenta = mapearContextoANivelBoveda(consejoDiario?.estado_contexto);
+
+    if (usaBovedaPropia) {
+      emitirEstadoBoveda({
+        origen: 'global',
+        soloBase: true,
+        nivel: nivelCuenta,
+      });
+      return;
+    }
+
+    if (/^\/analisis\/[^/]+$/.test(pathname) && !rutaCambio) {
+      emitirEstadoBoveda({
+        origen: 'global',
+        soloBase: true,
+        nivel: nivelCuenta,
+      });
+      return;
+    }
+
+    emitirEstadoBoveda({
+      mode: 'app',
+      origen: 'global',
+      nivel: nivelCuenta,
+      vaultLocked: false,
+    });
+  }, [autenticado, consejoDiario?.estado_contexto, location.pathname]);
+
+  return null;
+}
+
+function GestorModalConsejoDiario() {
+  const location = useLocation();
+  const { autenticado } = useAuth();
+  const {
+    preferencias,
+    consejoDiario,
+    consejoDiarioActivo,
+    modalConsejoAbierto,
+    modoManualConsejo,
+    locale,
+    cerrarConsejoDiario,
+    t,
+  } = usePreferences();
+
+  const enRutaPublica = RUTAS_PUBLICAS_SIN_CONSEJO.has(location.pathname);
+  const abierto = Boolean(
+    autenticado &&
+      modalConsejoAbierto &&
+      (modoManualConsejo || !enRutaPublica)
+  );
+
+  return (
+    <ModalConsejoDiario
+      abierto={abierto}
+      consejo={consejoDiarioActivo}
+      fechaHoy={consejoDiario?.fecha_hoy || null}
+      locale={locale}
+      onCerrar={cerrarConsejoDiario}
+      soloLecturaManual={modoManualConsejo}
+      mostrarAutomatico={preferencias?.mostrar_consejo_diario !== false}
+      t={t}
+    />
+  );
+}
+
 export default function Routing() {
   return (
     <Router>
       <ManejadorEventosHttp />
+      <SincronizadorBovedaGlobal />
       <DaltonismoSvgFilters />
       <BovedaSolonCanvas />
+      <GestorModalConsejoDiario />
       <div className="solon-app-shell">
         <Navbar />
         <main>

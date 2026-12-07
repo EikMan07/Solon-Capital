@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw, Settings, Shield, TrendingUp, Users } from 'lucide-react';
 import { apiFetch } from '../services/apiClient';
+import { usePreferences } from '../hooks/usePreferences';
+import TarjetaRecordatorioConsejo from '../components/TarjetaRecordatorioConsejo';
+import { obtenerEtiquetaParametro, obtenerEtiquetaRol } from '../utils/etiquetasI18n';
 import {
-  etiquetaParametro,
-  etiquetaRol,
   formatearFecha,
   formatearMoneda,
   formatearNumero,
@@ -13,6 +14,7 @@ import {
 const ROLES_DISPONIBLES = ['deudor', 'asesor_financiero', 'administrador', 'auditor_gobernanza'];
 
 export default function AdminPanelPage() {
+  const { preferencias, consejoDiarioActivo, abrirConsejoDiarioManual, t, locale } = usePreferences();
   const [tab, setTab] = useState('usuarios');
   const [usuarios, setUsuarios] = useState([]);
   const [parametros, setParametros] = useState([]);
@@ -47,11 +49,11 @@ export default function AdminPanelPage() {
       });
       setValoresParam(mapa);
     } catch (err) {
-      setError(err?.mensaje || 'No se pudo cargar la información administrativa.');
+      setError(err?.mensaje || t('admin.errorCarga'));
     } finally {
       setCargando(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     cargarDatosAdmin();
@@ -65,10 +67,10 @@ export default function AdminPanelPage() {
         method: 'PATCH',
         body: { rol: nuevoRol },
       });
-      setMensaje('Rol actualizado correctamente. Las sesiones previas de esa cuenta fueron invalidadas.');
+      setMensaje(t('admin.usuarios.rolActualizado'));
       await cargarDatosAdmin();
     } catch (err) {
-      setError(err?.mensaje || 'No se pudo actualizar el rol del usuario.');
+      setError(err?.mensaje || t('admin.usuarios.errorRol'));
     }
   };
 
@@ -80,10 +82,12 @@ export default function AdminPanelPage() {
         method: 'PUT',
         body: { clave, valor: valoresParam[clave] },
       });
-      setMensaje(`Parámetro «${etiquetaParametro(clave)}» actualizado correctamente.`);
+      setMensaje(
+        t('admin.parametros.actualizado').replace('{nombre}', obtenerEtiquetaParametro(clave, t))
+      );
       await cargarDatosAdmin();
     } catch (err) {
-      setError(err?.mensaje || 'No se pudo actualizar el parámetro.');
+      setError(err?.mensaje || t('admin.parametros.error'));
     }
   };
 
@@ -94,9 +98,9 @@ export default function AdminPanelPage() {
     try {
       const res = await apiFetch('/admin/bccr/sincronizar', { method: 'POST', body: {} });
       setResultadoBccr(res);
-      setMensaje('Tipo de cambio sincronizado correctamente.');
+      setMensaje(t('admin.bccr.exito'));
     } catch (err) {
-      setError(err?.mensaje || 'No fue posible consultar el tipo de cambio del BCCR.');
+      setError(err?.mensaje || t('admin.bccr.error'));
     } finally {
       setProcesando(false);
     }
@@ -110,7 +114,7 @@ export default function AdminPanelPage() {
       const res = await apiFetch('/admin/reporte-ejecutivo', { method: 'POST', body: {} });
       setReporteEjecutivo(res);
     } catch (err) {
-      setError(err?.mensaje || 'No se pudo generar el reporte ejecutivo.');
+      setError(err?.mensaje || t('admin.reporte.error'));
     } finally {
       setProcesando(false);
     }
@@ -121,29 +125,36 @@ export default function AdminPanelPage() {
       <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
           <Shield size={22} style={{ color: 'var(--gold)' }} />
-          <h1 style={{ margin: 0, fontSize: 'clamp(1.5rem, 3vw, 2rem)' }}>Panel de administración</h1>
+          <h1 style={{ margin: 0, fontSize: 'clamp(1.5rem, 3vw, 2rem)' }}>{t('admin.titulo')}</h1>
         </div>
         <p className="field-help" style={{ margin: '0.35rem 0 0 0' }}>
-          Gestión de cuentas y roles, parámetros operativos, sincronización cambiaria y estadísticas agregadas.
+          {t('admin.subtitulo')}
         </p>
       </div>
+
+      <TarjetaRecordatorioConsejo
+        consejo={consejoDiarioActivo}
+        visible={Boolean(consejoDiarioActivo && preferencias?.mostrar_consejo_diario !== false)}
+        onAbrirDetalle={abrirConsejoDiarioManual}
+        t={t}
+      />
 
       <div className="tab-bar" role="tablist">
         <button type="button" className={`tab-btn ${tab === 'usuarios' ? 'active' : ''}`} onClick={() => cambiarPestana('usuarios')}>
           <Users size={15} style={{ marginRight: '0.35rem', verticalAlign: 'text-bottom' }} />
-          Usuarios y roles
+          {t('admin.tabUsuarios')}
         </button>
         <button type="button" className={`tab-btn ${tab === 'parametros' ? 'active' : ''}`} onClick={() => cambiarPestana('parametros')}>
           <Settings size={15} style={{ marginRight: '0.35rem', verticalAlign: 'text-bottom' }} />
-          Parámetros operativos
+          {t('admin.tabParametros')}
         </button>
         <button type="button" className={`tab-btn ${tab === 'bccr' ? 'active' : ''}`} onClick={() => cambiarPestana('bccr')}>
           <RefreshCw size={15} style={{ marginRight: '0.35rem', verticalAlign: 'text-bottom' }} />
-          Sincronización BCCR
+          {t('admin.tabBccr')}
         </button>
         <button type="button" className={`tab-btn ${tab === 'reporte' ? 'active' : ''}`} onClick={() => cambiarPestana('reporte')}>
           <TrendingUp size={15} style={{ marginRight: '0.35rem', verticalAlign: 'text-bottom' }} />
-          Reporte ejecutivo
+          {t('admin.tabReporte')}
         </button>
       </div>
 
@@ -151,24 +162,24 @@ export default function AdminPanelPage() {
       {mensaje && <div className="alert alert-info">{mensaje}</div>}
 
       {cargando ? (
-        <p className="field-help">Cargando panel administrativo...</p>
+        <p className="field-help">{t('admin.cargando')}</p>
       ) : tab === 'usuarios' ? (
         <div className="table-wrapper">
           <table className="solon-table">
             <thead>
               <tr>
-                <th>Nombre</th>
-                <th>Correo electrónico</th>
-                <th>Rol actual</th>
-                <th>Registro</th>
-                <th>Cambiar rol</th>
+                <th>{t('admin.usuarios.colNombre')}</th>
+                <th>{t('admin.usuarios.colCorreo')}</th>
+                <th>{t('admin.usuarios.colRolActual')}</th>
+                <th>{t('admin.usuarios.colRegistro')}</th>
+                <th>{t('admin.usuarios.colCambiarRol')}</th>
               </tr>
             </thead>
             <tbody>
               {usuarios.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="field-help">
-                    No existen cuentas registradas para mostrar.
+                    {t('admin.usuarios.vacio')}
                   </td>
                 </tr>
               ) : (
@@ -176,19 +187,19 @@ export default function AdminPanelPage() {
                   <tr key={u.id}>
                     <td>{u.nombre}</td>
                     <td className="font-mono cell-nowrap">{u.email}</td>
-                    <td className="cell-nowrap">{etiquetaRol(u.rol)}</td>
-                    <td className="font-mono cell-nowrap" style={{ fontSize: '0.8rem' }}>{formatearFecha(u.created_at)}</td>
+                    <td className="cell-nowrap">{obtenerEtiquetaRol(u.rol, t)}</td>
+                    <td className="font-mono cell-nowrap" style={{ fontSize: '0.8rem' }}>{formatearFecha(u.created_at, locale)}</td>
                     <td>
                       <select
                         className="select"
                         style={{ minWidth: '210px' }}
-                        aria-label={`Cambiar rol de ${u.nombre}`}
+                        aria-label={t('admin.usuarios.cambiarRolAria').replace('{nombre}', u.nombre)}
                         value={u.rol}
                         onChange={(e) => manejarCambiarRol(u.id, e.target.value)}
                       >
                         {ROLES_DISPONIBLES.map((r) => (
                           <option key={r} value={r}>
-                            {etiquetaRol(r)}
+                            {obtenerEtiquetaRol(r, t)}
                           </option>
                         ))}
                       </select>
@@ -203,7 +214,7 @@ export default function AdminPanelPage() {
         <div className="surface-aero" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           {parametros.length === 0 ? (
             <p className="field-help" style={{ margin: 0 }}>
-              No hay parámetros configurables disponibles.
+              {t('admin.parametros.vacio')}
             </p>
           ) : (
             parametros.map((p) => (
@@ -213,7 +224,7 @@ export default function AdminPanelPage() {
                 style={{ padding: '1rem', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}
               >
                 <div style={{ flex: '1 1 280px' }}>
-                  <strong>{etiquetaParametro(p.clave)}</strong>
+                  <strong>{obtenerEtiquetaParametro(p.clave, t)}</strong>
                   <p className="field-help" style={{ margin: '0.25rem 0 0 0' }}>{p.descripcion}</p>
                 </div>
                 <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
@@ -224,7 +235,7 @@ export default function AdminPanelPage() {
                     onChange={(e) => setValoresParam((prev) => ({ ...prev, [p.clave]: e.target.value }))}
                   />
                   <button type="button" className="btn btn-primary" onClick={() => manejarGuardarParametro(p.clave)}>
-                    Guardar
+                    {t('admin.parametros.guardar')}
                   </button>
                 </div>
               </div>
@@ -234,32 +245,31 @@ export default function AdminPanelPage() {
       ) : tab === 'bccr' ? (
         <div className="surface-aero" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <p style={{ margin: 0, color: 'var(--mu)' }}>
-            Ejecute una sincronización manual con el Banco Central de Costa Rica para actualizar los tipos de
-            cambio de compra y venta vigentes y evaluar el umbral de alertas cambiarias.
+            {t('admin.bccr.descripcion')}
           </p>
           <div>
             <button type="button" className="btn btn-primary" onClick={manejarSincronizarBccr} disabled={procesando}>
               <RefreshCw size={15} />
-              <span>{procesando ? 'Consultando BCCR...' : 'Sincronizar tipo de cambio ahora'}</span>
+              <span>{procesando ? t('admin.bccr.sincronizando') : t('admin.bccr.btnSincronizar')}</span>
             </button>
           </div>
 
           {resultadoBccr && (
             <div className="kpi-grid">
               <div className="surface-2" style={{ padding: '1rem' }}>
-                <span className="field-help">Fecha oficial</span>
+                <span className="field-help">{t('admin.bccr.fechaOficial')}</span>
                 <div className="font-mono" style={{ fontWeight: 700 }}>{resultadoBccr.fecha}</div>
               </div>
               <div className="surface-2" style={{ padding: '1rem' }}>
-                <span className="field-help">Compra USD</span>
+                <span className="field-help">{t('admin.bccr.compraUsd')}</span>
                 <div className="font-mono" style={{ fontWeight: 700 }}>{formatearMoneda(resultadoBccr.compra_usd, 'CRC')}</div>
               </div>
               <div className="surface-2" style={{ padding: '1rem' }}>
-                <span className="field-help">Venta USD</span>
+                <span className="field-help">{t('admin.bccr.ventaUsd')}</span>
                 <div className="font-mono" style={{ fontWeight: 700 }}>{formatearMoneda(resultadoBccr.venta_usd, 'CRC')}</div>
               </div>
               <div className="surface-2" style={{ padding: '1rem' }}>
-                <span className="field-help">Variación diaria</span>
+                <span className="field-help">{t('admin.bccr.variacionDiaria')}</span>
                 <div className="font-mono" style={{ fontWeight: 700 }}>{formatearPorcentaje(resultadoBccr.variacion_pct)}</div>
               </div>
             </div>
@@ -268,11 +278,11 @@ export default function AdminPanelPage() {
       ) : (
         <div className="surface-aero" style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <p style={{ margin: 0, color: 'var(--mu)' }}>
-            Genera un informe ejecutivo basado exclusivamente en conteos y promedios agregados sin datos personales.
+            {t('admin.reporte.descripcion')}
           </p>
           <div>
             <button type="button" className="btn btn-primary" onClick={manejarGenerarReporte} disabled={procesando}>
-              {procesando ? 'Generando reporte...' : 'Generar reporte ejecutivo agregado'}
+              {procesando ? t('admin.reporte.generando') : t('admin.reporte.btnGenerar')}
             </button>
           </div>
 
@@ -280,26 +290,26 @@ export default function AdminPanelPage() {
             <div className="surface-2" style={{ padding: '1.25rem', display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
               <div className="kpi-grid">
                 <div>
-                  <span className="field-help">Usuarios totales</span>
+                  <span className="field-help">{t('admin.reporte.usuariosTotales')}</span>
                   <div className="font-mono" style={{ fontWeight: 700 }}>{formatearNumero(reporteEjecutivo.agregados.total_usuarios, { maxDecimales: 0 })}</div>
                 </div>
                 <div>
-                  <span className="field-help">Análisis registrados</span>
+                  <span className="field-help">{t('admin.reporte.analisisRegistrados')}</span>
                   <div className="font-mono" style={{ fontWeight: 700 }}>{formatearNumero(reporteEjecutivo.agregados.total_analisis, { maxDecimales: 0 })}</div>
                 </div>
                 <div>
-                  <span className="field-help">Casos críticos mayores al 50%</span>
+                  <span className="field-help">{t('admin.reporte.casosCriticos')}</span>
                   <div className="font-mono" style={{ fontWeight: 700 }}>{formatearNumero(reporteEjecutivo.agregados.analisis_criticos, { maxDecimales: 0 })}</div>
                 </div>
                 <div>
-                  <span className="field-help">DTI promedio</span>
+                  <span className="field-help">{t('admin.reporte.endeudamientoPromedio')}</span>
                   <div className="font-mono" style={{ fontWeight: 700 }}>{formatearPorcentaje(reporteEjecutivo.agregados.dti_promedio)}</div>
                 </div>
               </div>
               <p style={{ margin: 0 }}>{reporteEjecutivo.reporte.resumen_ejecutivo}</p>
               <ul style={{ margin: '0 0 0 1.2rem', padding: 0, color: 'var(--mu)' }}>
-                {(reporteEjecutivo.reporte.tendencias || []).map((t, i) => (
-                  <li key={`tendencia-${i}-${String(t).slice(0, 24)}`}>{t}</li>
+                {(reporteEjecutivo.reporte.tendencias || []).map((tItem, i) => (
+                  <li key={`tendencia-${i}-${String(tItem).slice(0, 24)}`}>{tItem}</li>
                 ))}
               </ul>
             </div>

@@ -2,13 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { usePreferences } from '../hooks/usePreferences';
 import { obtenerLongitudTexto, rutaInicioPorRol } from '../utils/formatters';
 import AccesoMonolitoLayout from '../components/AccesoMonolitoLayout';
 import { notificarEstadoBoveda } from '../components/BovedaSolonCanvas';
 
 function evaluarFortalezaClave(clave) {
   if (!clave) {
-    return { nivel: 0, etiqueta: 'Sin ingresar', color: 'var(--line)' };
+    return { nivel: 0, claveEtiqueta: 'registro.fortalezaSinIngresar', color: 'var(--line)' };
   }
   let puntos = 0;
   if (clave.length >= 8) puntos += 1;
@@ -16,14 +17,15 @@ function evaluarFortalezaClave(clave) {
   if (/[A-Z]/.test(clave) && /[a-z]/.test(clave)) puntos += 1;
   if (/[0-9]/.test(clave) && /[^A-Za-z0-9]/.test(clave)) puntos += 1;
 
-  if (puntos <= 1) return { nivel: 1, etiqueta: 'Inicial', color: '#F43F5E' };
-  if (puntos === 2) return { nivel: 2, etiqueta: 'Básica', color: '#F97316' };
-  if (puntos === 3) return { nivel: 3, etiqueta: 'Fuerte', color: '#F5B73B' };
-  return { nivel: 4, etiqueta: 'Óptima', color: '#38BDF8' };
+  if (puntos <= 1) return { nivel: 1, claveEtiqueta: 'registro.fortalezaInicial', color: '#F43F5E' };
+  if (puntos === 2) return { nivel: 2, claveEtiqueta: 'registro.fortalezaBasica', color: '#F97316' };
+  if (puntos === 3) return { nivel: 3, claveEtiqueta: 'registro.fortalezaFuerte', color: '#F5B73B' };
+  return { nivel: 4, claveEtiqueta: 'registro.fortalezaOptima', color: '#38BDF8' };
 }
 
 export default function RegistroPage() {
   const { registrarUsuario, autenticado, usuario } = useAuth();
+  const { t } = usePreferences();
   const navigate = useNavigate();
 
   const [nombre, setNombre] = useState('');
@@ -55,15 +57,15 @@ export default function RegistroPage() {
 
     const largo = obtenerLongitudTexto(password);
     if (nombre.trim().length < 2) {
-      setError('Ingrese su nombre completo de al menos 2 caracteres.');
+      setError(t('registro.errorNombre'));
       return;
     }
     if (largo < 8 || largo > 72) {
-      setError('La contraseña debe tener entre 8 y 72 caracteres.');
+      setError(t('registro.errorPassword'));
       return;
     }
     if (!consentimientoAceptado) {
-      setError('Debe aceptar la Política de privacidad y Términos de uso para continuar.');
+      setError(t('registro.errorConsentimiento'));
       return;
     }
 
@@ -77,7 +79,7 @@ export default function RegistroPage() {
       });
       navigate(rutaInicioPorRol(nuevoUsuario.rol), { replace: true });
     } catch (err) {
-      setError(err?.mensaje || 'No fue posible completar su registro.');
+      setError(err?.mensaje || t('registro.errorRegistro'));
     } finally {
       setEnviando(false);
     }
@@ -86,8 +88,8 @@ export default function RegistroPage() {
   return (
     <AccesoMonolitoLayout
       modo="registro"
-      titulo="Crear cuenta"
-      subtitulo="No solicitamos cédula de identidad ni historial crediticio externo."
+      titulo={t('registro.titulo')}
+      subtitulo={t('registro.subtitulo')}
       maxWidth="480px"
     >
       {error && (
@@ -99,7 +101,7 @@ export default function RegistroPage() {
       <form onSubmit={manejarSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.82rem' }}>
         <div className="field">
           <label className="field-label" htmlFor="reg-nombre">
-            Nombre completo
+            {t('registro.nombreLabel')}
           </label>
           <div className="input-icon-wrap">
             <span className="input-icon-left" aria-hidden="true">
@@ -113,7 +115,7 @@ export default function RegistroPage() {
               onChange={(e) => setNombre(e.target.value)}
               minLength={2}
               maxLength={120}
-              placeholder="Ej. Nombre y apellidos"
+              placeholder={t('registro.nombrePlaceholder')}
               required
             />
           </div>
@@ -121,7 +123,7 @@ export default function RegistroPage() {
 
         <div className="field">
           <label className="field-label" htmlFor="reg-email">
-            Correo electrónico
+            {t('login.correoLabel')}
           </label>
           <div className="input-icon-wrap">
             <span className="input-icon-left" aria-hidden="true">
@@ -134,7 +136,7 @@ export default function RegistroPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               autoComplete="email"
-              placeholder="Ej. nombre.ejemplo@correo.test"
+              placeholder={t('login.correoPlaceholder')}
               required
             />
           </div>
@@ -142,7 +144,7 @@ export default function RegistroPage() {
 
         <div className="field">
           <label className="field-label" htmlFor="reg-password">
-            Contraseña
+            {t('login.passwordLabel')}
           </label>
           <div className="password-field-wrap input-icon-wrap">
             <span className="input-icon-left" aria-hidden="true">
@@ -157,14 +159,14 @@ export default function RegistroPage() {
               onFocus={() => notificarEstadoBoveda({ mode: 'auth', vaultLocked: true })}
               onBlur={() => notificarEstadoBoveda({ mode: 'auth', vaultLocked: false })}
               autoComplete="new-password"
-              placeholder="Entre 8 y 72 caracteres"
+              placeholder={t('registro.passwordPlaceholder')}
               required
             />
             <button
               type="button"
               className="password-toggle-btn"
               onClick={() => setMostrarPassword((v) => !v)}
-              aria-label={mostrarPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+              aria-label={mostrarPassword ? t('login.ocultarPassword') : t('login.mostrarPassword')}
             >
               {mostrarPassword ? <EyeOff size={17} /> : <Eye size={17} />}
             </button>
@@ -182,9 +184,9 @@ export default function RegistroPage() {
             ))}
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-            <span className="field-help">Entre 8 y 72 caracteres.</span>
+            <span className="field-help">{t('registro.passwordAyuda')}</span>
             <span className="font-mono" style={{ fontSize: '0.75rem', fontWeight: 700, color: fortaleza.color }}>
-              {fortaleza.etiqueta}
+              {t(fortaleza.claveEtiqueta)}
             </span>
           </div>
         </div>
@@ -197,21 +199,21 @@ export default function RegistroPage() {
             style={{ marginTop: '0.2rem' }}
           />
           <span>
-            He leído y acepto la{' '}
+            {t('registro.aceptoPrefijo')}{' '}
             <Link to="/legal" target="_blank" rel="noopener noreferrer">
-              Política de privacidad y términos de Solón Capital
+              {t('registro.aceptoEnlace')}
             </Link>{' '}
-            conforme a la Ley N.º 8968.
+            {t('registro.aceptoSufijo')}
           </span>
         </label>
 
         <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={enviando}>
-          {enviando ? 'Creando cuenta...' : 'Registrarme en Solón Capital'}
+          {enviando ? t('registro.creando') : t('registro.btnRegistrar')}
         </button>
       </form>
 
       <p style={{ marginTop: '0.9rem', marginBottom: 0, textAlign: 'center', fontSize: '0.84rem', color: 'var(--mu)' }}>
-        ¿Ya posee una cuenta? <Link to="/login">Iniciar sesión</Link>
+        {t('registro.yaTieneCuenta')} <Link to="/login">{t('login.titulo')}</Link>
       </p>
     </AccesoMonolitoLayout>
   );

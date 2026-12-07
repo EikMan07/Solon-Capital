@@ -10,8 +10,14 @@ import { usePreferences } from '../hooks/usePreferences';
 import DtiBadge from '../components/DtiBadge';
 import CountUpNumero from '../components/CountUpNumero';
 import ModalConfirmacionEliminarAnalisis from '../components/ModalConfirmacionEliminarAnalisis';
+import TarjetaRecordatorioConsejo from '../components/TarjetaRecordatorioConsejo';
 import {
-  etiquetaEstadoAsesoria,
+  emitirEstadoBoveda,
+  mapearContextoANivelBoveda,
+  mapearDtiANivelBoveda,
+} from '../utils/estadoBoveda';
+import { obtenerEtiquetaEstadoAsesoria } from '../utils/etiquetasI18n';
+import {
   formatearFecha,
   formatearMoneda,
   formatearPorcentaje,
@@ -35,7 +41,15 @@ function colorTramoSvg(tramo) {
 
 export default function DeudorDashboardPage() {
   const { usuario } = useAuth();
-  const { preferencias, t } = usePreferences();
+  const {
+    preferencias,
+    consejoDiario,
+    consejoDiarioActivo,
+    abrirConsejoDiarioManual,
+    recargarPreferencias,
+    t,
+    locale,
+  } = usePreferences();
   const navigate = useNavigate();
   const prefersReducedSystem = useReducedMotion();
   const [perfil, setPerfil] = useState(null);
@@ -68,12 +82,13 @@ export default function DeudorDashboardPage() {
       setDeudas(resDeudas.deudas || []);
       setAnalisisLista(resAnalisis.analisis || []);
       setCasosAsesoria(resCasos.casos || []);
+      recargarPreferencias?.().catch(() => {});
     } catch (err) {
-      setError(err?.mensaje || 'No se pudo cargar su resumen financiero.');
+      setError(err?.mensaje || t('panel.errorCarga'));
     } finally {
       setCargando(false);
     }
-  }, []);
+  }, [t, recargarPreferencias]);
 
   useEffect(() => {
     cargarResumen();
@@ -84,10 +99,10 @@ export default function DeudorDashboardPage() {
     setError('');
     try {
       await apiFetch(`/asesoria/casos/${casoId}/revocar`, { method: 'POST', body: {} });
-      setMensaje('El acceso del asesor fue revocado correctamente.');
+      setMensaje(t('panel.exitoRevocar'));
       await cargarResumen();
     } catch (err) {
-      setError(err?.mensaje || 'No se pudo revocar el acceso del caso.');
+      setError(err?.mensaje || t('panel.errorRevocar'));
     }
   };
 
@@ -105,6 +120,7 @@ export default function DeudorDashboardPage() {
       await eliminarAnalisisCuenta(objetivo.id);
       setAnalisisLista((prev) => prev.filter((item) => item.id !== objetivo.id));
       setAnalisisAEliminar(null);
+      recargarPreferencias?.().catch(() => {});
       setExitoEliminacionAnalisis({
         idEvento: `${objetivo.id}-${Date.now()}`,
         nombreProducto: objetivo.nombre_producto,
@@ -113,7 +129,7 @@ export default function DeudorDashboardPage() {
       });
     } catch (err) {
       setAnalisisAEliminar(null);
-      setErrorHistorial(err?.mensaje || 'No se pudo eliminar el análisis seleccionado.');
+      setErrorHistorial(err?.mensaje || t('panel.errorEliminarAnalisis'));
     } finally {
       eliminacionEnCursoRef.current = false;
       setEliminandoAnalisis(false);
@@ -258,6 +274,53 @@ export default function DeudorDashboardPage() {
   const ultimoAnalisis = analisisLista[0] || null;
   const primerNombre = obtenerPrimerNombre(perfil?.nombre || usuario?.nombre);
 
+  useEffect(() => {
+    if (cargando) return;
+    const dtiUltimo =
+      ultimoAnalisis && tieneValorNumerico(ultimoAnalisis.dti_porcentaje)
+        ? Number(ultimoAnalisis.dti_porcentaje)
+        : null;
+    const dtiDeudas =
+      distribucionMensual && distribucionMensual.ingreso > 0
+        ? Number(((distribucionMensual.cuotasMismaMoneda / distribucionMensual.ingreso) * 100).toFixed(2))
+        : null;
+
+    if (dtiUltimo !== null || dtiDeudas !== null) {
+      const dtiEfectivo = Math.max(
+        dtiUltimo !== null ? dtiUltimo : 0,
+        dtiDeudas !== null ? dtiDeudas : 0
+      );
+      const excedenteEfectivo = ultimoAnalisis?.deficit_flujo
+        ? -1
+        : distribucionMensual
+          ? distribucionMensual.excedente
+          : ultimoAnalisis && tieneValorNumerico(ultimoAnalisis.excedente_libre_residual)
+            ? Number(ultimoAnalisis.excedente_libre_residual)
+            : null;
+
+      emitirEstadoBoveda({
+        mode: 'app',
+        temporal: true,
+        nivel: mapearDtiANivelBoveda(dtiEfectivo, excedenteEfectivo),
+        vaultLocked: false,
+      });
+      return;
+    }
+
+    emitirEstadoBoveda({
+      mode: 'app',
+      temporal: true,
+      nivel: mapearContextoANivelBoveda(consejoDiario?.estado_contexto),
+      vaultLocked: false,
+    });
+  }, [cargando, ultimoAnalisis, distribucionMensual, consejoDiario?.estado_contexto]);
+
+  useEffect(() => {
+    return () => {
+      emitirEstadoBoveda({ mode: 'app', restaurarBase: true, vaultLocked: false });
+    };
+  }, []);
+
   // Parámetros del mini-arco SVG para el último DTI
   const radioMini = 22;
   const circMini = Math.PI * radioMini;
@@ -332,30 +395,39 @@ export default function DeudorDashboardPage() {
             >
               <div>
                 <span className="font-mono" style={{ fontSize: '0.78rem', color: 'var(--gold)', fontWeight: 700 }}>
-                  ESPACIO FINANCIERO PERSONAL
+                  {t('panel.eyebrow')}
                 </span>
                 <h1 style={{ margin: '0.2rem 0 0 0', fontSize: 'clamp(1.55rem, 3vw, 2.05rem)' }}>
-                  {primerNombre ? `Resumen financiero de ${primerNombre}` : 'Resumen financiero'}
+                  {primerNombre
+                    ? t('panel.tituloConNombre').replace('{nombre}', primerNombre)
+                    : t('panel.titulo')}
                 </h1>
                 <p className="field-help" style={{ margin: '0.3rem 0 0 0' }}>
-                  Capacidad real de pago, historial de créditos evaluados y acompañamientos autorizados.
+                  {t('panel.subtitulo')}
                 </p>
               </div>
 
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem' }}>
                 <Link to="/escaner" className="btn btn-primary">
                   <ScanLine size={16} />
-                  <span>Analizar nueva oferta</span>
+                  <span>{t('panel.btnAnalizar')}</span>
                 </Link>
                 <Link to="/consejero" className="btn">
                   <BookOpen size={16} />
-                  <span>Consultar derechos</span>
+                  <span>{t('panel.btnConsejero')}</span>
                 </Link>
               </div>
             </motion.div>
 
             {error && <div className="alert alert-error">{error}</div>}
             {mensaje && <div className="alert alert-info">{mensaje}</div>}
+
+            <TarjetaRecordatorioConsejo
+              consejo={consejoDiarioActivo}
+              visible={Boolean(consejoDiarioActivo && preferencias?.mostrar_consejo_diario !== false)}
+              onAbrirDetalle={abrirConsejoDiarioManual}
+              t={t}
+            />
 
             {!(tieneValorNumerico(perfil?.ingreso_neto_mensual) && Number(perfil.ingreso_neto_mensual) > 0) && (
               <motion.div
@@ -365,17 +437,17 @@ export default function DeudorDashboardPage() {
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                   <ShieldAlert size={18} />
-                  <span>Complete su ingreso neto mensual en Finanzas y privacidad antes de calcular el diagnóstico de un crédito.</span>
+                  <span>{t('panel.avisoIngresoFaltante')}</span>
                 </div>
                 <Link to="/cuenta" className="btn">
-                  Configurar perfil financiero
+                  {t('panel.btnConfigurarPerfil')}
                 </Link>
               </motion.div>
             )}
 
             <motion.div className="kpi-grid" variants={variantesKpiGrid}>
               <motion.div variants={variantesBloque} className="surface-aero card-interactive" style={{ padding: '1.25rem' }}>
-                <span className="field-help">Ingreso neto mensual</span>
+                <span className="field-help">{t('panel.kpiIngreso')}</span>
                 <div className="font-mono" style={{ fontSize: '1.45rem', fontWeight: 700, marginTop: '0.4rem' }}>
                   {tieneValorNumerico(perfil?.ingreso_neto_mensual) ? (
                     <CountUpNumero
@@ -385,11 +457,11 @@ export default function DeudorDashboardPage() {
                       formatear={(n) => formatearMoneda(n, monedaPrincipal)}
                     />
                   ) : (
-                    'Pendiente'
+                    t('panel.pendiente')
                   )}
                 </div>
                 <span className="field-help">
-                  Gastos fijos:{' '}
+                  {t('panel.gastosFijosEtiqueta')}{' '}
                   <strong className="font-mono">
                     {formatearMoneda(gastosFijosKpi, monedaPrincipal)}
                   </strong>
@@ -397,7 +469,7 @@ export default function DeudorDashboardPage() {
               </motion.div>
 
               <motion.div variants={variantesBloque} className="surface-aero card-interactive" style={{ padding: '1.25rem' }}>
-                <span className="field-help">Deudas vigentes registradas</span>
+                <span className="field-help">{t('panel.kpiDeudasVigentes')}</span>
                 <div className="font-mono" style={{ fontSize: '1.45rem', fontWeight: 700, marginTop: '0.4rem' }}>
                   <CountUpNumero
                     desde={0}
@@ -482,12 +554,12 @@ export default function DeudorDashboardPage() {
                 )}
 
                 <Link to="/cuenta?tab=deudas" style={{ fontSize: '0.82rem', display: 'inline-block', marginTop: '0.2rem' }}>
-                  Administrar obligaciones
+                  {t('panel.administrarObligaciones')}
                 </Link>
               </motion.div>
 
               <motion.div variants={variantesBloque} className="surface-aero card-interactive" style={{ padding: '1.25rem' }}>
-                <span className="field-help">Último indicador de deuda</span>
+                <span className="field-help">{t('panel.kpiUltimoIndicador')}</span>
                 {ultimoAnalisis ? (
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', marginTop: '0.45rem' }}>
                     <DtiBadge
@@ -522,7 +594,7 @@ export default function DeudorDashboardPage() {
                   </div>
                 ) : (
                   <div style={{ marginTop: '0.5rem' }}>
-                    <span className="field-help">Sin análisis registrados aún</span>
+                    <span className="field-help">{t('panel.sinAnalisisAun')}</span>
                   </div>
                 )}
               </motion.div>
@@ -531,14 +603,17 @@ export default function DeudorDashboardPage() {
             <motion.section variants={variantesBloque} className="surface-aero" style={{ padding: '1.5rem' }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem' }}>
                 <div>
-                  <h2 style={{ margin: 0, fontSize: '1.15rem' }}>Distribución mensual real del presupuesto</h2>
+                  <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{t('panel.distribucionTitulo')}</h2>
                   <p className="field-help" style={{ margin: '0.2rem 0 0 0' }}>
-                    Calculada exclusivamente a partir de su ingreso neto, gastos esenciales y deudas activas registradas.
+                    {t('panel.distribucionSubtitulo')}
                   </p>
                 </div>
                 {distribucionMensual && (
                   <span className="badge font-mono">
-                    Base: {formatearMoneda(distribucionMensual.ingreso, monedaPrincipal)}
+                    {t('panel.distribucionBase').replace(
+                      '{monto}',
+                      formatearMoneda(distribucionMensual.ingreso, monedaPrincipal)
+                    )}
                   </span>
                 )}
               </div>
@@ -546,15 +621,15 @@ export default function DeudorDashboardPage() {
               {!distribucionMensual ? (
                 <div className="surface-2" style={{ padding: '1.1rem', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
                   <span className="field-help">
-                    Registre su ingreso neto mensual en Finanzas y privacidad para visualizar el reparto proporcional de su presupuesto.
+                    {t('panel.distribucionPendiente')}
                   </span>
                   <Link to="/cuenta" className="btn">
-                    Completar perfil
+                    {t('panel.btnCompletarPerfil')}
                   </Link>
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '2rem' }}>
-                  <svg width="124" height="124" viewBox="0 0 124 124" role="img" aria-label="Gráfico de distribución mensual de presupuesto">
+                  <svg width="124" height="124" viewBox="0 0 124 124" role="img" aria-label={t('panel.distribucionGraficoAria')}>
                     <circle cx="62" cy="62" r={radioDona} fill="none" stroke="var(--line)" strokeWidth="14" />
                     {segmentosDona.map((seg) => {
                       const offsetFinal = Number((circDona - seg.len).toFixed(2));
@@ -580,13 +655,13 @@ export default function DeudorDashboardPage() {
                       );
                     })}
                     <text x="62" y="66" textAnchor="middle" fill="var(--tx)" fontSize="11" className="font-mono" fontWeight="700">
-                      {formatearPorcentaje(distribucionMensual.pctExcedente, 0)} libre
+                      {t('panel.donaLibre').replace('{pct}', formatearPorcentaje(distribucionMensual.pctExcedente, 0))}
                     </text>
                   </svg>
 
                   <div className="kpi-grid" style={{ flex: '1 1 280px', minWidth: 0 }}>
                     <div className="surface-2" style={{ padding: '0.9rem', borderLeft: '3px solid var(--gold)' }}>
-                      <span className="field-help">Gastos fijos esenciales</span>
+                      <span className="field-help">{t('panel.gastosFijosEsenciales')}</span>
                       <div className="font-mono" style={{ fontWeight: 700, marginTop: '0.25rem' }}>
                         <CountUpNumero
                           desde={0}
@@ -638,7 +713,7 @@ export default function DeudorDashboardPage() {
                         borderLeft: `3px solid ${distribucionMensual.excedente < 0 ? 'var(--dti-critico)' : 'var(--ac)'}`,
                       }}
                     >
-                      <span className="field-help">Margen disponible estimado</span>
+                      <span className="field-help">{t('panel.margenDisponible')}</span>
                       <div
                         className="font-mono"
                         style={{
@@ -659,7 +734,7 @@ export default function DeudorDashboardPage() {
 
                   {distribucionMensual.hayDeudasOtraMoneda && (
                     <p className="field-help" style={{ width: '100%', margin: 0 }}>
-                      Posee obligaciones registradas en otra moneda; estas se convierten con el tipo de cambio oficial vigente al calcular cada análisis.
+                      {t('panel.notaOtraMoneda')}
                     </p>
                   )}
                 </div>
@@ -669,7 +744,7 @@ export default function DeudorDashboardPage() {
             <motion.section variants={variantesBloque} className="surface-aero" style={{ padding: '1.5rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
                 <FileText size={18} style={{ color: 'var(--ac)' }} />
-                <h2 style={{ margin: 0, fontSize: '1.15rem' }}>Historial de análisis de crédito</h2>
+                <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{t('panel.historial.titulo')}</h2>
               </div>
 
               {errorHistorial && (
@@ -680,19 +755,19 @@ export default function DeudorDashboardPage() {
 
               {analisisLista.length === 0 ? (
                 <p className="field-help">
-                  Todavía no ha evaluado ninguna oferta. Use el escáner o el formulario manual para comenzar.
+                  {t('panel.historial.vacio')}
                 </p>
               ) : (
                 <div className="table-wrapper">
                   <table className="solon-table">
                     <thead>
                       <tr>
-                        <th>Producto</th>
-                        <th>Comercio</th>
-                        <th>Costo total real</th>
-                        <th>Tasa efectiva</th>
-                        <th>Nivel DTI</th>
-                        <th>Fecha</th>
+                        <th>{t('panel.historial.colProducto')}</th>
+                        <th>{t('panel.historial.colComercio')}</th>
+                        <th>{t('panel.historial.colCosto')}</th>
+                        <th>{t('panel.historial.colTasa')}</th>
+                        <th>{t('panel.historial.colNivel')}</th>
+                        <th>{t('panel.historial.colFecha')}</th>
                         <th>{t('panel.historial.colAcciones')}</th>
                       </tr>
                     </thead>
@@ -700,14 +775,14 @@ export default function DeudorDashboardPage() {
                       {analisisLista.map((item) => (
                         <tr key={item.id}>
                           <td style={{ fontWeight: 600 }}>{item.nombre_producto}</td>
-                          <td>{item.comercio_nombre_detectado || 'No indicado'}</td>
+                          <td>{item.comercio_nombre_detectado || t('panel.historial.noIndicado')}</td>
                           <td className="font-mono cell-nowrap">{formatearMoneda(item.costo_total_real, normalizarMoneda(item.moneda))}</td>
                           <td className="font-mono cell-nowrap">{Number(item.tasa_efectiva_anual).toFixed(2)}%</td>
                           <td className="cell-nowrap">
                             <DtiBadge dtiPorcentaje={item.dti_porcentaje} tramoDti={item.tramo_dti} compacto />
                           </td>
                           <td className="font-mono cell-nowrap" style={{ fontSize: '0.8rem' }}>
-                            {formatearFecha(item.created_at)}
+                            {formatearFecha(item.created_at, locale)}
                           </td>
                           <td className="cell-nowrap">
                             <div className="tabla-acciones-analisis">
@@ -749,12 +824,12 @@ export default function DeudorDashboardPage() {
             <motion.section variants={variantesBloque} className="surface-aero" style={{ padding: '1.5rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
                 <UserCheck size={18} style={{ color: 'var(--gold)' }} />
-                <h2 style={{ margin: 0, fontSize: '1.15rem' }}>Solicitudes de acompañamiento financiero</h2>
+                <h2 style={{ margin: 0, fontSize: '1.15rem' }}>{t('panel.acompanamiento.titulo')}</h2>
               </div>
 
               {casosAsesoria.length === 0 ? (
                 <p className="field-help" style={{ margin: 0 }}>
-                  No tiene solicitudes de acompañamiento activas. Solo se habilitan de forma voluntaria cuando el nivel de deuda supera el 50%.
+                  {t('panel.acompanamiento.vacio')}
                 </p>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
@@ -762,22 +837,25 @@ export default function DeudorDashboardPage() {
                     <div key={caso.id} className="surface-2" style={{ padding: '1rem' }}>
                       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
                         <div>
-                          <strong>{caso.analisis?.nombre_producto || `Análisis #${caso.analisis_id}`}</strong>
+                          <strong>
+                            {caso.analisis?.nombre_producto ||
+                              t('panel.acompanamiento.analisisNumero').replace('{id}', String(caso.analisis_id))}
+                          </strong>
                           <span className="badge" style={{ marginLeft: '0.6rem' }}>
-                            {etiquetaEstadoAsesoria(caso.estado)}
+                            {obtenerEtiquetaEstadoAsesoria(caso.estado, t)}
                           </span>
                         </div>
 
                         {caso.estado !== 'revocado_usuario' && (
                           <button type="button" className="btn btn-danger" onClick={() => manejarRevocar(caso.id)}>
-                            Revocar acceso
+                            {t('panel.acompanamiento.revocar')}
                           </button>
                         )}
                       </div>
 
                       {caso.recomendacion_asesor && (
                         <p style={{ margin: '0.75rem 0 0 0', fontSize: '0.92rem' }}>
-                          <strong>Recomendación del asesor:</strong> {caso.recomendacion_asesor}
+                          <strong>{t('panel.acompanamiento.recomendacionAsesor')}</strong> {caso.recomendacion_asesor}
                         </p>
                       )}
                     </div>
