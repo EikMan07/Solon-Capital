@@ -25,6 +25,7 @@ const {
   formatearResumenEstructurado,
   limpiarElementoLista,
 } = require('../../src/services/ia/saludFinancieraAgent');
+const { BitacoraAgenteIa } = require('../../src/models');
 
 function crearStreamHtml(htmlTexto) {
   const bytes = Buffer.from(htmlTexto, 'utf8');
@@ -45,6 +46,14 @@ function crearStreamHtml(htmlTexto) {
 }
 
 describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consulta y Agente 6', () => {
+  beforeEach(() => {
+    jest.spyOn(BitacoraAgenteIa, 'create').mockResolvedValue({});
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   test('esUrlPublicaHttpsValida y esIpPrivadaOReservada validan HTTPS publicos y bloquean IPs locales/privadas e IPv6', () => {
     expect(esUrlPublicaHttpsValida('https://www.unimart.com/collections/refrigeradoras')).toBe(true);
     expect(esUrlPublicaHttpsValida('https://extremetechcr.com/tienda/laptops')).toBe(true);
