@@ -22,8 +22,10 @@ const {
 const {
   POOLS_CONSEJOS_POR_ESTADO,
   TOTAL_CONSEJOS_DIARIOS,
+  TOTAL_BIENVENIDAS_SOLON,
   esIndiceValidoParaRol,
   obtenerFechaHoyCostaRica,
+  calcularIndiceBienvenida,
   calcularEstadoConsejoDiario,
 } = require('../../src/services/preferenciasService');
 
@@ -79,6 +81,15 @@ describe('Integracion Centro de Perfil y Preferencias (sin dependencia BD)', () 
     expect(obtenerFechaHoyCostaRica(new Date('2026-12-05T06:00:00.000Z'))).toBe('2026-12-05');
 
     expect(TOTAL_CONSEJOS_DIARIOS).toBe(34);
+    expect(TOTAL_BIENVENIDAS_SOLON).toBe(12);
+    expect(calcularIndiceBienvenida(0, 'deudor')).toBe(7);
+    expect(calcularIndiceBienvenida(1, 'deudor')).toBe(0);
+    expect(calcularIndiceBienvenida(2, 'deudor')).toBe(5);
+    expect(calcularIndiceBienvenida(3, 'deudor')).toBe(10);
+    const indicesDoceCuentas = Array.from({ length: 12 }, (_, idx) =>
+      calcularIndiceBienvenida(idx + 1, 'deudor')
+    );
+    expect(new Set(indicesDoceCuentas).size).toBe(12);
     expect(esIndiceValidoParaRol(0, 'deudor')).toBe(true);
     expect(esIndiceValidoParaRol(40, 'deudor')).toBe(false);
     expect(esIndiceValidoParaRol(20, 'asesor_financiero')).toBe(true);
@@ -97,6 +108,7 @@ describe('Integracion Centro de Perfil y Preferencias (sin dependencia BD)', () 
       mostrar_hoy: false,
       ya_visto_hoy: true,
       es_bienvenida: false,
+      bienvenida_indice: calcularIndiceBienvenida(7, 'deudor'),
       fecha_hoy: '2026-12-04',
       indice: 0,
       rol_contexto: 'deudor',
@@ -398,6 +410,12 @@ describeDb('Integracion Centro de Perfil 4 roles, Avatar Magic Bytes y Cascada L
     expect(resInicial.body.preferencias.consejo_diario.mostrar_hoy).toBe(true);
     expect(resInicial.body.preferencias.consejo_diario.ya_visto_hoy).toBe(false);
     expect(resInicial.body.preferencias.consejo_diario.es_bienvenida).toBe(true);
+    expect(resInicial.body.preferencias.consejo_diario.bienvenida_indice).toBe(
+      calcularIndiceBienvenida(usuario.id, 'deudor')
+    );
+    expect(resInicial.body.preferencias.consejo_diario.bienvenida_indice).not.toBe(
+      calcularIndiceBienvenida(usuariosPorRol.asesor_financiero.usuario.id, 'asesor_financiero')
+    );
     expect(resInicial.body.preferencias.consejo_diario.rol_contexto).toBe('deudor');
     expect(resInicial.body.preferencias.consejo_diario.estado_contexto).toBe('deudor_sin_perfil');
     expect([0, 1]).toContain(resInicial.body.preferencias.consejo_diario.indice);

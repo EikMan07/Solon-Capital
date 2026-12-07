@@ -87,6 +87,14 @@ const TOTAL_CONSEJOS_DIARIOS = Object.values(POOLS_CONSEJOS_POR_ESTADO).reduce(
   0
 );
 
+const TOTAL_BIENVENIDAS_SOLON = 12;
+const OFFSET_BIENVENIDA_POR_ROL = Object.freeze({
+  deudor: 0,
+  asesor_financiero: 3,
+  administrador: 6,
+  auditor_gobernanza: 9,
+});
+
 const HORAS_DESACTUALIZACION_BCCR = 72;
 const UMBRAL_VARIACION_CAMBIARIA_PCT = 1;
 const TIPO_CAMBIO_RESPALDO_COMPRA_USD = 505;
@@ -160,6 +168,19 @@ function calcularDiasDesdeEpoca(fechaIso) {
   const mes = Number(match[2]);
   const dia = Number(match[3]);
   return Math.floor(Date.UTC(anio, mes - 1, dia) / 86400000);
+}
+
+function calcularIndiceBienvenida(usuarioId, rol = 'deudor') {
+  const rolSeguro = normalizarRolContexto(rol);
+  const offsetRol = OFFSET_BIENVENIDA_POR_ROL[rolSeguro] ?? 0;
+  const tieneIdEntero =
+    usuarioId !== null &&
+    usuarioId !== undefined &&
+    Number.isInteger(Number(usuarioId)) &&
+    Number(usuarioId) >= 0;
+  const idNormalizado = tieneIdEntero ? Number(usuarioId) : 1;
+  const desplazamiento = (idNormalizado - 1) * 5 + offsetRol;
+  return ((desplazamiento % TOTAL_BIENVENIDAS_SOLON) + TOTAL_BIENVENIDAS_SOLON) % TOTAL_BIENVENIDAS_SOLON;
 }
 
 async function resolverUsuarioParaContexto(usuarioOId) {
@@ -414,6 +435,7 @@ function calcularEstadoConsejoDiario(
   const ultimaFecha = normalizarFechaDateOnly(preferencia?.ultimo_consejo_fecha);
   const yaVistoHoy = Boolean(ultimaFecha && ultimaFecha === fechaHoyCr);
   const esBienvenida = !ultimaFecha;
+  const bienvenidaIndice = calcularIndiceBienvenida(preferencia?.usuario_id, rolContexto);
 
   const rawIndice = preferencia?.ultimo_consejo_indice;
   const tieneUltimoIndice =
@@ -439,6 +461,7 @@ function calcularEstadoConsejoDiario(
     mostrar_hoy: Boolean(mostrarActivo && !yaVistoHoy),
     ya_visto_hoy: yaVistoHoy,
     es_bienvenida: esBienvenida,
+    bienvenida_indice: bienvenidaIndice,
     fecha_hoy: fechaHoyCr,
     indice,
     rol_contexto: rolContexto,
@@ -687,9 +710,11 @@ module.exports = {
   ESTADO_BASE_POR_ROL,
   INDICES_VALIDOS_POR_ROL,
   TOTAL_CONSEJOS_DIARIOS,
+  TOTAL_BIENVENIDAS_SOLON,
   PREFERENCIAS_DEFAULT,
   esIndiceValidoParaRol,
   obtenerFechaHoyCostaRica,
+  calcularIndiceBienvenida,
   evaluarContextoConsejoUsuario,
   calcularEstadoConsejoDiario,
   serializarPreferencias,
