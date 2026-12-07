@@ -13,6 +13,8 @@ import RoleRoutes from './RoleRoutes';
 import LandingPage from '../pages/LandingPage';
 import LoginPage from '../pages/LoginPage';
 import RegistroPage from '../pages/RegistroPage';
+import RecuperarPasswordPage from '../pages/RecuperarPasswordPage';
+import RestablecerPasswordPage from '../pages/RestablecerPasswordPage';
 import LegalPage from '../pages/LegalPage';
 import DeudorDashboardPage from '../pages/DeudorDashboardPage';
 import CuentaDeudorPage from '../pages/CuentaDeudorPage';
@@ -77,6 +79,8 @@ const RUTAS_PUBLICAS_SIN_CONSEJO = new Set([
   '/',
   '/login',
   '/registro',
+  '/recuperar-password',
+  '/restablecer-password',
   '/legal',
   '/401',
   '/403',
@@ -88,6 +92,8 @@ const RUTAS_BOVEDA_PROPIA = new Set([
   '/',
   '/login',
   '/registro',
+  '/recuperar-password',
+  '/restablecer-password',
   '/401',
   '/403',
   '/404',
@@ -229,6 +235,8 @@ export default function Routing() {
             <Route path="/" element={<LandingPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/registro" element={<RegistroPage />} />
+            <Route path="/recuperar-password" element={<RecuperarPasswordPage />} />
+            <Route path="/restablecer-password" element={<RestablecerPasswordPage />} />
             <Route path="/legal" element={<LegalPage />} />
             <Route path="/401" element={<Error401Page />} />
             <Route path="/403" element={<Error403Page />} />

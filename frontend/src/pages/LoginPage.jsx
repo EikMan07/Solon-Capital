@@ -165,6 +165,12 @@ export default function LoginPage() {
         <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={enviando}>
           {enviando ? t('login.verificando') : t('login.btnIngresar')}
         </button>
+
+        <div style={{ textAlign: 'center' }}>
+          <Link to="/recuperar-password" style={{ fontSize: '0.84rem' }}>
+            {t('login.olvidoPassword')}
+          </Link>
+        </div>
       </form>
 
       <p style={{ marginTop: '1rem', marginBottom: 0, textAlign: 'center', fontSize: '0.85rem', color: 'var(--mu)' }}>

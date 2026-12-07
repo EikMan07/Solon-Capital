@@ -9,7 +9,7 @@ export default function LegalPage() {
   return (
     <div className="solon-container solon-page" style={{ maxWidth: '880px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.75rem' }}>
-        <Shield size={22} style={{ color: 'var(--gold)' }} />
+        <Shield size={22} style={{ color: 'var(--gold)' }} aria-hidden="true" />
         <h1 style={{ margin: 0, fontSize: 'clamp(1.6rem, 3vw, 2.1rem)' }}>
           {t('legal.titulo')}
         </h1>
@@ -40,42 +40,52 @@ export default function LegalPage() {
       </div>
 
       {tab === 'privacidad' ? (
-        <article className="surface-aero" style={{ padding: '1.75rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          <h2 style={{ margin: 0, fontSize: '1.2rem' }}>{t('legal.privacidad.p1Titulo')}</h2>
+        <article className="surface-aero" style={{ padding: '1.75rem', display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
+          <h2 style={{ margin: 0, fontSize: '1.18rem' }}>{t('legal.privacidad.p1Titulo')}</h2>
           <p style={{ margin: 0, color: 'var(--mu)' }}>
             {t('legal.privacidad.p1Texto')}
           </p>
 
-          <h2 style={{ margin: 0, fontSize: '1.2rem' }}>{t('legal.privacidad.p2Titulo')}</h2>
+          <h2 style={{ margin: 0, fontSize: '1.18rem' }}>{t('legal.privacidad.p2Titulo')}</h2>
           <p style={{ margin: 0, color: 'var(--mu)' }}>
             {t('legal.privacidad.p2Texto')}
           </p>
 
-          <h2 style={{ margin: 0, fontSize: '1.2rem' }}>{t('legal.privacidad.p3Titulo')}</h2>
+          <h2 style={{ margin: 0, fontSize: '1.18rem' }}>{t('legal.privacidad.p3Titulo')}</h2>
           <p style={{ margin: 0, color: 'var(--mu)' }}>
             {t('legal.privacidad.p3Texto')}
           </p>
 
-          <h2 style={{ margin: 0, fontSize: '1.2rem' }}>{t('legal.privacidad.p4Titulo')}</h2>
+          <h2 style={{ margin: 0, fontSize: '1.18rem' }}>{t('legal.privacidad.p4Titulo')}</h2>
           <p style={{ margin: 0, color: 'var(--mu)' }}>
             {t('legal.privacidad.p4Texto')}
           </p>
         </article>
       ) : (
-        <article className="surface-aero" style={{ padding: '1.75rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          <h2 style={{ margin: 0, fontSize: '1.2rem' }}>{t('legal.terminos.t1Titulo')}</h2>
+        <article className="surface-aero" style={{ padding: '1.75rem', display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
+          <h2 style={{ margin: 0, fontSize: '1.18rem' }}>{t('legal.terminos.t1Titulo')}</h2>
           <p style={{ margin: 0, color: 'var(--mu)' }}>
             {t('legal.terminos.t1Texto')}
           </p>
 
-          <h2 style={{ margin: 0, fontSize: '1.2rem' }}>{t('legal.terminos.t2Titulo')}</h2>
+          <h2 style={{ margin: 0, fontSize: '1.18rem' }}>{t('legal.terminos.t2Titulo')}</h2>
           <p style={{ margin: 0, color: 'var(--mu)' }}>
             {t('legal.terminos.t2Texto')}
           </p>
 
-          <h2 style={{ margin: 0, fontSize: '1.2rem' }}>{t('legal.terminos.t3Titulo')}</h2>
+          <h2 style={{ margin: 0, fontSize: '1.18rem' }}>{t('legal.terminos.t3Titulo')}</h2>
           <p style={{ margin: 0, color: 'var(--mu)' }}>
             {t('legal.terminos.t3Texto')}
+          </p>
+
+          <h2 style={{ margin: 0, fontSize: '1.18rem' }}>{t('legal.terminos.t4Titulo')}</h2>
+          <p style={{ margin: 0, color: 'var(--mu)' }}>
+            {t('legal.terminos.t4Texto')}
+          </p>
+
+          <h2 style={{ margin: 0, fontSize: '1.18rem' }}>{t('legal.terminos.t5Titulo')}</h2>
+          <p style={{ margin: 0, color: 'var(--mu)' }}>
+            {t('legal.terminos.t5Texto')}
           </p>
         </article>
       )}

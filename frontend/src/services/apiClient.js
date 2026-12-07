@@ -86,6 +86,8 @@ export async function apiFetch(ruta, opciones = {}) {
   const esRutaPublicaAuth =
     ruta.startsWith('/auth/login') ||
     ruta.startsWith('/auth/registro') ||
+    ruta.startsWith('/auth/olvide-password') ||
+    ruta.startsWith('/auth/restablecer-password') ||
     ruta.startsWith('/auth/yo') ||
     ruta.startsWith('/auth/me') ||
     ruta.startsWith('/auth/logout');

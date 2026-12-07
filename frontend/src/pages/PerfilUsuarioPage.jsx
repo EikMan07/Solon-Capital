@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   Camera,
@@ -19,7 +19,9 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { usePreferences } from '../context/PreferencesContext';
 import { IDIOMAS_DISPONIBLES } from '../i18n';
+import { eliminarCuentaDefinitiva } from '../services/cuentaService';
 import { comprimirImagenAvatar } from '../utils/imageCompressor';
+import ModalBajaCuenta from '../components/ModalBajaCuenta';
 
 const SECCIONES_VALIDAS = new Set(['perfil', 'configuracion', 'accesibilidad']);
 
@@ -73,7 +75,8 @@ function formatearFechaRegistro(fechaIso, locale, respaldo) {
 }
 
 export default function PerfilUsuarioPage() {
-  const { usuario } = useAuth();
+  const { usuario, limpiarSesionLocal, cerrarSesion } = useAuth();
+  const navigate = useNavigate();
   const {
     preferencias,
     avatarDataUrl,
@@ -100,6 +103,7 @@ export default function PerfilUsuarioPage() {
   const [estadoMensajeClave, setEstadoMensajeClave] = useState('');
   const [errorLocal, setErrorLocal] = useState('');
   const [procesandoFoto, setProcesandoFoto] = useState(false);
+  const [modalBajaAbierto, setModalBajaAbierto] = useState(false);
 
   useEffect(() => {
     setNombreInput(perfilBasico?.nombre_completo || usuario?.nombre || '');
@@ -182,6 +186,16 @@ export default function PerfilUsuarioPage() {
     } catch (err) {
       setErrorLocal(err?.mensaje || t('perfil.config.errorRestablecer'));
     }
+  };
+
+  const manejarBajaCompletada = async () => {
+    setModalBajaAbierto(false);
+    if (typeof limpiarSesionLocal === 'function') {
+      limpiarSesionLocal('');
+    } else if (typeof cerrarSesion === 'function') {
+      await cerrarSesion('baja');
+    }
+    navigate('/', { replace: true });
   };
 
   const nombreMostrar = perfilBasico?.nombre_completo || usuario?.nombre || '';
@@ -383,6 +397,45 @@ export default function PerfilUsuarioPage() {
                   </button>
                 </div>
               </form>
+            </div>
+          )}
+
+          {seccionActiva === 'perfil' && (
+            <div
+              className="aero-panel card-spotlight"
+              onMouseMove={manejarSpotlight}
+              style={{
+                padding: 'var(--card-pad, 1.45rem)',
+                borderColor: 'var(--dti-critico)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.85rem',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', color: 'var(--dti-critico)' }}>
+                <ShieldAlert size={18} aria-hidden="true" />
+                <h2 style={{ margin: 0, fontSize: '1.12rem' }}>
+                  {t('perfil.baja.titulo')}
+                </h2>
+              </div>
+              <p className="field-help" style={{ margin: 0 }}>
+                {t('perfil.baja.descripcion')}
+              </p>
+              {usuario?.rol === 'administrador' && (
+                <div className="alert alert-warning" style={{ margin: 0 }}>
+                  {t('perfil.baja.avisoAdmin')}
+                </div>
+              )}
+              <div>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={() => setModalBajaAbierto(true)}
+                >
+                  <Trash2 size={15} aria-hidden="true" />
+                  <span>{t('perfil.baja.btnAbrir')}</span>
+                </button>
+              </div>
             </div>
           )}
 
@@ -674,6 +727,15 @@ export default function PerfilUsuarioPage() {
           )}
         </section>
       </div>
+
+      <ModalBajaCuenta
+        abierto={modalBajaAbierto}
+        onCerrar={() => setModalBajaAbierto(false)}
+        onConfirmarEliminar={async (password) => {
+          await eliminarCuentaDefinitiva(password);
+          await manejarBajaCompletada();
+        }}
+      />
     </div>
   );
 }
