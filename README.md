@@ -34,8 +34,8 @@ Entorno productivo verificado en vivo el `2026-12-07` sobre infraestructura HTTP
 | **Frontend** | React 19, Vite 6, React Router 7, Framer Motion 14, Lucide React, `react-markdown`, `browser-image-compression` (**Vercel**) | Interfaz dual oscuro/claro, arquitectura `frontend-react-structure`, proxy mismo origen `/api/:path*`, sesión en memoria sin almacenamiento web, i18n en 5 idiomas y 7 filtros SVG de daltonismo |
 | **Backend** | Node.js 20 LTS (CommonJS), Express 4.21, Sequelize v6.37, Zod 3.24, `bcryptjs`, `jsonwebtoken`, `helmet`, `express-rate-limit`, `multer` (**Render, Oregon US West**) | API REST desacoplada, motor financiero determinista, autenticación JWT en cookie `__Host-sid`, CSRF HMAC, RBAC de 4 roles e integración externa |
 | **Base de Datos** | **Supabase PostgreSQL** (`esquema public` + `esquema n8n`), Session Pooler IPv4 (`:5432`), migraciones y seeders `sequelize-cli` | 15 tablas de dominio + `SequelizeMeta` (`16` tablas en `public`) en 3FN mediante 9 migraciones reversibles (`20261126000001`–`20261204000001`), restricciones `CHECK` (sin `ENUM`) e índices GIN para RAG |
-| **Inteligencia Artificial** | Groq API (`groq-sdk`): `meta-llama/llama-4-scout-17b-16e-instruct`, `openai/gpt-oss-120b` (`compound-beta` para búsqueda web) | 8 agentes auditados en `bitacora_agentes_ia` más Asistente Financiero Personal; toda matemática financiera corre en código determinista |
-| **Automatización y Correo** | n8n Docker (`docker.io/n8nio/n8n:1.80.3`) en **Render (Oregon US West)** + esquema `n8n` en Supabase, GitHub Actions (`cron-bccr-diario.yml`), Resend API HTTPS | 3 workflows activos (`01-onboarding-gobernanza`, `02-sincronizacion-bccr-alerta`, `03-baja-anonimizada-ley8968`) con cero PII y retención mínima (`1 h`), más envío transaccional directo desde Express |
+| **Inteligencia Artificial** | Groq API (`groq-sdk`): `qwen/qwen3.8-27b` (visión), `openai/gpt-oss-120b` (texto y búsqueda web) | 8 agentes auditados en `bitacora_agentes_ia` más Asistente Financiero Personal; toda matemática financiera corre en código determinista |
+| **Automatización y Correo** | n8n Docker (`docker.io/n8nio/n8n:1.80.3`) en **Render (Oregon US West)** + esquema `n8n` en Supabase, GitHub Actions (`cron-bccr-diario.yml`), **Brevo API v3 HTTPS** (respaldo Resend) | 3 workflows activos (`01-onboarding-gobernanza`, `02-sincronizacion-bccr-alerta`, `03-baja-anonimizada-ley8968`) con cero PII, validación fail-closed y retención mínima (`1 h`), más envío transaccional directo desde Express |
 | **Integraciones CR** | Banco Central de Costa Rica (SDDE BCCR 317/318) y Ministerio de Hacienda (`api.hacienda.go.cr/fe/ae`) | Cotización oficial compra/venta USD con cascada de resiliencia en 4 niveles (`bccrService.js`: BCCR -> Hacienda -> `open.er-api.com` -> caché PostgreSQL `<= 72 h`) y validación tributaria por cédula jurídica con degradación `[DATO POR VALIDAR]` |
 
 ---
@@ -93,7 +93,30 @@ npm run dev
 ```
 
 * API local disponible en `http://localhost:5000` (health check en `GET /api/health`).
-* Credenciales de prueba locales documentadas en los seeders (`*@solon.test`, exclusivamente para desarrollo local).
+* La contraseña del seeder de prueba (`20261126000004-usuarios-demo-4-roles.js`) se inyecta exclusivamente mediante `DEMO_USERS_PASSWORD` en `backend/.env` local (nunca en producción ni en el repositorio).
+
+### Variables de Entorno
+
+Lista completa de variables requeridas por capa (sin exponer valores reales):
+
+| Capa | Variable | Propósito | Obligatoria |
+| :--- | :--- | :--- | :---: |
+| **Backend** | `PUERTO` / `PORT`, `NODE_ENV` | Puerto HTTP local o inyectado por Render (`development`, `test`, `production`) | Sí |
+| **Backend** | `DATABASE_URL`, `DATABASE_URL_TEST` | Conexión PostgreSQL (en nube: Supabase Session Pooler IPv4 `:5432`) | Sí |
+| **Backend** | `JWT_SECRET`, `CSRF_SECRET` | Claves criptográficas aleatorias (`>= 32` caracteres) para sesión y CSRF HMAC | Sí |
+| **Backend** | `JWT_ISSUER`, `JWT_AUDIENCE`, `JWT_EXPIRES_IN` | Emisor (`solon-capital`), audiencia (`solon-capital-web`) y expiración deslizante (`25m`) | Sí |
+| **Backend** | `COOKIE_SECURE`, `COOKIE_SAMESITE`, `TRUST_PROXY_HOPS` | Endurecimiento de cookie `__Host-sid` (`true`, `lax`, `2` en Render) | Sí |
+| **Backend** | `FRONTEND_URL`, `CORS_ORIGIN` | Origen canónico de Vercel y lista opcional sin comodín (`*`) | Sí |
+| **Backend** | `GROQ_API_KEY`, `GROQ_MODEL_VISION`, `GROQ_MODEL_TEXT`, `GROQ_MODEL_SEARCH` | Credencial de Groq Cloud y modelos (`qwen/qwen3.8-27b` y `openai/gpt-oss-120b`) | Sí |
+| **Backend** | `BCCR_TOKEN`, `BCCR_EMAIL` | Credenciales para indicadores SDDE `317`/`318` del BCCR | Sí |
+| **Backend** | `N8N_WEBHOOK_SECRET`, `N8N_WF1_URL`, `N8N_WF3_URL` | Secreto compartido fail-closed y webhooks `WF1`/`WF3` en Render n8n | Sí |
+| **Backend** | `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME` | Proveedor principal HTTPS Brevo API v3 (`https://api.brevo.com/v3/smtp/email`) | Recomendado |
+| **Backend** | `RESEND_API_KEY`, `EMAIL_API_KEY`, `EMAIL_FROM` | Respaldo opcional HTTPS de Resend API y remitente | Opcional |
+| **Backend** | `DEMO_USERS_PASSWORD` | Contraseña local (`>= 8` caracteres) para el seeder demo de desarrollo | Solo local |
+| **Frontend** | `VITE_API_BASE_URL` | Ruta base del cliente API (`/api` tras proxy local/Vercel) | Opcional |
+| **n8n** | `N8N_HOST`, `N8N_PORT`, `N8N_PROTOCOL`, `WEBHOOK_URL`, `N8N_ENCRYPTION_KEY`, `GENERIC_TIMEZONE` | Arranque de n8n `1.80.3` y cifrado de configuración | Sí |
+| **n8n** | `DB_TYPE`, `DB_POSTGRESDB_HOST`, `DB_POSTGRESDB_PORT`, `DB_POSTGRESDB_DATABASE`, `DB_POSTGRESDB_USER`, `DB_POSTGRESDB_PASSWORD`, `DB_POSTGRESDB_SCHEMA`, `DB_POSTGRESDB_SSL_ENABLED` | Persistencia aislada de n8n en esquema `n8n` (Supabase Session Pooler `:5432`) | Sí |
+| **n8n** | `EXECUTIONS_DATA_SAVE_ON_SUCCESS`, `EXECUTIONS_DATA_SAVE_ON_ERROR`, `EXECUTIONS_DATA_PRUNE`, `EXECUTIONS_DATA_MAX_AGE`, `N8N_BLOCK_ENV_ACCESS_IN_NODE`, `BACKEND_URL`, `N8N_WEBHOOK_SECRET` | Retención cero en éxito (`1 h` en error) y enlace seguro con Backend API | Sí |
 
 ### 2. Configurar Frontend
 
@@ -136,6 +159,10 @@ node .agents/skills/seguridad-web-express/scripts/audit-web-security.mjs fronten
 
 ## Documentación de Entregables
 
+* **Anteproyecto Académico Completo (Markdown y PDF):** [docs/entregables/anteproyecto-solon-capital.md](docs/entregables/anteproyecto-solon-capital.md) y [docs/entregables/anteproyecto-solon-capital.pdf](docs/entregables/anteproyecto-solon-capital.pdf)
+* **Libro de Marca v3.0 (HEX, RGB, CMYK y tipografía):** [docs/entregables/libro-de-marca-v3.md](docs/entregables/libro-de-marca-v3.md)
+* **Cronograma del Proyecto (Hitos 3, 9 y 15 de diciembre):** [docs/entregables/cronograma-proyecto.md](docs/entregables/cronograma-proyecto.md)
+* **Documentación de los 8 Agentes IA e Integraciones Externas:** [docs/entregables/documentacion-agentes-y-apis.md](docs/entregables/documentacion-agentes-y-apis.md)
 * **Diagrama Entidad-Relación (DER 3FN):** [docs/entregables/diagrama-er.md](docs/entregables/diagrama-er.md)
 * **Diccionario de Datos 3FN:** [docs/entregables/diccionario-de-datos-3fn.md](docs/entregables/diccionario-de-datos-3fn.md)
 * **Mockups Oficiales de Escritorio y Móvil (`22` capturas):** [docs/entregables/mockups.md](docs/entregables/mockups.md) y visor interactivo en [docs/entregables/mockups/galeria-mockups.html](docs/entregables/mockups/galeria-mockups.html)
