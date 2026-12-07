@@ -1,23 +1,23 @@
-# Guia de Despliegue en Produccion — Solon Capital
+# Guia de Despliegue en Produccion — Solon Capital (v1.0.0)
 
-Documento operativo de referencia para desplegar **Solon Capital** en infraestructura gestionada siguiendo la topologia aprobada en [ADR-0003](../adr/0003-donde-viven-los-datos.md):
+Documento operativo de referencia del despliegue real verificado el `2026-12-07` para **Solon Capital** sobre infraestructura gestionada siguiendo la politica de datos de [ADR-0003](../adr/0003-donde-viven-los-datos.md):
 
-* **Base de Datos:** Supabase PostgreSQL (3FN en esquema `public` + esquema `n8n`)
-* **Backend API:** Render Web Service (Node.js 20 LTS + Express)
-* **Frontend SPA:** Vercel (React + Vite con proxy mismo origen `/api/:path*`)
-* **Automatizacion sin PII:** n8n Docker en Railway + Cron diario en GitHub Actions
+* **Base de Datos:** Supabase PostgreSQL (`15` tablas de dominio + `SequelizeMeta` = `16` tablas en `public`, `9` migraciones reversibles, mas esquema aislado `n8n`, Session Pooler IPv4 `:5432`)
+* **Backend API:** Render Web Service en Oregon US West (Node.js 20 LTS + Express) — `https://solon-capital-api.onrender.com` (`GET /api/health` -> `200 {"status":"ok","db":"up"}`)
+* **Frontend SPA:** Vercel (React + Vite con proxy mismo origen `/api/:path*`) — `https://solon-capital.vercel.app`
+* **Automatizacion sin PII:** Render Web Service Docker en Oregon US West (`docker.io/n8nio/n8n:1.80.3`) — `https://solon-capital-n8n.onrender.com` (`GET /healthz` -> `200 {"status":"ok"}`) + Cron diario BCCR en GitHub Actions (`.github/workflows/cron-bccr-diario.yml`)
 
 > [!IMPORTANT]
-> **Regla de secretos y URLs:** No guardes llaves reales, tokens ni contrasenas en este repositorio. Toda variable sensible se carga unicamente en los paneles de configuracion de Supabase, Render, Vercel, Railway y GitHub Actions. Reemplaza todos los marcadores `REEMPLAZAR-...` al momento de ejecutar el despliegue real.
+> **Regla de secretos:** No guardes llaves reales, tokens ni contrasenas en este repositorio. Toda variable sensible se carga unicamente en los paneles de configuracion de Supabase, Render, Vercel y GitHub Actions. Manten los marcadores `REEMPLAZAR-...` en cualquier copia documental y sustituye los secretos solo en las variables de entorno del proveedor.
 
 ---
 
 ## 1. Base de Datos en Supabase PostgreSQL (Session Pooler IPv4)
 
-### 1.1 Restriccion IPv4 critica con Render y Railway
-El nivel gratuito/estandar de salida de Render y Railway utiliza conectividad **IPv4**. La cadena de conexion directa de Supabase (`db.<proyecto>.supabase.co:5432`) puede resolver unicamente hacia direcciones IPv6 y fallar con `ENETUNREACH`.
+### 1.1 Restriccion IPv4 critica con Render
+El nivel gratuito/estandar de salida de Render (tanto para el Backend Express como para el contenedor Docker de n8n) utiliza conectividad **IPv4**. La cadena de conexion directa de Supabase (`db.<proyecto>.supabase.co:5432`) puede resolver unicamente hacia direcciones IPv6 y fallar con `ENETUNREACH`.
 
-Por ese motivo, tanto **Render (`DATABASE_URL`)** como **Railway (`DB_POSTGRESDB_HOST`)** deben utilizar obligatoriamente la cadena del **Session Pooler IPv4 (puerto `5432`)** desde *Supabase Dashboard -> Connect -> Session pooler*:
+Por ese motivo, tanto el **Backend en Render (`DATABASE_URL`)** como **n8n en Render (`DB_POSTGRESDB_HOST`)** utilizan obligatoriamente el **Session Pooler IPv4 (puerto `5432`)** desde *Supabase Dashboard -> Connect -> Session pooler*:
 
 ```text
 postgres://postgres.REEMPLAZAR-PROYECTO:REEMPLAZAR-PASSWORD@aws-0-REEMPLAZAR-REGION.pooler.supabase.com:5432/postgres?sslmode=require
@@ -45,23 +45,25 @@ npm run db:migrate:prod
 npm run db:seed:prod
 ```
 
-* `npm run db:migrate:prod` aplica todas las migraciones reversibles sobre `public`.
+* `npm run db:migrate:prod` aplica todas las `9` migraciones reversibles sobre `public` (`15` tablas de dominio + `SequelizeMeta`).
 * `npm run db:seed:prod` carga **unicamente** los 3 seeders referenciales/normativos (`20261126000001-parametros-y-tipos-cambio.js`, `20261126000002-comercios-y-catalogo-cr.js`, `20261126000003-documentos-rag-cr.js`).
 * El seeder demo `20261126000004-usuarios-demo-4-roles.js` **nunca** debe ejecutarse en produccion y contiene una guarda interna que aborta inmediatamente si `NODE_ENV === 'production'`.
+* Para provisionar cuentas limpias de los 4 roles institucionales en defensa sin almacenar credenciales en el repositorio, utilizar el script CLI `npm run db:seed:defensa` (`backend/scripts/crear-cuentas-defensa.js`) inyectando correos y contrasenas exclusivamente por variables de entorno locales en tiempo de ejecucion.
 
 ---
 
 ## 2. Backend Express en Render
 
 ### 2.1 Parametros del servicio en Render
-* **Tipo:** Web Service
+* **Tipo:** Web Service (`Oregon US West`)
+* **URL publica verificada:** `https://solon-capital-api.onrender.com`
 * **Root Directory:** `backend`
 * **Runtime:** Node 20 LTS (`"engines": { "node": ">=20.0.0" }`)
 * **Build Command:** `npm ci`
 * **Start Command:** `npm start` (`node src/index.js`)
-* **Health Check Path:** `/api/health`
+* **Health Check Path:** `/api/health` (`200 {"status":"ok","db":"up"}`)
 
-Render inyecta automaticamente la variable `PORT` (por defecto `10000`). El modulo `backend/src/config/env.js` toma `rawEnv.PUERTO ?? rawEnv.PORT`, por lo que Express escucha en el puerto asignado por la plataforma sin configuracion extra.
+Render inyecta automaticamente la variable `PORT` (por defecto `10000`). El modulo `backend/src/config/env.js` toma `rawEnv.PUERTO ?? rawEnv.PORT`, por lo que Express escucha en el puerto asignado por la plataforma sin configuracion extra. En el plan gratuito de Render, el contenedor puede requerir entre **30 y 50 segundos** de arranque en frio tras un periodo de inactividad.
 
 ### 2.2 Variables de entorno requeridas en Render
 Configurar en *Environment Variables*:
@@ -78,17 +80,17 @@ Configurar en *Environment Variables*:
 | `COOKIE_SECURE` | `true` | Obligatorio cuando `NODE_ENV=production` |
 | `COOKIE_SAMESITE` | `lax` | Habilita cookie `__Host-sid` mismo origen tras rewrite |
 | `TRUST_PROXY_HOPS` | `2` | Cadena Cloudflare/CDN + proxy de Render para IP real |
-| `FRONTEND_URL` | `https://REEMPLAZAR-PROYECTO.vercel.app` | URL canonica de Vercel sin `/` final |
-| `CORS_ORIGIN` | `https://REEMPLAZAR-PROYECTO.vercel.app` | Opcional: lista separada por coma si existe dominio adicional (prohibido `*`) |
+| `FRONTEND_URL` | `https://solon-capital.vercel.app` | URL canonica de produccion en Vercel sin `/` final |
+| `CORS_ORIGIN` | `https://solon-capital.vercel.app` | Lista separada por coma si existe dominio adicional (prohibido `*`) |
 | `GROQ_API_KEY` | `REEMPLAZAR-GROQ-API-KEY` | Consumo exclusivo desde servidor |
-| `GROQ_MODEL_VISION` | `qwen/qwen3.8-27b` | Extraccion estructurada desde RAM |
+| `GROQ_MODEL_VISION` | `meta-llama/llama-4-scout-17b-16e-instruct` | Extraccion estructurada desde RAM |
 | `GROQ_MODEL_TEXT` | `openai/gpt-oss-120b` | Explicabilidad y auditoria textual |
 | `GROQ_MODEL_SEARCH` | `openai/gpt-oss-120b` | Respaldo/busqueda |
-| `BCCR_TOKEN` | `REEMPLAZAR-TOKEN-BCCR` | SDDE indicadores 317/318 |
+| `BCCR_TOKEN` | `REEMPLAZAR-TOKEN-BCCR` | SDDE indicadores 317/318 (respaldado por cascada en 4 niveles en `bccrService.js`) |
 | `BCCR_EMAIL` | `REEMPLAZAR-CORREO-BCCR` | Correo registrado en BCCR |
-| `N8N_WEBHOOK_SECRET` | Secreto aleatorio `>= 32` caracteres | Compartido con Railway n8n y GitHub Secrets |
-| `N8N_WF1_URL` | `https://REEMPLAZAR-N8N.up.railway.app/webhook/solon-onboarding` | URL publica de produccion de WF1 |
-| `N8N_WF3_URL` | `https://REEMPLAZAR-N8N.up.railway.app/webhook/solon-baja-ley8968` | URL publica de produccion de WF3 |
+| `N8N_WEBHOOK_SECRET` | Secreto aleatorio `>= 32` caracteres | Compartido con Render n8n y GitHub Repository Secrets |
+| `N8N_WF1_URL` | `https://solon-capital-n8n.onrender.com/webhook/solon-onboarding` | URL publica de produccion de WF1 en Render |
+| `N8N_WF3_URL` | `https://solon-capital-n8n.onrender.com/webhook/solon-baja-ley8968` | URL publica de produccion de WF3 en Render |
 | `EMAIL_API_KEY` | `REEMPLAZAR-RESEND-API-KEY` | API HTTPS puerto 443 |
 | `EMAIL_FROM` | `Solon Capital <REEMPLAZAR-REMITENTE-VERIFICADO>` | Remitente verificado en Resend |
 
@@ -96,8 +98,8 @@ Configurar en *Environment Variables*:
 
 ## 3. Frontend React + Vite en Vercel
 
-### 3.1 Actualizar el rewrite mismo origen antes de desplegar
-La sesion autenticada utiliza la cookie `__Host-sid` (`HttpOnly`, `Secure`, `SameSite=Lax`, sin atributo `Domain`). Para que el navegador la envie sin fricciones de terceros en `/api/*`, **Vercel** reescribe todas las llamadas `/api/:path*` hacia Render en [frontend/vercel.json](../../frontend/vercel.json):
+### 3.1 Rewrite mismo origen en produccion
+La sesion autenticada utiliza la cookie `__Host-sid` (`HttpOnly`, `Secure`, `SameSite=Lax`, sin atributo `Domain`). Para que el navegador la envie sin fricciones de terceros en `/api/*`, **Vercel** (`https://solon-capital.vercel.app`) reescribe todas las llamadas `/api/:path*` hacia Render en [frontend/vercel.json](../../frontend/vercel.json):
 
 ```json
 {
@@ -105,7 +107,7 @@ La sesion autenticada utiliza la cookie `__Host-sid` (`HttpOnly`, `Secure`, `Sam
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://REEMPLAZAR-URL-RENDER.onrender.com/api/:path*"
+      "destination": "https://solon-capital-api.onrender.com/api/:path*"
     },
     {
       "source": "/(.*)",
@@ -115,9 +117,8 @@ La sesion autenticada utiliza la cookie `__Host-sid` (`HttpOnly`, `Secure`, `Sam
 }
 ```
 
-Antes de publicar en produccion real, reemplazar `https://REEMPLAZAR-URL-RENDER.onrender.com` por el dominio real asignado por Render.
-
 ### 3.2 Parametros del proyecto en Vercel
+* **URL publica verificada:** `https://solon-capital.vercel.app`
 * **Root Directory:** `frontend`
 * **Framework Preset:** `Vite`
 * **Build Command:** `npm run build`
@@ -126,26 +127,34 @@ Antes de publicar en produccion real, reemplazar `https://REEMPLAZAR-URL-RENDER.
 
 ---
 
-## 4. Automatizacion n8n (Railway) y Cron Diario BCCR (GitHub Actions)
+## 4. Automatizacion n8n (Render Docker) y Cron Diario BCCR (GitHub Actions)
 
-1. Crear el servicio Docker en **Railway** con imagen `n8nio/n8n:1.80.3` y variables basadas en [workflows-n8n/.env.example](../../workflows-n8n/.env.example), usando **Supabase Session Pooler IPv4 (`:5432`)**, `DB_POSTGRESDB_SCHEMA=n8n`, `EXECUTIONS_DATA_SAVE_ON_SUCCESS=none` y `EXECUTIONS_DATA_MAX_AGE=1`.
-2. Importar y activar en la consola de n8n:
-   * `01-onboarding-gobernanza.json` (`/webhook/solon-onboarding`)
-   * `02-sincronizacion-bccr-alerta.json` (`/webhook/solon-bccr-diario`)
-   * `03-baja-anonimizada-ley8968.json` (`/webhook/solon-baja-ley8968`)
-3. En GitHub (*Settings -> Secrets and variables -> Actions*), registrar:
-   * `N8N_WF2_WEBHOOK_URL` = URL de produccion de WF2 en Railway
-   * `N8N_WEBHOOK_SECRET` = mismo secreto configurado en Render y n8n
-4. Verificar `.github/workflows/cron-bccr-diario.yml` ejecutando un disparo manual (`workflow_dispatch`).
+1. Crear un **Web Service Docker** en **Render (Oregon US West)** usando la imagen oficial **`docker.io/n8nio/n8n:1.80.3`** (`https://solon-capital-n8n.onrender.com`, health check `/healthz` -> `200 {"status":"ok"}`).
+2. Configurar las variables basadas en [workflows-n8n/.env.example](../../workflows-n8n/.env.example) apuntando a **Supabase Session Pooler IPv4 (`:5432`)**:
+   * `DB_TYPE=postgresdb`, `DB_POSTGRESDB_SCHEMA=n8n`, `DB_POSTGRESDB_PORT=5432`, `DB_POSTGRESDB_SSL_ENABLED=true`
+   * `BACKEND_URL=https://solon-capital-api.onrender.com`
+   * `N8N_WEBHOOK_SECRET` = mismo secreto compartido con Render API y GitHub Actions (sin exponer su valor)
+   * `EXECUTIONS_DATA_SAVE_ON_SUCCESS=none`, `EXECUTIONS_DATA_PRUNE=true`, `EXECUTIONS_DATA_MAX_AGE=1` y `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`
+3. Importar y activar en la consola de n8n (`https://solon-capital-n8n.onrender.com`):
+   * `01-onboarding-gobernanza.json` (`https://solon-capital-n8n.onrender.com/webhook/solon-onboarding`)
+   * `02-sincronizacion-bccr-alerta.json` (`https://solon-capital-n8n.onrender.com/webhook/solon-bccr-diario`)
+   * `03-baja-anonimizada-ley8968.json` (`https://solon-capital-n8n.onrender.com/webhook/solon-baja-ley8968`)
+4. En GitHub (*Settings -> Secrets and variables -> Actions*), registrar los secretos exactos (sin exponer valores en el repositorio):
+   * `N8N_WF2_WEBHOOK_URL` = `https://solon-capital-n8n.onrender.com/webhook/solon-bccr-diario`
+   * `N8N_WEBHOOK_SECRET` = mismo secreto configurado en Render API y Render n8n
+5. Verificar `.github/workflows/cron-bccr-diario.yml` mediante disparo manual (`workflow_dispatch`) y programacion diaria (`0 14 * * *` / `8:00 a. m.` CST); validado en vivo en GitHub Actions con respuesta `HTTP 200`.
+
+> [!NOTE]
+> Al igual que la API Backend, el contenedor n8n en el plan gratuito de Render puede requerir entre **30 y 50 segundos** de arranque en frio tras un periodo de inactividad.
 
 ---
 
-## 5. Checklist de Smoke Test Post-Despliegue
+## 5. Checklist de Smoke Test Post-Despliegue (Verificado `2026-12-07`)
 
-Una vez asignadas las URLs reales y completado el despliegue en vivo, validar en orden:
+Validacion ejecutada sobre los endpoints reales de produccion `v1.0.0`:
 
-1. `GET https://REEMPLAZAR-PROYECTO.vercel.app/api/health` responde `HTTP 200` con conectividad PostgreSQL (`database: ok`).
-2. `POST /api/auth/registro` con una cuenta temporal de prueba (`*@solon.test`), confirmando recepcion de cookie `__Host-sid` (`HttpOnly`, `Secure`, `SameSite=Lax`) y token CSRF en cabecera/respuesta.
-3. Flujo de creacion de analisis crediticio + verificacion en `/api/auth/yo` tras recargar la pestana (restauracion de sesion en memoria sin `localStorage`).
-4. `POST /api/cuenta` o `DELETE /api/cuenta` sobre esa cuenta temporal de prueba para validar supresion fisica Ley N.º 8968 y no dejar cuentas de prueba en produccion.
-5. Disparo manual de WF2 en GitHub Actions confirmando actualizacion BCCR (`GET /api/parametros` / tipo de cambio) con cero PII en ejecuciones de n8n.
+1. `GET https://solon-capital.vercel.app` responde `HTTP 200` sirviendo la SPA React + Vite y reescribiendo `/api/:path*` en mismo origen.
+2. `GET https://solon-capital-api.onrender.com/api/health` y `GET https://solon-capital.vercel.app/api/health` responden `HTTP 200` con conectividad Supabase PostgreSQL (`{"status":"ok","db":"up"}`).
+3. `GET https://solon-capital-n8n.onrender.com/healthz` responde `HTTP 200` (`{"status":"ok"}`) con los 3 workflows sin PII activos sobre el esquema `n8n`.
+4. Flujo autenticado sobre `https://solon-capital.vercel.app` verificando cookie `__Host-sid` (`HttpOnly`, `Secure`, `SameSite=Lax`), token CSRF HMAC, restauracion de sesion en memoria via `/api/auth/yo` sin `localStorage` y supresion definitiva Ley N.º 8968 (`DELETE /api/cuenta`) sobre cuentas temporales de prueba.
+5. Disparo de `.github/workflows/cron-bccr-diario.yml` hacia `N8N_WF2_WEBHOOK_URL` confirmado en verde (`HTTP 200`) con actualizacion del tipo de cambio en `tipos_cambio` y cero PII en ejecuciones de n8n.

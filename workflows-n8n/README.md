@@ -1,6 +1,6 @@
 # Workflows n8n sin PII — Solón Capital
 
-Esta carpeta aloja la capa de automatización asíncrona de **Solón Capital** ejecutada sobre **n8n** (`n8nio/n8n:1.80.3`) en **Railway** y respaldada por un esquema dedicado `n8n` en **Supabase PostgreSQL** (Session Pooler IPv4 `:5432`). Su propósito es desacoplar tareas de gobernanza, sincronización diaria y auditoría externa respecto de la lógica transaccional crítica del backend Express, preservando tanto la consistencia ACID de las operaciones financieras como la privacidad estricta exigida por la **Ley N.º 8968** de Costa Rica.
+Esta carpeta aloja la capa de automatización asíncrona de **Solón Capital** ejecutada sobre **n8n** (`docker.io/n8nio/n8n:1.80.3`) en **Render (Oregon US West)** (`https://solon-capital-n8n.onrender.com`, health check `GET /healthz` -> `200 {"status":"ok"}`) y respaldada por un esquema dedicado `n8n` en **Supabase PostgreSQL** (Session Pooler IPv4 `:5432`). Su propósito es desacoplar tareas de gobernanza, sincronización diaria y auditoría externa respecto de la lógica transaccional crítica del backend Express (`https://solon-capital-api.onrender.com`), preservando tanto la consistencia ACID de las operaciones financieras como la privacidad estricta exigida por la **Ley N.º 8968** de Costa Rica.
 
 ---
 
@@ -233,26 +233,35 @@ $env:BACKEND_URL="http://localhost:5000"
 n8n start
 ```
 
-### 3. Despliegue en Railway
+### 3. Despliegue en Render (Producción `v1.0.0`)
 
-Crear un servicio Docker en **Railway** apuntando a `workflows-n8n/docker-compose.yml` (o directamente a la imagen `n8nio/n8n:1.80.3`), exponiendo el puerto `5678` y configurando las mismas variables definidas en `workflows-n8n/.env.example` con `DB_POSTGRESDB_SCHEMA=n8n`, `EXECUTIONS_DATA_SAVE_ON_SUCCESS=none`, `EXECUTIONS_DATA_PRUNE=true`, `EXECUTIONS_DATA_MAX_AGE=1` y `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`.
+Desplegado como Web Service Docker en **Render (Oregon US West)** con la imagen oficial `docker.io/n8nio/n8n:1.80.3`:
+
+- **URL pública verificada:** `https://solon-capital-n8n.onrender.com`
+- **Health check:** `GET https://solon-capital-n8n.onrender.com/healthz` (`200 {"status":"ok"}`)
+- **Base de datos:** **Supabase PostgreSQL** mediante **Session Pooler IPv4 (`:5432`)** sobre el esquema aislado `DB_POSTGRESDB_SCHEMA=n8n`
+- **Variables de operación y privacidad:** las definidas en `workflows-n8n/.env.example` con `BACKEND_URL=https://solon-capital-api.onrender.com`, `EXECUTIONS_DATA_SAVE_ON_SUCCESS=none`, `EXECUTIONS_DATA_PRUNE=true`, `EXECUTIONS_DATA_MAX_AGE=1` y `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`
+- **Nota operativa:** en el plan gratuito de Render, el servicio puede requerir entre **30 y 50 segundos** de arranque en frío tras un periodo de inactividad.
 
 ### 4. Importar y activar los 3 workflows
 
-En la interfaz web de n8n (`Import from File...`):
+En la interfaz web de n8n (`https://solon-capital-n8n.onrender.com`, opción `Import from File...`):
 
 1. Importar `01-onboarding-gobernanza.json` (`POST /webhook/solon-onboarding`) y activarlo/publicarlo.
 2. Importar `02-sincronizacion-bccr-alerta.json` (`POST /webhook/solon-bccr-diario`) y activarlo/publicarlo.
 3. Importar `03-baja-anonimizada-ley8968.json` (`POST /webhook/solon-baja-ley8968`) y activarlo/publicarlo.
 
-### 5. Conectar variables de producción
+### 5. Conectar variables de producción verificadas
 
-- En **Render** (Backend Express):
-  - `N8N_WF1_URL` = URL de producción de WF1 (`https://<tu-instancia-n8n>/webhook/solon-onboarding`)
-  - `N8N_WF3_URL` = URL de producción de WF3 (`https://<tu-instancia-n8n>/webhook/solon-baja-ley8968`)
-  - `N8N_WEBHOOK_SECRET` = mismo secreto compartido configurado en n8n
-- En **GitHub Repository Secrets** (consumidos por `.github/workflows/cron-bccr-diario.yml`):
-  - `N8N_WF2_WEBHOOK_URL` = URL de producción de WF2 (`https://<tu-instancia-n8n>/webhook/solon-bccr-diario`)
+- En **Render** (Backend Express, `https://solon-capital-api.onrender.com`):
+  - `N8N_WF1_URL` = `https://solon-capital-n8n.onrender.com/webhook/solon-onboarding`
+  - `N8N_WF3_URL` = `https://solon-capital-n8n.onrender.com/webhook/solon-baja-ley8968`
+  - `N8N_WEBHOOK_SECRET` = secreto compartido configurado en Render API, Render n8n y GitHub Actions (sin exponer valores en el repositorio)
+- En **Render** (Orquestador n8n, `https://solon-capital-n8n.onrender.com`):
+  - `BACKEND_URL` = `https://solon-capital-api.onrender.com`
+  - `N8N_WEBHOOK_SECRET` = mismo secreto compartido
+- En **GitHub Repository Secrets** (consumidos por `.github/workflows/cron-bccr-diario.yml`, verificado en vivo `HTTP 200` el `2026-12-07`):
+  - `N8N_WF2_WEBHOOK_URL` = `https://solon-capital-n8n.onrender.com/webhook/solon-bccr-diario`
   - `N8N_WEBHOOK_SECRET` = mismo secreto compartido
 
 ---
