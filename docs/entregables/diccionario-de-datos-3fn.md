@@ -1,11 +1,11 @@
 # Diccionario de Datos 3FN — Solón Capital
 
-* **Motor:** PostgreSQL · **ORM:** Sequelize v6 (`underscored: true`) · **Migraciones:** `20261126000001`–`20261203000001` (15 tablas de dominio en esquema `public` + esquema `n8n`)
+* **Motor:** PostgreSQL · **ORM:** Sequelize v6 (`underscored: true`) · **Migraciones:** `20261126000001`–`20261204000001` (15 tablas de dominio en esquema `public` + esquema `n8n`)
 * **Convención:** nombres en `snake_case`, timestamps `created_at` y `updated_at` (`TIMESTAMPTZ`), dinero en `DECIMAL(12,2)`/`DECIMAL(14,2)`, tasas en `DECIMAL(7,4)`/`DECIMAL(10,4)`, catálogos en `VARCHAR` + `CHECK` (sin tipos `ENUM`).
 
 ---
 
-## Dominio 1 — Usuarios, Preferencias y Deudas (`20261126000001`, `20261127000001`, `20261202000001`, `20261203000001`)
+## Dominio 1 — Usuarios, Preferencias y Deudas (`20261126000001`, `20261127000001`, `20261202000001`, `20261203000001`, `20261204000001`)
 
 ### 1. Tabla `usuarios`
 | Columna | Tipo SQL | Nulabilidad | Default | Restricciones / Índices | Ley N.º 8968 |
@@ -22,7 +22,7 @@
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 
-### 2. Tabla `preferencias_usuario` (`20261127000001-preferencias-y-avatar-usuario.js`)
+### 2. Tabla `preferencias_usuario` (`20261127000001`, `20261204000001`)
 | Columna | Tipo SQL | Nulabilidad | Default | Restricciones / Índices | Ley N.º 8968 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `id` | `INTEGER` | `NOT NULL` | Auto | `PRIMARY KEY` | Interno |
@@ -38,6 +38,9 @@
 | `densidad_interfaz` | `VARCHAR(16)` | `NOT NULL` | `'comoda'` | `CHECK (densidad_interfaz IN ('comoda','compacta'))` | Operativo |
 | `avatar_mime` | `VARCHAR(32)` | `NULL` | `NULL` | `CHECK (avatar_mime IS NULL OR avatar_mime IN ('image/jpeg','image/png','image/webp'))` y coherencia mutua con `avatar_base64` | Restringido |
 | `avatar_base64` | `TEXT` | `NULL` | `NULL` | `<= 512 KB`, validado por firma binaria real; `NULL` conjunto con `avatar_mime` | Restringido |
+| `mostrar_consejo_diario` | `BOOLEAN` | `NOT NULL` | `true` | Activa o silencia el disparo automático diario al primer ingreso | Operativo |
+| `ultimo_consejo_fecha` | `DATE` | `NULL` | `NULL` | Fecha Costa Rica (`America/Costa_Rica`) del último consejo visto | Operativo |
+| `ultimo_consejo_indice` | `INTEGER` | `NULL` | `NULL` | `CHECK (ultimo_consejo_indice IS NULL OR (ultimo_consejo_indice >= 0 AND ultimo_consejo_indice <= 100))` (`chk_preferencias_ultimo_consejo_indice`) | Operativo |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | `NOW()` | — | Operativo |
 
