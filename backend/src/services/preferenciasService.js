@@ -413,6 +413,7 @@ function calcularEstadoConsejoDiario(
 
   const ultimaFecha = normalizarFechaDateOnly(preferencia?.ultimo_consejo_fecha);
   const yaVistoHoy = Boolean(ultimaFecha && ultimaFecha === fechaHoyCr);
+  const esBienvenida = !ultimaFecha;
 
   const rawIndice = preferencia?.ultimo_consejo_indice;
   const tieneUltimoIndice =
@@ -437,6 +438,7 @@ function calcularEstadoConsejoDiario(
   return {
     mostrar_hoy: Boolean(mostrarActivo && !yaVistoHoy),
     ya_visto_hoy: yaVistoHoy,
+    es_bienvenida: esBienvenida,
     fecha_hoy: fechaHoyCr,
     indice,
     rol_contexto: rolContexto,

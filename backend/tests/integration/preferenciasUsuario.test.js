@@ -96,6 +96,7 @@ describe('Integracion Centro de Perfil y Preferencias (sin dependencia BD)', () 
     expect(estadoVistoCero).toEqual({
       mostrar_hoy: false,
       ya_visto_hoy: true,
+      es_bienvenida: false,
       fecha_hoy: '2026-12-04',
       indice: 0,
       rol_contexto: 'deudor',
@@ -115,6 +116,7 @@ describe('Integracion Centro de Perfil y Preferencias (sin dependencia BD)', () 
     );
     expect(POOLS_CONSEJOS_POR_ESTADO.deudor_sin_perfil).toContain(estadoDiaSinPerfil.indice);
     expect(estadoDiaSinPerfil.mostrar_hoy).toBe(true);
+    expect(estadoDiaSinPerfil.es_bienvenida).toBe(true);
 
     const estadoSinRepetir = calcularEstadoConsejoDiario(
       {
@@ -128,6 +130,7 @@ describe('Integracion Centro de Perfil y Preferencias (sin dependencia BD)', () 
     );
     expect(POOLS_CONSEJOS_POR_ESTADO.deudor_sin_perfil).toContain(estadoSinRepetir.indice);
     expect(estadoSinRepetir.indice).not.toBe(estadoDiaSinPerfil.indice);
+    expect(estadoSinRepetir.es_bienvenida).toBe(false);
 
     // Toggle desactivado conserva indice y contexto validos para vista manual y tarjeta condicionada
     const estadoDesactivado = calcularEstadoConsejoDiario(
@@ -394,6 +397,7 @@ describeDb('Integracion Centro de Perfil 4 roles, Avatar Magic Bytes y Cascada L
     expect(resInicial.body.preferencias.mostrar_consejo_diario).toBe(true);
     expect(resInicial.body.preferencias.consejo_diario.mostrar_hoy).toBe(true);
     expect(resInicial.body.preferencias.consejo_diario.ya_visto_hoy).toBe(false);
+    expect(resInicial.body.preferencias.consejo_diario.es_bienvenida).toBe(true);
     expect(resInicial.body.preferencias.consejo_diario.rol_contexto).toBe('deudor');
     expect(resInicial.body.preferencias.consejo_diario.estado_contexto).toBe('deudor_sin_perfil');
     expect([0, 1]).toContain(resInicial.body.preferencias.consejo_diario.indice);
@@ -409,6 +413,7 @@ describeDb('Integracion Centro de Perfil 4 roles, Avatar Magic Bytes y Cascada L
       expect.objectContaining({
         mostrar_hoy: false,
         ya_visto_hoy: true,
+        es_bienvenida: false,
         indice: 0,
         rol_contexto: 'deudor',
         estado_contexto: 'deudor_sin_perfil',
@@ -421,6 +426,7 @@ describeDb('Integracion Centro de Perfil 4 roles, Avatar Magic Bytes y Cascada L
     expect(resMismoDiaPref.status).toBe(200);
     expect(resMismoDiaPref.body.preferencias.consejo_diario.mostrar_hoy).toBe(false);
     expect(resMismoDiaPref.body.preferencias.consejo_diario.ya_visto_hoy).toBe(true);
+    expect(resMismoDiaPref.body.preferencias.consejo_diario.es_bienvenida).toBe(false);
     expect(resMismoDiaPref.body.preferencias.consejo_diario.indice).toBe(0);
 
     const resMismoDiaLogin = await request(app)
@@ -443,6 +449,7 @@ describeDb('Integracion Centro de Perfil 4 roles, Avatar Magic Bytes y Cascada L
     expect(resNuevoDia.status).toBe(200);
     expect(resNuevoDia.body.preferencias.consejo_diario.mostrar_hoy).toBe(true);
     expect(resNuevoDia.body.preferencias.consejo_diario.ya_visto_hoy).toBe(false);
+    expect(resNuevoDia.body.preferencias.consejo_diario.es_bienvenida).toBe(false);
     expect(resNuevoDia.body.preferencias.consejo_diario.indice).toBe(1);
 
     const resDesactivar = await request(app)
@@ -508,6 +515,7 @@ describeDb('Integracion Centro de Perfil 4 roles, Avatar Magic Bytes y Cascada L
         .get('/api/usuario/preferencias')
         .set('Cookie', [`sid=${jwt}`]);
       expect(resSinDeudas.body.preferencias.consejo_diario.estado_contexto).toBe('deudor_sin_deudas');
+      expect(resSinDeudas.body.preferencias.consejo_diario.es_bienvenida).toBe(true);
       expect([11, 12]).toContain(resSinDeudas.body.preferencias.consejo_diario.indice);
 
       // 2. Deuda saludable en CRC (< 25%) -> deudor_saludable [13, 14, 15]
