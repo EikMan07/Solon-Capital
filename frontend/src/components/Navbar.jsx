@@ -226,7 +226,9 @@ export default function Navbar() {
                       <div className="navbar-profile-menu" role="menu">
                         <div className="navbar-profile-header">
                           <div className="navbar-profile-name">{usuario?.nombre}</div>
-                          <div className="navbar-profile-role">{rolLegible}</div>
+                          {usuario?.rol && usuario.rol !== 'deudor' && (
+                            <div className="navbar-profile-role">{rolLegible}</div>
+                          )}
                         </div>
 
                         <button

@@ -29,7 +29,7 @@ export default function TarjetaRecordatorioConsejo({
   onAbrirDetalle,
   t,
 }) {
-  if (!visible || !consejo) {
+  if (!visible || !consejo || consejo.es_bienvenida === true) {
     return null;
   }
 

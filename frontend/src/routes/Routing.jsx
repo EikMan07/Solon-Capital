@@ -181,6 +181,7 @@ function GestorModalConsejoDiario() {
     preferencias,
     consejoDiario,
     consejoDiarioActivo,
+    bienvenidaActiva,
     esBienvenidaConsejo,
     modalConsejoAbierto,
     modoManualConsejo,
@@ -200,6 +201,7 @@ function GestorModalConsejoDiario() {
     <ModalConsejoDiario
       abierto={abierto}
       consejo={consejoDiarioActivo}
+      bienvenida={bienvenidaActiva}
       fechaHoy={consejoDiario?.fecha_hoy || null}
       locale={locale}
       onCerrar={cerrarConsejoDiario}

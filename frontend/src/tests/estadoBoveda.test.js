@@ -231,34 +231,61 @@ describe('estadoBoveda', () => {
     expect(contenido).not.toMatch(/\bapiFetch\b|\bfetch\s*\(/);
   });
 
-  it('mantiene luminancia relativa oscura WCAG <= 0.06 en los 4 niveles oscuros y distancia cromatica bicolor real >= 90 RGB', () => {
-    const palSaludable = PALETAS_BOVEDA.dark.saludable;
-    expect(calcularLuminanciaRelativaWcag(palSaludable.nebulosaPrimaria)).toBeLessThanOrEqual(0.06);
-    expect(palSaludable.fondoCentro).toEqual([6, 15, 32]);
-    expect(palSaludable.fondoBorde).toEqual([3, 7, 16]);
-    expect(palSaludable.nebulosaPrimaria).toEqual([10, 34, 78]);
-    expect(palSaludable.nebulosaSecundaria).toEqual([14, 52, 112]);
-    expect(palSaludable.columnaLuz).toEqual([20, 68, 138]);
-    expect(palSaludable.nebulosaFactor).toBe(0.52);
-    expect(PALETAS_BOVEDA.dark.atencion.nebulosaFactor).toBe(0.84);
-    expect(PALETAS_BOVEDA.dark.riesgo_alto.nebulosaFactor).toBe(0.85);
-    expect(PALETAS_BOVEDA.dark.critico.nebulosaFactor).toBe(0.86);
+  it('mantiene fondo exterior fijo entre los 4 niveles y cambia solo el circulo orbital con contraste WCAG y bicolor >= 90 RGB', () => {
+    const camposFondoFijo = [
+      'fondoCentro',
+      'fondoBorde',
+      'nebulosaPrimaria',
+      'nebulosaSecundaria',
+      'columnaLuz',
+      'nebulosaFactor',
+    ];
+
+    const baseDark = PALETAS_BOVEDA.dark.saludable;
+    const baseLight = PALETAS_BOVEDA.light.saludable;
+    expect(baseDark.fondoBorde).toEqual([4, 9, 20]);
+    expect(baseDark.fondoCentro).toEqual([7, 16, 34]);
+    expect(baseDark.nebulosaFactor).toBe(0.42);
+    expect(baseLight.nebulosaFactor).toBe(0.45);
+
+    const anillosUnicosDark = new Set();
+    const anillosUnicosLight = new Set();
 
     NIVELES_BOVEDA.forEach((nivel) => {
-      const pal = PALETAS_BOVEDA.dark[nivel];
-      expect(calcularLuminanciaRelativaWcag(pal.fondoBorde)).toBeLessThanOrEqual(0.06);
-      expect(calcularLuminanciaRelativaWcag(pal.fondoCentro)).toBeLessThanOrEqual(0.06);
-      expect(calcularRatioContrasteWcag([244, 246, 249], pal.fondoCentro)).toBeGreaterThanOrEqual(7);
+      const palDark = PALETAS_BOVEDA.dark[nivel];
+      const palLight = PALETAS_BOVEDA.light[nivel];
 
-      const distNebulosaAcento = calcularDistanciaEuclidianaRgb(pal.nebulosaPrimaria, pal.acentoArco);
-      const distAnilloAcento = calcularDistanciaEuclidianaRgb(pal.anilloPrimario, pal.acentoArco);
+      camposFondoFijo.forEach((campo) => {
+        expect(palDark[campo]).toEqual(baseDark[campo]);
+        expect(palLight[campo]).toEqual(baseLight[campo]);
+      });
+
+      anillosUnicosDark.add(palDark.anilloPrimario.join(','));
+      anillosUnicosLight.add(palLight.anilloPrimario.join(','));
+
+      expect(calcularLuminanciaRelativaWcag(palDark.fondoBorde)).toBeLessThanOrEqual(0.06);
+      expect(calcularLuminanciaRelativaWcag(palDark.fondoCentro)).toBeLessThanOrEqual(0.06);
+      expect(calcularLuminanciaRelativaWcag(palDark.nebulosaPrimaria)).toBeLessThanOrEqual(0.06);
+      expect(calcularRatioContrasteWcag([244, 246, 249], palDark.fondoCentro)).toBeGreaterThanOrEqual(7);
+
+      const distNebulosaAcento = calcularDistanciaEuclidianaRgb(
+        palDark.nebulosaPrimaria,
+        palDark.acentoArco
+      );
+      const distAnilloAcento = calcularDistanciaEuclidianaRgb(
+        palDark.anilloPrimario,
+        palDark.acentoArco
+      );
       const distAnilloParticulaAcento = calcularDistanciaEuclidianaRgb(
-        pal.anilloPrimario,
-        pal.particulaAcento
+        palDark.anilloPrimario,
+        palDark.particulaAcento
       );
 
       expect(distNebulosaAcento).toBeGreaterThanOrEqual(90);
       expect(Math.max(distAnilloAcento, distAnilloParticulaAcento)).toBeGreaterThanOrEqual(90);
     });
+
+    expect(anillosUnicosDark.size).toBe(4);
+    expect(anillosUnicosLight.size).toBe(4);
   });
 });

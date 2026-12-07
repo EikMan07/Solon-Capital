@@ -86,3 +86,33 @@ export function obtenerConsejoDiarioPorIndice(indice, rol = 'deudor') {
   const indiceRespaldo = INDICE_RESPALDO_POR_ROL[rolSeguro];
   return CONSEJOS_DIARIOS_MAPA[indiceRespaldo] || CONSEJOS_DIARIOS[0];
 }
+
+export const TOTAL_BIENVENIDAS_SOLON = 12;
+
+export const BIENVENIDAS_SOLON = Object.freeze(
+  Array.from({ length: TOTAL_BIENVENIDAS_SOLON }, (_, indice) => {
+    const num = String(indice).padStart(2, '0');
+    return Object.freeze({
+      indice,
+      claveTitulo: `consejoDiario.bienvenida.variantes.${num}.titulo`,
+      claveCita: `consejoDiario.bienvenida.variantes.${num}.cita`,
+      claveDescripcion: `consejoDiario.bienvenida.variantes.${num}.descripcion`,
+    });
+  })
+);
+
+export function obtenerBienvenidaPorIndice(indice) {
+  const tieneIndiceValido =
+    indice !== null &&
+    indice !== undefined &&
+    Number.isInteger(Number(indice));
+
+  if (tieneIndiceValido) {
+    const normalizado =
+      ((Number(indice) % TOTAL_BIENVENIDAS_SOLON) + TOTAL_BIENVENIDAS_SOLON) %
+      TOTAL_BIENVENIDAS_SOLON;
+    return BIENVENIDAS_SOLON[normalizado] || BIENVENIDAS_SOLON[0];
+  }
+
+  return BIENVENIDAS_SOLON[0];
+}

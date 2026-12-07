@@ -161,7 +161,6 @@ export default function BovedaSolonCanvas() {
       nivelObjetivo: 'saludable',
       vaultLocked: false,
       lockMix: 0,
-      saludableMix: 1,
       scaleActual: 1,
       rotacion: 0,
       rotacionContra: 0,
@@ -255,9 +254,6 @@ export default function BovedaSolonCanvas() {
       estado.nebulosaFactorActual +=
         (factorNebulosaObjetivo - estado.nebulosaFactorActual) * factorRgb;
 
-      const objetivoSaludable = estado.nivelObjetivo === 'saludable' ? 1 : 0;
-      estado.saludableMix += (objetivoSaludable - estado.saludableMix) * factorRgb;
-
       for (const clave of CLAVES_COLOR) {
         let dest = paletaBase[clave];
         if (
@@ -265,8 +261,6 @@ export default function BovedaSolonCanvas() {
           (clave === 'anilloPrimario' ||
             clave === 'anilloSecundario' ||
             clave === 'acentoArco' ||
-            clave === 'nebulosaSecundaria' ||
-            clave === 'columnaLuz' ||
             clave === 'particula' ||
             clave === 'particulaAcento' ||
             clave === 'pulso')
@@ -343,41 +337,28 @@ export default function BovedaSolonCanvas() {
       ctx.fillStyle = gradFondo;
       ctx.fillRect(0, 0, ancho, alto);
 
-      // CAPA 2: Doble nebulosa envolvente + rejilla geometrica sutil
+      // CAPA 2: Doble nebulosa ambiental fija + rejilla geometrica neutra (sin teñido por riesgo)
       const factorNeb = estado.nebulosaFactorActual;
-      const mezclaSaludableOscuro = estado.esOscuro ? estado.saludableMix : 0;
       const pulsoRespiracion = enAnimacion
         ? (Math.sin(estado.faseRespiracion) + 1) * 0.5
         : 0.45;
       const opNebPrimaria = estado.esOscuro
-        ? (0.36 + pulsoRespiracion * estado.dinamicaActual.pulsoAmp) * factorNeb
-        : (0.1 + pulsoRespiracion * 0.025) * factorNeb;
-      const radioNebPrimaria =
-        Math.max(ancho, alto) * (0.78 + mezclaSaludableOscuro * 0.18);
+        ? (0.28 + pulsoRespiracion * 0.025) * factorNeb
+        : (0.14 + pulsoRespiracion * 0.02) * factorNeb;
+      const radioNebPrimaria = Math.max(ancho, alto) * 0.94;
       const gradNeb1 = ctx.createRadialGradient(
         cx,
         cy,
-        R * (0.14 + mezclaSaludableOscuro * 0.14),
+        R * 0.25,
         cx,
         cy,
         radioNebPrimaria
       );
+      gradNeb1.addColorStop(0, rgbStr(pal.nebulosaPrimaria, opNebPrimaria * 0.42));
+      gradNeb1.addColorStop(0.4, rgbStr(pal.nebulosaPrimaria, opNebPrimaria * 0.68));
       gradNeb1.addColorStop(
-        0,
-        rgbStr(pal.nebulosaPrimaria, opNebPrimaria * (0.72 - mezclaSaludableOscuro * 0.36))
-      );
-      gradNeb1.addColorStop(
-        0.32 + mezclaSaludableOscuro * 0.08,
-        rgbStr(pal.nebulosaPrimaria, opNebPrimaria * (1 - mezclaSaludableOscuro * 0.3))
-      );
-      gradNeb1.addColorStop(
-        0.64 + mezclaSaludableOscuro * 0.06,
-        rgbStr(
-          pal.nebulosaSecundaria,
-          estado.esOscuro
-            ? opNebPrimaria * (0.44 - mezclaSaludableOscuro * 0.14)
-            : opNebPrimaria * 0.34
-        )
+        0.72,
+        rgbStr(pal.nebulosaSecundaria, estado.esOscuro ? opNebPrimaria * 0.32 : opNebPrimaria * 0.28)
       );
       gradNeb1.addColorStop(1, rgbStr(pal.fondoBorde, 0));
       ctx.fillStyle = gradNeb1;
@@ -401,23 +382,23 @@ export default function BovedaSolonCanvas() {
         0,
         rgbStr(
           pal.nebulosaSecundaria,
-          (estado.esOscuro ? 0.24 + estado.lockMix * 0.1 : 0.075) * factorNeb
+          (estado.esOscuro ? 0.18 : 0.08) * factorNeb
         )
       );
       gradNeb2.addColorStop(
         0.55,
-        rgbStr(pal.nebulosaPrimaria, (estado.esOscuro ? 0.09 : 0.03) * factorNeb)
+        rgbStr(pal.nebulosaPrimaria, (estado.esOscuro ? 0.07 : 0.03) * factorNeb)
       );
       gradNeb2.addColorStop(1, rgbStr(pal.fondoBorde, 0));
       ctx.fillStyle = gradNeb2;
       ctx.fillRect(0, 0, ancho, alto);
 
-      // Rejilla sutil calibrada con el nivel activo
+      // Rejilla sutil neutra (constante entre niveles de riesgo)
       const pasoRejilla = ancho >= 768 ? 96 : 72;
       ctx.save();
       ctx.strokeStyle = rgbStr(
-        pal.anilloPrimario,
-        estado.esOscuro ? 0.032 : 0.028
+        pal.columnaLuz,
+        estado.esOscuro ? 0.065 : 0.09
       );
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -457,7 +438,7 @@ export default function BovedaSolonCanvas() {
         ctx.fillRect(0, 0, ancho * 0.56, alto);
       }
 
-      // CAPA 3: 6 Columnas arquitectonicas de luz vertical con paralaje
+      // CAPA 3: 6 Columnas arquitectonicas de luz vertical fijas con paralaje
       const totalColumnas = 6;
       const anchoCol = ancho / totalColumnas;
       const offsetColBase = enAnimacion ? estado.paralajeSuaveX * 14 : 0;
@@ -468,13 +449,13 @@ export default function BovedaSolonCanvas() {
         const gradCol = ctx.createLinearGradient(x, navbarOffset, x, alto);
         if (estado.esOscuro) {
           gradCol.addColorStop(0, rgbStr(pal.columnaLuz, 0));
-          gradCol.addColorStop(0.45, rgbStr(pal.columnaLuz, 0.14 * factorNeb));
-          gradCol.addColorStop(0.75, rgbStr(pal.acentoArco, 0.08 * factorNeb));
-          gradCol.addColorStop(1, rgbStr(pal.acentoArco, 0));
+          gradCol.addColorStop(0.45, rgbStr(pal.columnaLuz, 0.16 * factorNeb));
+          gradCol.addColorStop(0.75, rgbStr(pal.nebulosaSecundaria, 0.09 * factorNeb));
+          gradCol.addColorStop(1, rgbStr(pal.columnaLuz, 0));
         } else {
           gradCol.addColorStop(0, rgbStr(pal.columnaLuz, 0));
-          gradCol.addColorStop(0.48, rgbStr(pal.columnaLuz, 0.075 * factorNeb));
-          gradCol.addColorStop(1, rgbStr(pal.acentoArco, 0));
+          gradCol.addColorStop(0.48, rgbStr(pal.columnaLuz, 0.12 * factorNeb));
+          gradCol.addColorStop(1, rgbStr(pal.columnaLuz, 0));
         }
         ctx.strokeStyle = gradCol;
         ctx.lineWidth = 1.1;
@@ -494,26 +475,22 @@ export default function BovedaSolonCanvas() {
           ? 1 - Math.min(0.036, Math.abs(estado.paralajeSuaveY) * 0.032)
           : 1;
 
-      // Halo perimetral armilar contenido dentro del area util
-      const radioHalo = R * 1.05;
+      // Halo perimetral armilar contenido al borde del circulo orbital
+      const radioHalo = R * 1.04;
       const gradHalo = ctx.createRadialGradient(
         cx,
         cy,
-        r4 * 0.35,
+        r2 * 0.65,
         cx,
         cy,
         radioHalo
       );
       const opHalo = estado.esOscuro
-        ? 0.16 * (1 - mezclaSaludableOscuro * 0.45) +
-          estado.lockMix * 0.14 +
-          pulsoRespiracion * 0.05 * (1 - mezclaSaludableOscuro * 0.35)
-        : 0.08 + estado.lockMix * 0.06;
-      gradHalo.addColorStop(0, rgbStr(pal.acentoArco, opHalo));
-      gradHalo.addColorStop(
-        0.58,
-        rgbStr(pal.anilloPrimario, estado.esOscuro ? 0.1 : 0.04)
-      );
+        ? 0.08 + estado.lockMix * 0.1 + pulsoRespiracion * 0.035
+        : 0.05 + estado.lockMix * 0.04;
+      gradHalo.addColorStop(0, rgbStr(pal.anilloPrimario, 0));
+      gradHalo.addColorStop(0.68, rgbStr(pal.anilloPrimario, opHalo));
+      gradHalo.addColorStop(0.9, rgbStr(pal.acentoArco, opHalo * 0.72));
       gradHalo.addColorStop(1, rgbStr(pal.fondoBorde, 0));
       ctx.fillStyle = gradHalo;
       ctx.beginPath();
@@ -776,10 +753,10 @@ export default function BovedaSolonCanvas() {
         ctx.fill();
       }
 
-      // CAPA 6A: Ondas de choque cromaticas al cambiar de nivel
+      // CAPA 6A: Ondas de choque perimetrales acotadas al circulo orbital al cambiar de nivel
       if (enAnimacion && estado.ondasNivel.length > 0) {
-        const duracionOnda = 950;
-        const radioMaxOnda = Math.hypot(ancho, alto) * 0.65;
+        const duracionOnda = 850;
+        const radioMaxOnda = R * 1.14;
         estado.ondasNivel = estado.ondasNivel.filter(
           (onda) => ahora - onda.inicio < duracionOnda
         );
@@ -787,49 +764,54 @@ export default function BovedaSolonCanvas() {
           const t = Math.min(1, Math.max(0, (ahora - onda.inicio) / duracionOnda));
           const easeOut = 1 - Math.pow(1 - t, 3);
           const radioOnda = r4 + (radioMaxOnda - r4) * easeOut;
-          const alphaOnda = Math.pow(1 - t, 3) * (estado.esOscuro ? 0.48 : 0.3);
+          const alphaOnda = Math.pow(1 - t, 2.5) * (estado.esOscuro ? 0.52 : 0.34);
 
           ctx.strokeStyle = rgbStr(onda.acento, alphaOnda);
-          ctx.lineWidth = 2.4 - t * 1.4;
+          ctx.lineWidth = 2.2 - t * 1.2;
           ctx.beginPath();
           ctx.arc(cx, cy, radioOnda, 0, Math.PI * 2);
           ctx.stroke();
 
-          ctx.strokeStyle = rgbStr(onda.color, alphaOnda * 0.55);
-          ctx.lineWidth = 10 * (1 - t * 0.6);
+          ctx.strokeStyle = rgbStr(onda.color, alphaOnda * 0.58);
+          ctx.lineWidth = 6 * (1 - t * 0.65);
           ctx.beginPath();
-          ctx.arc(cx, cy, Math.max(4, radioOnda - 8), 0, Math.PI * 2);
+          ctx.arc(cx, cy, Math.max(4, radioOnda - 5), 0, Math.PI * 2);
           ctx.stroke();
         });
       } else {
         estado.ondasNivel = [];
       }
 
-      // CAPA 6B: Lente magnetica del cursor (pointer: fine y spotlight activo)
+      // CAPA 6B: Lente magnetica del cursor neutra (sin teñir el fondo por riesgo)
       if (punteroVisible) {
         const lx = estado.curX;
         const ly = estado.curY;
-        const colorLente = estado.vaultLocked ? goldRgb : pal.pulso;
+        const colorLente = estado.vaultLocked
+          ? goldRgb
+          : estado.esOscuro
+            ? [56, 189, 248]
+            : [27, 94, 138];
+        const colorMira = estado.esOscuro ? [232, 193, 106] : [182, 139, 46];
 
-        const gradLente = ctx.createRadialGradient(lx, ly, 4, lx, ly, 190);
+        const gradLente = ctx.createRadialGradient(lx, ly, 4, lx, ly, 180);
         gradLente.addColorStop(
           0,
-          rgbStr(colorLente, estado.esOscuro ? 0.16 : 0.09)
+          rgbStr(colorLente, estado.esOscuro ? 0.12 : 0.08)
         );
         gradLente.addColorStop(
           0.55,
-          rgbStr(colorLente, estado.esOscuro ? 0.055 : 0.03)
+          rgbStr(colorLente, estado.esOscuro ? 0.04 : 0.025)
         );
         gradLente.addColorStop(1, rgbStr(colorLente, 0));
         ctx.fillStyle = gradLente;
         ctx.beginPath();
-        ctx.arc(lx, ly, 190, 0, Math.PI * 2);
+        ctx.arc(lx, ly, 180, 0, Math.PI * 2);
         ctx.fill();
 
         // Aro interno continuo r=22px
         ctx.strokeStyle = rgbStr(
           colorLente,
-          estado.esOscuro ? 0.38 : 0.26
+          estado.esOscuro ? 0.34 : 0.24
         );
         ctx.lineWidth = 1.15;
         ctx.beginPath();
@@ -838,8 +820,8 @@ export default function BovedaSolonCanvas() {
 
         // Aro externo r=34px en 4 segmentos en las esquinas
         ctx.strokeStyle = rgbStr(
-          pal.acentoArco,
-          estado.esOscuro ? 0.48 : 0.34
+          colorMira,
+          estado.esOscuro ? 0.44 : 0.32
         );
         ctx.lineWidth = 1.3;
         const segs = [
@@ -856,8 +838,8 @@ export default function BovedaSolonCanvas() {
 
         // 4 micro-trazos de mira
         ctx.strokeStyle = rgbStr(
-          pal.acentoArco,
-          estado.esOscuro ? 0.68 : 0.5
+          colorMira,
+          estado.esOscuro ? 0.62 : 0.46
         );
         ctx.lineWidth = 1.25;
         ctx.beginPath();
@@ -880,7 +862,8 @@ export default function BovedaSolonCanvas() {
           const radioPulso = 12 + progreso * 108;
           const alphaPulso =
             Math.pow(1 - progreso, 2) * (estado.esOscuro ? 0.52 : 0.34);
-          ctx.strokeStyle = rgbStr(pal.pulso, alphaPulso);
+          const colorClick = estado.esOscuro ? [56, 189, 248] : [27, 94, 138];
+          ctx.strokeStyle = rgbStr(colorClick, alphaPulso);
           ctx.lineWidth = 1.6;
           ctx.beginPath();
           ctx.arc(pulso.x, pulso.y, radioPulso, 0, Math.PI * 2);

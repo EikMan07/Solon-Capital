@@ -6,10 +6,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import ModalConsejoDiario from '../components/ModalConsejoDiario';
 import Navbar from '../components/Navbar';
+import PerfilUsuarioPage from '../pages/PerfilUsuarioPage';
 import TarjetaRecordatorioConsejo from '../components/TarjetaRecordatorioConsejo';
 import {
+  BIENVENIDAS_SOLON,
   CONSEJOS_DIARIOS,
+  TOTAL_BIENVENIDAS_SOLON,
   TOTAL_CONSEJOS_DIARIOS,
+  obtenerBienvenidaPorIndice,
   obtenerConsejoDiarioPorIndice,
 } from '../constants/consejosDiarios';
 import { PreferencesProvider, usePreferences } from '../context/PreferencesContext';
@@ -83,6 +87,7 @@ function ConsumidorConsejoTest() {
   const {
     consejoDiario,
     consejoDiarioActivo,
+    bienvenidaActiva,
     esBienvenidaConsejo,
     modalConsejoAbierto,
     modoManualConsejo,
@@ -104,6 +109,7 @@ function ConsumidorConsejoTest() {
       <ModalConsejoDiario
         abierto={modalConsejoAbierto}
         consejo={consejoDiarioActivo}
+        bienvenida={bienvenidaActiva}
         fechaHoy={consejoDiario?.fecha_hoy || null}
         locale={locale}
         onCerrar={cerrarConsejoDiario}
@@ -117,9 +123,14 @@ function ConsumidorConsejoTest() {
 }
 
 describe('ModalConsejoDiario contextual, TarjetaRecordatorioConsejo y catalogo multi-rol en 5 idiomas', () => {
-  test('Catalogo contiene 34 consejos en 4 roles y protege indice 0 y desalineacion de rol', () => {
+  test('Catalogo contiene 34 consejos, 12 bienvenidas unisex y protege indice 0 y desalineacion de rol', () => {
     expect(TOTAL_CONSEJOS_DIARIOS).toBe(34);
     expect(CONSEJOS_DIARIOS).toHaveLength(34);
+    expect(TOTAL_BIENVENIDAS_SOLON).toBe(12);
+    expect(BIENVENIDAS_SOLON).toHaveLength(12);
+    expect(obtenerBienvenidaPorIndice(0).indice).toBe(0);
+    expect(obtenerBienvenidaPorIndice(17).indice).toBe(5);
+    expect(obtenerBienvenidaPorIndice(null).indice).toBe(0);
     expect(obtenerConsejoDiarioPorIndice(0, 'deudor').indice).toBe(0);
     expect(obtenerConsejoDiarioPorIndice(0, 'deudor').rol).toBe('deudor');
     expect(obtenerConsejoDiarioPorIndice(20, 'asesor_financiero').estado).toBe('asesor_urgente');
@@ -314,16 +325,21 @@ describe('ModalConsejoDiario contextual, TarjetaRecordatorioConsejo y catalogo m
     expect(apiFetchMock).not.toHaveBeenCalledWith('/usuario/consejo-diario/visto', expect.anything());
   });
 
-  test('Los 34 consejos y 5 idiomas cumplen paridad exacta, cero tuteo en es.js y cero patrones prohibidos', () => {
+  test('Los 34 consejos, 12 bienvenidas y 5 idiomas cumplen paridad exacta, cero Bienvenido/Bienvenida y cero tuteo', () => {
     const dicts = { es, en, ja, pt, de };
     const baseKeys = Object.keys(es).sort();
-    const tuteoRe = /\b(tú|tu|tus|puedes|tienes|ganas|firmes|pagues|haz|revisa|saques|pierdas|cuidas|cuídate)\b/i;
+    const tuteoRe = /\b(tú|tu|tus|puedes|tienes|ganas|firmes|pagues|haz|revisa|saques|pierdas|cuidas|cuídate|aprende|consejes|mira|desconfía|rige)\b/i;
 
     for (const [lang, dic] of Object.entries(dicts)) {
       expect(Object.keys(dic).sort()).toEqual(baseKeys);
       for (const k of baseKeys) {
-        if (!k.startsWith('consejoDiario.') && !k.startsWith('perfil.config.consejoDiario.')) continue;
         const val = String(dic[k] ?? '');
+        if (lang === 'es') {
+          expect(val).not.toMatch(/\bbienvenid[oa]s?\b/i);
+        } else if (lang === 'pt') {
+          expect(val).not.toMatch(/\bbem[- ]vind[oa]s?\b|\bboas-vindas\b/i);
+        }
+        if (!k.startsWith('consejoDiario.') && !k.startsWith('perfil.config.consejoDiario.')) continue;
         expect(val.trim().length).toBeGreaterThan(0);
         expect(val).not.toMatch(/\bde 15\b|\bde 28\b|SOLON-/i);
         expect(val).not.toContain('/');
@@ -339,7 +355,7 @@ describe('ModalConsejoDiario contextual, TarjetaRecordatorioConsejo y catalogo m
     }
   });
 
-  test('Modo Bienvenida muestra cita real de Solon, primer paso por rol y boton Comenzar sin casilla diaria', async () => {
+  test('Modo Primer ingreso unisex muestra distintas variantes de Solon, primer paso por rol y boton Comenzar', async () => {
     const user = userEvent.setup();
     const onCerrar = vi.fn();
 
@@ -347,6 +363,7 @@ describe('ModalConsejoDiario contextual, TarjetaRecordatorioConsejo y catalogo m
       <ModalConsejoDiario
         abierto
         esBienvenida
+        bienvenida={obtenerBienvenidaPorIndice(0)}
         consejo={obtenerConsejoDiarioPorIndice(0, 'deudor')}
         fechaHoy="2026-12-07"
         locale="es-CR"
@@ -359,9 +376,10 @@ describe('ModalConsejoDiario contextual, TarjetaRecordatorioConsejo y catalogo m
 
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).not.toContain('CONSEJO DIARIO DE SOLÓN');
-    expect(screen.getByText('Bienvenida')).toBeInTheDocument();
-    expect(screen.getByText('BIENVENIDA A SOLÓN CAPITAL')).toBeInTheDocument();
-    expect(screen.getByText('Le damos la bienvenida a Solón Capital')).toBeInTheDocument();
+    expect(dialog.textContent).not.toMatch(/\bbienvenid[oa]s?\b/i);
+    expect(screen.getByText('Primer ingreso')).toBeInTheDocument();
+    expect(screen.getByText('INICIO EN SOLÓN CAPITAL')).toBeInTheDocument();
+    expect(screen.getByText('Su espacio financiero está listo')).toBeInTheDocument();
     expect(screen.getByText('«Nada en demasía.»')).toBeInTheDocument();
     expect(screen.getByText(/Solón de Atenas/)).toBeInTheDocument();
     expect(
@@ -378,6 +396,7 @@ describe('ModalConsejoDiario contextual, TarjetaRecordatorioConsejo y catalogo m
       <ModalConsejoDiario
         abierto
         esBienvenida
+        bienvenida={obtenerBienvenidaPorIndice(5)}
         consejo={obtenerConsejoDiarioPorIndice(40, 'administrador')}
         fechaHoy="2026-12-07"
         locale="es-CR"
@@ -387,6 +406,10 @@ describe('ModalConsejoDiario contextual, TarjetaRecordatorioConsejo y catalogo m
         t={(clave) => traducir('es', clave)}
       />
     );
+    expect(screen.getByText('Su criterio financiero en primer lugar')).toBeInTheDocument();
+    expect(
+      screen.getByText('«Selle sus palabras con el silencio y el silencio con el momento oportuno.»')
+    ).toBeInTheDocument();
     expect(
       screen.getByText(
         'Verifique la vigencia del tipo de cambio oficial del Banco Central y los parámetros generales de la plataforma.'
@@ -394,7 +417,8 @@ describe('ModalConsejoDiario contextual, TarjetaRecordatorioConsejo y catalogo m
     ).toBeInTheDocument();
   });
 
-  test('PreferencesContext evita GET redundante cuando auth ya hidrato consejo_diario y Navbar oculta Iniciar sesion al cargar', async () => {
+  test('PreferencesContext evita GET redundante, oculta TarjetaRecordatorio durante primer ingreso y Navbar oculta Iniciar sesion al cargar', async () => {
+    const user = userEvent.setup();
     authMock.usuario = { id: 25, nombre: 'Deudor Nuevo', email: 'nuevo@solon.test', rol: 'deudor' };
     authMock.autenticado = true;
     authMock.cargando = true;
@@ -405,6 +429,7 @@ describe('ModalConsejoDiario contextual, TarjetaRecordatorioConsejo y catalogo m
         mostrar_hoy: true,
         ya_visto_hoy: false,
         es_bienvenida: true,
+        bienvenida_indice: 5,
         fecha_hoy: '2026-12-07',
         indice: 0,
         rol_contexto: 'deudor',
@@ -412,7 +437,7 @@ describe('ModalConsejoDiario contextual, TarjetaRecordatorioConsejo y catalogo m
       },
     };
 
-    render(
+    const { rerender } = render(
       <MemoryRouter>
         <PreferencesProvider>
           <Navbar />
@@ -426,5 +451,85 @@ describe('ModalConsejoDiario contextual, TarjetaRecordatorioConsejo y catalogo m
       screen.getByRole('status', { name: 'Verificando su sesión de forma segura...' })
     ).toBeInTheDocument();
     expect(apiFetchMock).not.toHaveBeenCalledWith('/usuario/preferencias');
+
+    // Al terminar de cargar en modo primer ingreso: se muestra el modal y NO la tarjeta detras
+    authMock.cargando = false;
+    rerender(
+      <MemoryRouter>
+        <PreferencesProvider>
+          <Navbar />
+          <ConsumidorConsejoTest />
+        </PreferencesProvider>
+      </MemoryRouter>
+    );
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+
+    // Tras presionar Comenzar se cierra el primer ingreso y aparece la tarjeta del consejo diario
+    await user.click(screen.getByRole('button', { name: 'Comenzar' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole('complementary')).toBeInTheDocument();
+  });
+
+  test('Oculta Rol asignado y Persona titular de credito para rol deudor en PerfilUsuarioPage y Navbar, manteniendolos para roles institucionales', async () => {
+    const user = userEvent.setup();
+    authMock.usuario = {
+      id: 30,
+      nombre: 'Camila Rojas',
+      email: 'camila@solon.test',
+      rol: 'deudor',
+    };
+    authMock.autenticado = true;
+    authMock.cargando = false;
+    authMock.preferenciasSesion = {
+      idioma: 'es',
+      mostrar_consejo_diario: false,
+      consejo_diario: {
+        mostrar_hoy: false,
+        ya_visto_hoy: true,
+        es_bienvenida: false,
+        bienvenida_indice: 0,
+        fecha_hoy: '2026-12-07',
+        indice: 0,
+        rol_contexto: 'deudor',
+        estado_contexto: 'deudor_sin_perfil',
+      },
+    };
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <PreferencesProvider>
+          <Navbar />
+          <PerfilUsuarioPage />
+        </PreferencesProvider>
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByText('Rol asignado')).not.toBeInTheDocument();
+    expect(screen.queryByText('Persona titular de crédito')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Menú de perfil y ajustes' }));
+    expect(screen.queryByText('Persona titular de crédito')).not.toBeInTheDocument();
+
+    // Rol institucional si muestra Rol asignado en /perfil y Navbar
+    authMock.usuario = {
+      id: 31,
+      nombre: 'Marco Brenes',
+      email: 'marco@solon.test',
+      rol: 'asesor_financiero',
+    };
+    rerender(
+      <MemoryRouter>
+        <PreferencesProvider>
+          <Navbar />
+          <PerfilUsuarioPage />
+        </PreferencesProvider>
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText('Rol asignado')).toBeInTheDocument();
+    expect(screen.getAllByText('Asesor financiero').length).toBeGreaterThanOrEqual(2);
   });
 });

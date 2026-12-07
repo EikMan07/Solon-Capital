@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import ModalAerospaceShell from './ModalAerospaceShell';
+import { obtenerBienvenidaPorIndice } from '../constants/consejosDiarios';
 import { formatearFecha } from '../utils/formatters';
 
 const ICONOS_CATEGORIA = Object.freeze({
@@ -36,6 +37,7 @@ function traducirSeguro(t, clave) {
 export default function ModalConsejoDiario({
   abierto,
   consejo,
+  bienvenida = null,
   fechaHoy = null,
   locale = 'es-CR',
   onCerrar,
@@ -59,10 +61,12 @@ export default function ModalConsejoDiario({
     Number.isInteger(Number(consejo.indice))
       ? Number(consejo.indice)
       : 0;
+  const bienvenidaResuelta =
+    bienvenida || obtenerBienvenidaPorIndice(consejo?.bienvenida_indice);
 
   useEffect(() => {
     setNoMostrarMas(false);
-  }, [visible, indiceSeguro, esVistaBienvenida]);
+  }, [visible, indiceSeguro, esVistaBienvenida, bienvenidaResuelta?.indice]);
 
   const categoriaClave = consejo?.categoria || 'solon';
   const IconoEditorial = esVistaBienvenida
@@ -143,7 +147,7 @@ export default function ModalConsejoDiario({
             </div>
             <h2 id={tituloId} className="modal-consejo-titulo">
               {esVistaBienvenida
-                ? traducirSeguro(t, 'consejoDiario.bienvenida.titulo')
+                ? traducirSeguro(t, bienvenidaResuelta.claveTitulo)
                 : consejo
                   ? traducirSeguro(t, consejo.claveTitulo)
                   : ''}
@@ -155,13 +159,13 @@ export default function ModalConsejoDiario({
           <>
             <blockquote id={descId} className="modal-consejo-mensaje modal-consejo-bienvenida-cita">
               <p className="modal-consejo-cita-solon">
-                {traducirSeguro(t, 'consejoDiario.bienvenida.cita')}
+                {traducirSeguro(t, bienvenidaResuelta.claveCita)}
               </p>
               <footer className="modal-consejo-cita-autor">
                 — {traducirSeguro(t, 'consejoDiario.bienvenida.autor')}
               </footer>
               <p className="modal-consejo-bienvenida-desc">
-                {traducirSeguro(t, 'consejoDiario.bienvenida.descripcion')}
+                {traducirSeguro(t, bienvenidaResuelta.claveDescripcion)}
               </p>
             </blockquote>
 

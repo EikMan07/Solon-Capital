@@ -347,12 +347,14 @@ export default function PerfilUsuarioPage() {
                     </div>
                   </div>
 
-                  <div className="field">
-                    <span className="field-label">{t('perfil.identidad.rolLabel')}</span>
-                    <div className="input" style={{ opacity: 0.85 }}>
-                      {rolMostrar}
+                  {usuario?.rol && usuario.rol !== 'deudor' && (
+                    <div className="field">
+                      <span className="field-label">{t('perfil.identidad.rolLabel')}</span>
+                      <div className="input" style={{ opacity: 0.85 }}>
+                        {rolMostrar}
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   <div className="field">
                     <span className="field-label">{t('perfil.identidad.fechaLabel')}</span>

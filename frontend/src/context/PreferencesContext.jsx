@@ -18,7 +18,10 @@ import {
 import { useAuth } from './AuthContext';
 import { traducir } from '../i18n';
 import { PREFERENCIAS_PREDETERMINADAS } from '../constants/preferencias';
-import { obtenerConsejoDiarioPorIndice } from '../constants/consejosDiarios';
+import {
+  obtenerBienvenidaPorIndice,
+  obtenerConsejoDiarioPorIndice,
+} from '../constants/consejosDiarios';
 import { obtenerLocalePorIdioma } from '../utils/formatters';
 
 export const PreferencesContext = createContext(null);
@@ -369,6 +372,22 @@ export function PreferencesProvider({ children }) {
     }
   }, []);
 
+  const bienvenidaActiva = useMemo(() => {
+    if (!autenticado) {
+      return null;
+    }
+    const tieneBienvenidaIdx =
+      consejoDiario &&
+      consejoDiario.bienvenida_indice !== null &&
+      consejoDiario.bienvenida_indice !== undefined &&
+      Number.isInteger(Number(consejoDiario.bienvenida_indice));
+    const indiceRespaldo = ((Math.abs(Number(usuario?.id) || 1) - 1) * 5) % 12;
+    const indiceBienvenida = tieneBienvenidaIdx
+      ? Number(consejoDiario.bienvenida_indice)
+      : indiceRespaldo;
+    return obtenerBienvenidaPorIndice(indiceBienvenida);
+  }, [autenticado, consejoDiario, usuario?.id]);
+
   const consejoDiarioActivo = useMemo(() => {
     if (!autenticado) {
       return null;
@@ -391,9 +410,10 @@ export function PreferencesProvider({ children }) {
       ya_visto_hoy: Boolean(consejoDiario?.ya_visto_hoy),
       mostrar_hoy: Boolean(consejoDiario?.mostrar_hoy),
       es_bienvenida: Boolean(consejoDiario?.es_bienvenida),
+      bienvenida_indice: bienvenidaActiva?.indice ?? 0,
       rol_contexto: rolResuelto,
     };
-  }, [autenticado, consejoDiario, modoManualConsejo, usuario?.rol]);
+  }, [autenticado, consejoDiario, modoManualConsejo, usuario?.rol, bienvenidaActiva]);
 
   const esBienvenidaConsejo = Boolean(
     !modoManualConsejo && consejoDiario?.es_bienvenida === true
@@ -409,6 +429,7 @@ export function PreferencesProvider({ children }) {
       preferencias,
       consejoDiario,
       consejoDiarioActivo,
+      bienvenidaActiva,
       esBienvenidaConsejo,
       modalConsejoAbierto,
       modoManualConsejo,
@@ -432,6 +453,7 @@ export function PreferencesProvider({ children }) {
       preferencias,
       consejoDiario,
       consejoDiarioActivo,
+      bienvenidaActiva,
       esBienvenidaConsejo,
       modalConsejoAbierto,
       modoManualConsejo,
