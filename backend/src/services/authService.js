@@ -1,8 +1,11 @@
 'use strict';
 
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
-const { sequelize, Usuario, ConsentimientoLegal } = require('../models');
-const { ConflictError, UnauthorizedError } = require('../utils/errors');
+const { Op } = require('sequelize');
+const { sequelize, Usuario, ConsentimientoLegal, TokenRecuperacionPassword } = require('../models');
+const { ConflictError, UnauthorizedError, ValidationError } = require('../utils/errors');
+const { getEnv, obtenerOrigenesPermitidos } = require('../config/env');
 const { firmarTokenSesion } = require('../middlewares/authMiddleware');
 const { generarTokenCsrf } = require('../middlewares/csrf');
 const emailService = require('./emailService');
@@ -136,6 +139,150 @@ async function obtenerSesionActual(usuario) {
   };
 }
 
+const RESPUESTA_NEUTRA_RECUPERACION = Object.freeze({
+  ok: true,
+  mensaje:
+    'Si el correo electrónico está registrado en Solón Capital, recibirá un enlace de restablecimiento en los próximos minutos.',
+});
+
+const MINUTOS_VIGENCIA_RECUPERACION = 30;
+
+function obtenerOrigenFrontendRecuperacion() {
+  try {
+    const env = getEnv();
+    const origenes = obtenerOrigenesPermitidos(env);
+    if (env.CORS_ORIGIN && env.CORS_ORIGIN.trim().length > 0) {
+      const primeroCors = env.CORS_ORIGIN.split(',')
+        .map((item) => item.trim())
+        .find(Boolean);
+      if (primeroCors) {
+        return new URL(primeroCors).origin;
+      }
+    }
+    if (origenes.length > 0) {
+      return origenes[0];
+    }
+  } catch (_err) {
+    // Respaldo controlado si el entorno aun no fue precargado
+  }
+  return String(process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '');
+}
+
+function hashTokenRecuperacion(tokenPlano) {
+  return crypto.createHash('sha256').update(String(tokenPlano || '').trim().toLowerCase()).digest('hex');
+}
+
+async function solicitarRecuperacionPassword({ correo }) {
+  const emailNormalizado = String(correo || '').trim().toLowerCase();
+  const usuario = await Usuario.findOne({ where: { email: emailNormalizado } });
+
+  if (!usuario) {
+    return RESPUESTA_NEUTRA_RECUPERACION;
+  }
+
+  const tokenPlano = crypto.randomBytes(32).toString('hex');
+  const tokenHash = hashTokenRecuperacion(tokenPlano);
+  const ahora = new Date();
+  const expiraEn = new Date(ahora.getTime() + MINUTOS_VIGENCIA_RECUPERACION * 60 * 1000);
+
+  await sequelize.transaction(async (transaction) => {
+    await TokenRecuperacionPassword.update(
+      { usado_en: ahora },
+      {
+        where: {
+          usuario_id: usuario.id,
+          usado_en: { [Op.is]: null },
+        },
+        transaction,
+      }
+    );
+
+    await TokenRecuperacionPassword.create(
+      {
+        usuario_id: usuario.id,
+        token_hash: tokenHash,
+        creado_en: ahora,
+        expira_en: expiraEn,
+        usado_en: null,
+      },
+      { transaction }
+    );
+  });
+
+  const origenFrontend = obtenerOrigenFrontendRecuperacion();
+  const enlaceRecuperacion = `${origenFrontend}/restablecer-password?token=${tokenPlano}`;
+
+  try {
+    await emailService.enviarCorreoRecuperacionPassword({
+      para: usuario.email,
+      nombre: usuario.nombre,
+      enlaceRecuperacion,
+      minutosExpiracion: MINUTOS_VIGENCIA_RECUPERACION,
+    });
+  } catch (_err) {
+    console.warn('[AuthService] Error controlado al enviar correo de recuperacion.');
+  }
+
+  return RESPUESTA_NEUTRA_RECUPERACION;
+}
+
+async function restablecerPasswordConToken({ token, nueva_password }) {
+  const tokenHash = hashTokenRecuperacion(token);
+  const ahora = new Date();
+
+  await sequelize.transaction(async (transaction) => {
+    const registro = await TokenRecuperacionPassword.findOne({
+      where: { token_hash: tokenHash },
+      lock: transaction.LOCK.UPDATE,
+      transaction,
+    });
+
+    if (
+      !registro ||
+      registro.usado_en !== null ||
+      new Date(registro.expira_en).getTime() <= ahora.getTime()
+    ) {
+      throw new ValidationError(
+        'El enlace de recuperación es inválido o ha expirado. Solicite uno nuevo.',
+        'TOKEN_RECUPERACION_INVALIDO'
+      );
+    }
+
+    const usuario = await Usuario.scope('conPassword').findByPk(registro.usuario_id, {
+      lock: transaction.LOCK.UPDATE,
+      transaction,
+    });
+
+    if (!usuario) {
+      throw new ValidationError(
+        'El enlace de recuperación es inválido o ha expirado. Solicite uno nuevo.',
+        'TOKEN_RECUPERACION_INVALIDO'
+      );
+    }
+
+    // Usuario.beforeUpdate aplica bcrypt.hash(password_hash, 12) automaticamente.
+    usuario.password_hash = nueva_password;
+    usuario.token_version = Number(usuario.token_version) + 1;
+    await usuario.save({ transaction });
+
+    await TokenRecuperacionPassword.update(
+      { usado_en: ahora },
+      {
+        where: {
+          usuario_id: usuario.id,
+          usado_en: { [Op.is]: null },
+        },
+        transaction,
+      }
+    );
+  });
+
+  return {
+    ok: true,
+    mensaje: 'Su contraseña se actualizó correctamente. Ya puede iniciar sesión con su nueva clave.',
+  };
+}
+
 async function cerrarSesion(usuarioId) {
   await Usuario.increment('token_version', {
     by: 1,
@@ -147,6 +294,8 @@ module.exports = {
   registrarUsuario,
   iniciarSesion,
   obtenerSesionActual,
+  solicitarRecuperacionPassword,
+  restablecerPasswordConToken,
   cerrarSesion,
   serializarUsuario,
 };

@@ -29,9 +29,22 @@ const logout = asyncHandler(async (req, res) => {
   return res.status(204).send();
 });
 
+const olvidePassword = asyncHandler(async (req, res) => {
+  const resultado = await authService.solicitarRecuperacionPassword(req.body);
+  return res.status(200).json(resultado);
+});
+
+const restablecerPassword = asyncHandler(async (req, res) => {
+  const resultado = await authService.restablecerPasswordConToken(req.body);
+  limpiarCookieSesion(res);
+  return res.status(200).json(resultado);
+});
+
 module.exports = {
   registro,
   login,
   yo,
   logout,
+  olvidePassword,
+  restablecerPassword,
 };

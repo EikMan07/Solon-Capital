@@ -269,6 +269,39 @@ async function enviarAlertaCambiaria(email, nombre, { fecha, compra_usd, venta_u
   });
 }
 
+async function enviarCorreoRecuperacionPassword({
+  para,
+  nombre,
+  enlaceRecuperacion,
+  minutosExpiracion = 30,
+}) {
+  const nombreSeguro = escaparHtml(nombre || 'Usuario');
+  const enlaceSeguro = escaparHtml(enlaceRecuperacion);
+  const minutos = Number.isFinite(Number(minutosExpiracion)) ? Number(minutosExpiracion) : 30;
+  const html = envolverHtmlCorreo(
+    'Restablece tu contraseña - Solón Capital',
+    `<h2 style="color: #0F2942; margin-top: 0;">Solicitud de restablecimiento de contraseña</h2>
+     <p>Hola ${nombreSeguro},</p>
+     <p>Recibimos una solicitud para definir una nueva contraseña en tu cuenta de <strong>Solón Capital</strong>.</p>
+     <p style="margin: 22px 0;">
+       <a href="${enlaceSeguro}" style="display: inline-block; background-color: #0F2942; color: #E0B354; text-decoration: none; font-weight: 700; padding: 12px 20px; border-radius: 8px; border: 1px solid #C99A3B;">
+         Restablecer contraseña
+       </a>
+     </p>
+     <p>Si el botón no abre en tu navegador, copia y pega este enlace:</p>
+     <p style="word-break: break-all; font-size: 13px; color: #1B5E8A;">${enlaceSeguro}</p>
+     <p>Este enlace vence en <strong>${minutos} minutos</strong> y solo puede utilizarse una vez.</p>
+     <p style="font-size: 13px; color: #4B607A;">Si no solicitaste este cambio, puedes ignorar este mensaje de forma segura; tu contraseña actual no será modificada.</p>`
+  );
+
+  return enviarCorreoHtml({
+    para,
+    asunto: 'Restablece tu contraseña - Solón Capital',
+    html,
+    tipo: 'recuperacion_password',
+  });
+}
+
 module.exports = {
   enviarCorreoHtml,
   enviarViaBrevo,
@@ -277,6 +310,7 @@ module.exports = {
   enviarCorreoConfirmacionBaja,
   enviarConfirmacionBaja: enviarCorreoConfirmacionBaja,
   enviarAlertaCambiaria,
+  enviarCorreoRecuperacionPassword,
   TIMEOUT_BREVO_MS,
   TIMEOUT_RESEND_MS,
 };

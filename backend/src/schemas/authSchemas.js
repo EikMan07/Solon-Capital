@@ -39,7 +39,25 @@ const loginSchema = z
   })
   .strict();
 
+const olvidePasswordSchema = z
+  .object({
+    correo: z.string().trim().toLowerCase().email('Correo electronico invalido').max(160),
+  })
+  .strict();
+
+const restablecerPasswordSchema = z
+  .object({
+    token: z
+      .string()
+      .trim()
+      .regex(/^[a-f0-9]{64}$/i, 'Token de recuperacion invalido'),
+    nueva_password: validarBytesPassword(8, 72),
+  })
+  .strict();
+
 module.exports = {
   registroSchema,
   loginSchema,
+  olvidePasswordSchema,
+  restablecerPasswordSchema,
 };
