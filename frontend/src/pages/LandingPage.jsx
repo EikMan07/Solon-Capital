@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import SolonLogo from '../components/SolonLogo';
 import DtiBadge from '../components/DtiBadge';
+import SeccionHistoriaSolon from '../components/SeccionHistoriaSolon';
 import { usePreferences } from '../context/PreferencesContext';
 import { emitirEstadoBoveda, normalizarNivelBoveda } from '../utils/estadoBoveda';
 import { formatearMoneda, formatearNumero, formatearPorcentaje, tieneValorNumerico } from '../utils/formatters';
@@ -108,7 +109,7 @@ const TRAMOS_CONFIG = [
 ];
 
 export default function LandingPage() {
-  const { t } = usePreferences();
+  const { t, preferencias } = usePreferences();
   const [ingresoSim, setIngresoSim] = useState(850000);
   const [gastosSim, setGastosSim] = useState(420000);
   const [cuotaSim, setCuotaSim] = useState(185000);
@@ -944,6 +945,8 @@ export default function LandingPage() {
           </div>
         </div>
       </section>
+
+      <SeccionHistoriaSolon tema={preferencias?.tema || 'dark'} t={t} />
 
       <section className="solon-container reveal-section" data-reveal style={{ paddingTop: '2.5rem', paddingBottom: '3.5rem' }}>
         <div style={{ maxWidth: '64ch', marginBottom: '1.75rem' }}>
