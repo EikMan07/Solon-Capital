@@ -4,6 +4,12 @@ Todos los cambios notables de este proyecto se documentarán en este archivo sig
 
 ## [Unreleased]
 
+### Added
+- **Experiencia Ceremonial y Portada Editorial:** incorporada la **Pantalla Ceremonial de Primer Ingreso** (`PantallaPrimerIngreso.jsx`) con busto real en mármol de Solón de Atenas y **12 máximas**, la sección editorial **«Historia y legado de Solón»** (`SeccionHistoriaSolon.jsx`) en `LandingPage.jsx`, esqueletos aeroespaciales de carga (`EsqueletoAero.jsx`), correos transaccionales ejecutivos v3.0 (`emailService.js`) y trazabilidad en vivo en **n8n**, alcanzando **`1,292` claves i18n** con paridad en `5` idiomas (`es`, `en`, `ja`, `pt`, `de`), **`10/10` archivos Vitest (`59/59` pruebas)** en frontend y **`21/21` suites Jest (`127/127` pruebas, `0` *open handles*)** en backend (`186` pruebas automatizadas en total).
+
+### Changed
+- **Blindaje Visual en Portada (`SeccionHistoriaSolon.jsx` y `frontend/src/styles/global.css`):** envuelta la sección editorial en `.landing-solon-panel` con superficie 100 % sólida y opaca (modo oscuro `#091324` / `#060D19` / `#0E1C33` y modo claro `#FFFFFF` / `#F4F6F9` / `#F8FAFC`) eliminando el sangrado visual de `BovedaSolonCanvas` detrás del texto y retrato, manteniendo soporte de daltonismo y responsividad desde `360px`, además de la sincronización final de métricas en `README.md` y `CHANGELOG.md`.
+
 ## [1.1.0] - 2026-12-07
 
 ### Added
