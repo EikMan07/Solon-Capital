@@ -4,6 +4,7 @@ import DaltonismoSvgFilters from '../components/DaltonismoSvgFilters';
 import BovedaSolonCanvas from '../components/BovedaSolonCanvas';
 import ModalConsejoDiario from '../components/ModalConsejoDiario';
 import Navbar from '../components/Navbar';
+import PantallaPrimerIngreso from '../components/PantallaPrimerIngreso';
 import { useAuth } from '../context/AuthContext';
 import { usePreferences } from '../context/PreferencesContext';
 import { emitirEstadoBoveda, mapearContextoANivelBoveda } from '../utils/estadoBoveda';
@@ -182,9 +183,11 @@ function SincronizadorBovedaGlobal() {
 
 function GestorModalConsejoDiario() {
   const location = useLocation();
-  const { autenticado } = useAuth();
+  const navigate = useNavigate();
+  const { usuario, autenticado } = useAuth();
   const {
     preferencias,
+    perfilBasico,
     consejoDiario,
     consejoDiarioActivo,
     bienvenidaActiva,
@@ -203,19 +206,47 @@ function GestorModalConsejoDiario() {
       (modoManualConsejo || !enRutaPublica)
   );
 
+  const rolActual = consejoDiarioActivo?.rol_contexto || usuario?.rol || 'deudor';
+  const nombreUsuario =
+    perfilBasico?.nombre_completo || usuario?.nombre_completo || usuario?.nombre || '';
+
   return (
-    <ModalConsejoDiario
-      abierto={abierto}
-      consejo={consejoDiarioActivo}
-      bienvenida={bienvenidaActiva}
-      fechaHoy={consejoDiario?.fecha_hoy || null}
-      locale={locale}
-      onCerrar={cerrarConsejoDiario}
-      esBienvenida={esBienvenidaConsejo}
-      soloLecturaManual={modoManualConsejo}
-      mostrarAutomatico={preferencias?.mostrar_consejo_diario !== false}
-      t={t}
-    />
+    <>
+      <PantallaPrimerIngreso
+        abierto={abierto && esBienvenidaConsejo}
+        nombreUsuario={nombreUsuario}
+        rol={rolActual}
+        tema={preferencias?.tema || 'dark'}
+        locale={locale}
+        animacionesInterfaz={preferencias?.animaciones_interfaz !== false}
+        bienvenidaIndice={bienvenidaActiva?.indice ?? consejoDiario?.bienvenida_indice ?? 0}
+        fechaHoy={consejoDiario?.fecha_hoy || null}
+        onConfirmar={() => cerrarConsejoDiario(false)}
+        onAccionSecundaria={
+          rolActual === 'deudor'
+            ? async () => {
+                await cerrarConsejoDiario(false);
+                navigate('/cuenta');
+              }
+            : undefined
+        }
+        onCerrar={() => cerrarConsejoDiario(false)}
+        t={t}
+      />
+
+      <ModalConsejoDiario
+        abierto={abierto && !esBienvenidaConsejo}
+        consejo={consejoDiarioActivo}
+        bienvenida={bienvenidaActiva}
+        fechaHoy={consejoDiario?.fecha_hoy || null}
+        locale={locale}
+        onCerrar={cerrarConsejoDiario}
+        esBienvenida={false}
+        soloLecturaManual={modoManualConsejo}
+        mostrarAutomatico={preferencias?.mostrar_consejo_diario !== false}
+        t={t}
+      />
+    </>
   );
 }
 

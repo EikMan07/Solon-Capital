@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import ModalConsejoDiario from '../components/ModalConsejoDiario';
 import Navbar from '../components/Navbar';
+import PantallaPrimerIngreso from '../components/PantallaPrimerIngreso';
 import PerfilUsuarioPage from '../pages/PerfilUsuarioPage';
 import TarjetaRecordatorioConsejo from '../components/TarjetaRecordatorioConsejo';
 import {
@@ -106,14 +107,28 @@ function ConsumidorConsejoTest() {
         onAbrirDetalle={abrirConsejoDiarioManual}
         t={t}
       />
+      <PantallaPrimerIngreso
+        abierto={modalConsejoAbierto && esBienvenidaConsejo}
+        nombreUsuario={authMock.usuario?.nombre || ''}
+        rol={consejoDiarioActivo?.rol_contexto || authMock.usuario?.rol || 'deudor'}
+        tema={preferencias.tema || 'dark'}
+        locale={locale}
+        animacionesInterfaz={preferencias.animaciones_interfaz !== false}
+        bienvenidaIndice={bienvenidaActiva?.indice ?? 0}
+        fechaHoy={consejoDiario?.fecha_hoy || null}
+        onConfirmar={() => cerrarConsejoDiario(false)}
+        onAccionSecundaria={() => cerrarConsejoDiario(false)}
+        onCerrar={() => cerrarConsejoDiario(false)}
+        t={t}
+      />
       <ModalConsejoDiario
-        abierto={modalConsejoAbierto}
+        abierto={modalConsejoAbierto && !esBienvenidaConsejo}
         consejo={consejoDiarioActivo}
         bienvenida={bienvenidaActiva}
         fechaHoy={consejoDiario?.fecha_hoy || null}
         locale={locale}
         onCerrar={cerrarConsejoDiario}
-        esBienvenida={esBienvenidaConsejo}
+        esBienvenida={false}
         soloLecturaManual={modoManualConsejo}
         mostrarAutomatico={preferencias.mostrar_consejo_diario !== false}
         t={t}
@@ -141,8 +156,9 @@ describe('ModalConsejoDiario contextual, TarjetaRecordatorioConsejo y catalogo m
     expect(obtenerConsejoDiarioPorIndice(null, 'asesor_financiero').rol).toBe('asesor_financiero');
   });
 
-  test('ModalConsejoDiario y TarjetaRecordatorioConsejo son 100% presentacionales sin imports prohibidos ni fetch', () => {
+  test('PantallaPrimerIngreso, ModalConsejoDiario y TarjetaRecordatorioConsejo son 100% presentacionales sin imports prohibidos ni fetch', () => {
     for (const rel of [
+      'src/components/PantallaPrimerIngreso.jsx',
       'src/components/ModalConsejoDiario.jsx',
       'src/components/TarjetaRecordatorioConsejo.jsx',
     ]) {
@@ -355,66 +371,102 @@ describe('ModalConsejoDiario contextual, TarjetaRecordatorioConsejo y catalogo m
     }
   });
 
-  test('Modo Primer ingreso unisex muestra distintas variantes de Solon, primer paso por rol y boton Comenzar', async () => {
+  test('PantallaPrimerIngreso muestra logo real, busto dual, pasos por rol, anti-falsy 0 y oculta ModalConsejoDiario en bienvenida', async () => {
     const user = userEvent.setup();
+    const onConfirmar = vi.fn();
+    const onAccionSecundaria = vi.fn();
     const onCerrar = vi.fn();
+    const tEs = (clave) => traducir('es', clave);
 
     const { rerender } = render(
-      <ModalConsejoDiario
-        abierto
-        esBienvenida
-        bienvenida={obtenerBienvenidaPorIndice(0)}
-        consejo={obtenerConsejoDiarioPorIndice(0, 'deudor')}
-        fechaHoy="2026-12-07"
-        locale="es-CR"
-        onCerrar={onCerrar}
-        soloLecturaManual={false}
-        mostrarAutomatico
-        t={(clave) => traducir('es', clave)}
-      />
+      <>
+        <ModalConsejoDiario
+          abierto
+          esBienvenida
+          bienvenida={obtenerBienvenidaPorIndice(0)}
+          consejo={obtenerConsejoDiarioPorIndice(0, 'deudor')}
+          fechaHoy="2026-12-08"
+          locale="es-CR"
+          onCerrar={onCerrar}
+          t={tEs}
+        />
+        <PantallaPrimerIngreso
+          abierto
+          nombreUsuario="Sofía Mora"
+          rol="deudor"
+          tema="dark"
+          locale="es-CR"
+          bienvenidaIndice={0}
+          fechaHoy="2026-12-08"
+          onConfirmar={onConfirmar}
+          onAccionSecundaria={onAccionSecundaria}
+          onCerrar={onCerrar}
+          t={tEs}
+        />
+      </>
     );
 
-    const dialog = await screen.findByRole('dialog');
+    // Solo debe existir el dialogo ceremonial (ModalConsejoDiario oculto cuando esBienvenida=true)
+    const dialogos = await screen.findAllByRole('dialog');
+    expect(dialogos).toHaveLength(1);
+    const dialog = dialogos[0];
+    expect(dialog.className).toContain('primer-ingreso-overlay');
     expect(dialog.textContent).not.toContain('CONSEJO DIARIO DE SOLÓN');
     expect(dialog.textContent).not.toMatch(/\bbienvenid[oa]s?\b/i);
-    expect(screen.getByText('Primer ingreso')).toBeInTheDocument();
-    expect(screen.getByText('INICIO EN SOLÓN CAPITAL')).toBeInTheDocument();
+
+    // Logo oficial real y busto oscuro sin inputs de prueba/carga
+    expect(screen.getByRole('img', { name: 'Emblema Solón Capital' })).toBeInTheDocument();
+    const imgBustoOscuro = screen.getByAltText('Retrato escultórico en mármol de Solón de Atenas');
+    expect(imgBustoOscuro.getAttribute('src')).toContain('solon-busto-oscuro');
+    expect(document.querySelector('input[type="file"]')).not.toBeInTheDocument();
+
+    // Anti-falsy 0, saludo con primer nombre, sin etiqueta interna de rol para deudor y 3 pasos
+    expect(screen.getByText(/Hola, Sofía/)).toBeInTheDocument();
+    expect(screen.queryByText('Persona titular de crédito')).not.toBeInTheDocument();
     expect(screen.getByText('Su espacio financiero está listo')).toBeInTheDocument();
     expect(screen.getByText('«Nada en demasía.»')).toBeInTheDocument();
-    expect(screen.getByText(/Solón de Atenas/)).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'Configure su ingreso neto mensual y sus gastos fijos esenciales antes de cotizar créditos.'
-      )
-    ).toBeInTheDocument();
+    expect(screen.getByText('Perfil y margen real')).toBeInTheDocument();
+    expect(screen.getByText('Escáner y tasa efectiva')).toBeInTheDocument();
+    expect(screen.getByText('Asistente y normativa')).toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Comenzar' }));
-    expect(onCerrar).toHaveBeenCalledWith(false);
+    await user.click(screen.getByRole('button', { name: 'Configurar perfil financiero' }));
+    expect(onAccionSecundaria).toHaveBeenCalledTimes(1);
 
-    rerender(
-      <ModalConsejoDiario
-        abierto
-        esBienvenida
-        bienvenida={obtenerBienvenidaPorIndice(5)}
-        consejo={obtenerConsejoDiarioPorIndice(40, 'administrador')}
-        fechaHoy="2026-12-07"
-        locale="es-CR"
-        onCerrar={onCerrar}
-        soloLecturaManual={false}
-        mostrarAutomatico
-        t={(clave) => traducir('es', clave)}
-      />
-    );
-    expect(screen.getByText('Su criterio financiero en primer lugar')).toBeInTheDocument();
-    expect(
-      screen.getByText('«Selle sus palabras con el silencio y el silencio con el momento oportuno.»')
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'Verifique la vigencia del tipo de cambio oficial del Banco Central y los parámetros generales de la plataforma.'
-      )
-    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Comenzar' }));
+    expect(onConfirmar).toHaveBeenCalledTimes(1);
+
+    // Cambio a modo claro y roles institucionales con sus 3 pasos propios
+    for (const [rolItem, etiquetaRol, primerPaso] of [
+      ['asesor_financiero', 'Asesor financiero', 'Casos con consentimiento'],
+      ['administrador', 'Administrador de plataforma', 'Monitoreo cambiario oficial'],
+      ['auditor_gobernanza', 'Auditor de gobernanza', 'Bitácora de agentes inteligentes'],
+    ]) {
+      rerender(
+        <PantallaPrimerIngreso
+          abierto
+          nombreUsuario="Marco Brenes"
+          rol={rolItem}
+          tema="light"
+          locale="es-CR"
+          bienvenidaIndice={5}
+          fechaHoy="2026-12-08"
+          onConfirmar={onConfirmar}
+          onAccionSecundaria={onAccionSecundaria}
+          onCerrar={onCerrar}
+          t={tEs}
+        />
+      );
+      expect(
+        screen.getByAltText('Retrato escultórico en mármol de Solón de Atenas').getAttribute('src')
+      ).toContain('solon-busto-claro');
+      expect(screen.getByText(etiquetaRol)).toBeInTheDocument();
+      expect(screen.getByText(primerPaso)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Configurar perfil financiero' })).not.toBeInTheDocument();
+    }
+
+    await user.keyboard('{Escape}');
+    expect(onCerrar).toHaveBeenCalledTimes(1);
   });
 
   test('PreferencesContext evita GET redundante, oculta TarjetaRecordatorio durante primer ingreso y Navbar oculta Iniciar sesion al cargar', async () => {

@@ -52,8 +52,8 @@ export default function ModalConsejoDiario({
   const checkboxId = useId();
   const [noMostrarMas, setNoMostrarMas] = useState(false);
 
-  const visible = Boolean(abierto && consejo);
   const esVistaBienvenida = Boolean(esBienvenida);
+  const visible = Boolean(abierto && consejo && !esVistaBienvenida);
   const indiceSeguro =
     consejo &&
     consejo.indice !== null &&
