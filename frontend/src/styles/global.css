@@ -6013,13 +6013,38 @@ html[data-reduced-motion="true"] .primer-ingreso-museo-marco,
 
 /* === Seccion editorial Historia y legado de Solon (portada publica) === */
 .landing-solon-historia {
+  position: relative;
+  z-index: 2;
   padding-top: clamp(2.25rem, 4.5vw, 3.75rem);
   padding-bottom: clamp(2.5rem, 5vw, 4rem);
-  border-top: 1px solid var(--line, rgba(224, 179, 84, 0.16));
-  border-bottom: 1px solid var(--line, rgba(224, 179, 84, 0.16));
+}
+
+.landing-solon-panel {
+  position: relative;
+  z-index: 2;
+  overflow: hidden;
+  background: #091324;
+  border: 1px solid #1b3150;
+  border-radius: 20px;
+  padding: clamp(1.5rem, 3vw, 2.5rem);
+  box-shadow: 0 22px 48px rgba(3, 8, 18, 0.48);
+}
+
+.landing-solon-panel::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, #e0b354 0%, #38bdf8 55%, #1b3150 100%);
+  pointer-events: none;
+  z-index: 2;
 }
 
 .landing-solon-grid {
+  position: relative;
+  z-index: 1;
   display: grid;
   grid-template-columns: minmax(260px, 360px) minmax(0, 1fr);
   gap: clamp(1.75rem, 4vw, 3.25rem);
@@ -6028,19 +6053,30 @@ html[data-reduced-motion="true"] .primer-ingreso-museo-marco,
 
 .landing-solon-retrato {
   margin: 0;
-  padding: 1rem;
-  border-radius: var(--radius-l, 16px);
-  background: linear-gradient(165deg, #0d1b2e 0%, #0b1628 60%, #0a1525 100%);
-  border: 1px solid rgba(224, 179, 84, 0.28);
-  box-shadow: 0 20px 44px rgba(3, 8, 18, 0.42);
+  padding: 0;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #060d19;
+  border: 1px solid #1e3557;
+  box-shadow: 0 18px 36px rgba(3, 8, 18, 0.36);
 }
 
 .landing-solon-retrato-marco {
+  position: relative;
   overflow: hidden;
-  border-radius: var(--radius-m, 12px);
-  background: #0a1525;
-  border: 1px solid rgba(224, 179, 84, 0.2);
+  background: #060d19;
   aspect-ratio: 4 / 5;
+}
+
+.landing-solon-retrato-marco::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 28%;
+  background: linear-gradient(180deg, rgba(6, 13, 25, 0) 0%, #060d19 100%);
+  pointer-events: none;
 }
 
 .landing-solon-retrato-img {
@@ -6052,9 +6088,10 @@ html[data-reduced-motion="true"] .primer-ingreso-museo-marco,
 }
 
 .landing-solon-retrato-pie {
-  margin-top: 0.85rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid rgba(224, 179, 84, 0.2);
+  margin: 0;
+  padding: 0.9rem 1.1rem;
+  background: #081223;
+  border-top: 1px solid #1e3557;
   color: #e8c16a;
   font-size: 0.82rem;
   line-height: 1.45;
@@ -6079,7 +6116,7 @@ html[data-reduced-motion="true"] .primer-ingreso-museo-marco,
 
 .landing-solon-titulo {
   margin: 0;
-  color: var(--tx, #f4f6f9);
+  color: #f4f6f9;
   font-size: clamp(1.55rem, 3vw, 2.25rem);
   line-height: 1.16;
   letter-spacing: -0.02em;
@@ -6088,7 +6125,7 @@ html[data-reduced-motion="true"] .primer-ingreso-museo-marco,
 .landing-solon-intro {
   margin: 0;
   max-width: 64ch;
-  color: var(--mu, #cbd5e1);
+  color: #cbd5e1;
   font-size: clamp(0.98rem, 1.3vw, 1.06rem);
   line-height: 1.7;
 }
@@ -6096,9 +6133,10 @@ html[data-reduced-motion="true"] .primer-ingreso-museo-marco,
 .landing-solon-cita {
   margin: 0.25rem 0 0;
   padding: 1rem 1.25rem;
+  border: 1px solid #1e3557;
   border-left: 3px solid #e0b354;
   border-radius: 0 var(--radius-m, 12px) var(--radius-m, 12px) 0;
-  background: #0d1b2e;
+  background: #0e1c33;
 }
 
 .landing-solon-cita-texto {
@@ -6127,8 +6165,8 @@ html[data-reduced-motion="true"] .primer-ingreso-museo-marco,
   min-width: 0;
   padding: 1.05rem 1.1rem;
   border-radius: var(--radius-m, 12px);
-  background: #0b1628;
-  border: 1px solid rgba(224, 179, 84, 0.22);
+  background: #0e1c33;
+  border: 1px solid #1e3557;
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
@@ -6143,7 +6181,7 @@ html[data-reduced-motion="true"] .primer-ingreso-museo-marco,
 
 .landing-solon-hito-titulo {
   margin: 0;
-  color: var(--tx, #f4f6f9);
+  color: #f4f6f9;
   font-size: 1rem;
   font-weight: 700;
   line-height: 1.35;
@@ -6151,75 +6189,84 @@ html[data-reduced-motion="true"] .primer-ingreso-museo-marco,
 
 .landing-solon-hito-desc {
   margin: 0;
-  color: var(--mu, #cbd5e1);
+  color: #cbd5e1;
   font-size: 0.9rem;
   line-height: 1.55;
   overflow-wrap: break-word;
 }
 
 /* Tema claro (Marmol Pentelico) */
-html[data-theme="light"] .landing-solon-retrato,
-:root[data-theme="light"] .landing-solon-retrato {
+:root[data-theme="light"] .landing-solon-panel {
   background: #ffffff;
-  border-color: rgba(138, 97, 18, 0.28);
-  box-shadow: 0 16px 36px rgba(15, 23, 42, 0.08);
+  border-color: #d8e1eb;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.08);
 }
 
-html[data-theme="light"] .landing-solon-retrato-marco,
+:root[data-theme="light"] .landing-solon-panel::before {
+  background: linear-gradient(90deg, #b8892b 0%, #1b5e8a 60%, #d8e1eb 100%);
+}
+
+:root[data-theme="light"] .landing-solon-retrato {
+  background: #f4f6f9;
+  border-color: #d8e1eb;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.06);
+}
+
 :root[data-theme="light"] .landing-solon-retrato-marco {
-  background: #f8fafc;
-  border-color: rgba(138, 97, 18, 0.22);
+  background: #f4f6f9;
 }
 
-html[data-theme="light"] .landing-solon-retrato-pie,
+:root[data-theme="light"] .landing-solon-retrato-marco::after {
+  background: linear-gradient(180deg, rgba(244, 246, 249, 0) 0%, #f4f6f9 100%);
+}
+
 :root[data-theme="light"] .landing-solon-retrato-pie {
-  border-top-color: rgba(138, 97, 18, 0.2);
-  color: #8a6112;
+  background: #ffffff;
+  border-top-color: #d8e1eb;
+  color: #0f2942;
 }
 
-html[data-theme="light"] .landing-solon-eyebrow,
 :root[data-theme="light"] .landing-solon-eyebrow,
-html[data-theme="light"] .landing-solon-hito-numero,
 :root[data-theme="light"] .landing-solon-hito-numero,
-html[data-theme="light"] .landing-solon-cita-autor,
 :root[data-theme="light"] .landing-solon-cita-autor {
   color: #8a6112;
 }
 
-html[data-theme="light"] .landing-solon-cita,
-:root[data-theme="light"] .landing-solon-cita {
-  background: #f8fafc;
-  border-left-color: #b68b2e;
-}
-
-html[data-theme="light"] .landing-solon-cita-texto,
+:root[data-theme="light"] .landing-solon-titulo,
+:root[data-theme="light"] .landing-solon-hito-titulo,
 :root[data-theme="light"] .landing-solon-cita-texto {
-  color: #0f172a;
+  color: #0f2942;
 }
 
-html[data-theme="light"] .landing-solon-hito-card,
-:root[data-theme="light"] .landing-solon-hito-card {
-  background: #ffffff;
-  border-color: rgba(15, 41, 66, 0.14);
-}
-
-html[data-theme="light"] .landing-solon-intro,
 :root[data-theme="light"] .landing-solon-intro,
-html[data-theme="light"] .landing-solon-hito-desc,
 :root[data-theme="light"] .landing-solon-hito-desc {
   color: #334155;
 }
 
+:root[data-theme="light"] .landing-solon-cita {
+  background: #f8fafc;
+  border-color: #d8e1eb;
+  border-left-color: #b8892b;
+}
+
+:root[data-theme="light"] .landing-solon-hito-card {
+  background: #f8fafc;
+  border-color: #d8e1eb;
+}
+
 /* Daltonismo / contraste reforzado */
-html[data-daltonismo]:not([data-daltonismo="none"]) .landing-solon-retrato,
-:root[data-daltonismo]:not([data-daltonismo="none"]) .landing-solon-retrato,
-html[data-daltonismo]:not([data-daltonismo="none"]) .landing-solon-hito-card,
-:root[data-daltonismo]:not([data-daltonismo="none"]) .landing-solon-hito-card {
+html[data-daltonismo]:not([data-daltonismo="ninguno"]) .landing-solon-panel,
+:root[data-daltonismo]:not([data-daltonismo="ninguno"]) .landing-solon-panel,
+html[data-daltonismo]:not([data-daltonismo="ninguno"]) .landing-solon-retrato,
+:root[data-daltonismo]:not([data-daltonismo="ninguno"]) .landing-solon-retrato,
+html[data-daltonismo]:not([data-daltonismo="ninguno"]) .landing-solon-hito-card,
+:root[data-daltonismo]:not([data-daltonismo="ninguno"]) .landing-solon-hito-card {
   border-width: 2px;
 }
 
-html[data-daltonismo]:not([data-daltonismo="none"]) .landing-solon-cita,
-:root[data-daltonismo]:not([data-daltonismo="none"]) .landing-solon-cita {
+html[data-daltonismo]:not([data-daltonismo="ninguno"]) .landing-solon-cita,
+:root[data-daltonismo]:not([data-daltonismo="ninguno"]) .landing-solon-cita {
+  border-width: 2px;
   border-left-width: 4px;
 }
 
@@ -6245,8 +6292,9 @@ html[data-daltonismo]:not([data-daltonismo="none"]) .landing-solon-cita,
     padding-bottom: 2.25rem;
   }
 
-  .landing-solon-retrato {
-    padding: 0.75rem;
+  .landing-solon-panel {
+    padding: 1.15rem;
+    border-radius: 16px;
   }
 
   .landing-solon-cita {
