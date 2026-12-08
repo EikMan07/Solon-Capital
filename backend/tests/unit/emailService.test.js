@@ -197,12 +197,14 @@ describe('emailService — Brevo API v3 principal y respaldo Resend sin PII ni s
     expect(logsSerializados).not.toContain(brevoKeyPrueba);
   });
 
-  test('Los cuatro correos usan usted formal, bienvenida unisex, ordinal N.º y boton Oro Atico de alto contraste', async () => {
-    process.env.BREVO_API_KEY = 'xkeysib-prueba-tono';
+  test('Las cuatro plantillas usan Marca v3, usted formal, preheader, escape HTML, cero SVG/emojis y cero PII', async () => {
+    process.env.BREVO_API_KEY = 'xkeysib-prueba-marca-v3';
     process.env.BREVO_SENDER_EMAIL = 'notificaciones@solon.test';
     process.env.RESEND_API_KEY = '';
     process.env.EMAIL_API_KEY = '';
+    process.env.FRONTEND_URL = 'https://app.solon.test/';
 
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const enviados = [];
     global.fetch = jest.fn(async (_url, opciones) => {
       enviados.push(JSON.parse(opciones.body));
@@ -213,33 +215,112 @@ describe('emailService — Brevo API v3 principal y respaldo Resend sin PII ni s
       };
     });
 
-    await emailService.enviarCorreoBienvenida('u@solon.test', 'Camila');
-    await emailService.enviarCorreoConfirmacionBaja('u@solon.test', 'Camila');
-    await emailService.enviarAlertaCambiaria('u@solon.test', 'Camila', {
-      fecha: '2026-12-07',
+    await emailService.enviarCorreoBienvenida('u1@solon.test', '<script>alert(1)</script> Sofía');
+    await emailService.enviarCorreoConfirmacionBaja('u2@solon.test', '<img src=x onerror=1>', {
+      solicitudId: '<99>',
+      fecha: '2026-12-08 <script>',
+    });
+    await emailService.enviarAlertaCambiaria('u3@solon.test', 'Andrea', {
+      fecha: '2026-12-08 <tag>',
       compra_usd: 503.1,
       venta_usd: 510.85,
       variacion_pct: 1.5,
     });
     await emailService.enviarCorreoRecuperacionPassword({
-      para: 'u@solon.test',
+      para: 'u4@solon.test',
       nombre: 'Camila',
-      enlaceRecuperacion: 'https://solon.test/restablecer-password?token=abc',
+      enlaceRecuperacion: 'https://app.solon.test/restablecer-password?token=abc&ref="x"',
     });
 
     expect(enviados).toHaveLength(4);
-    expect(enviados[0].subject).toBe('Su cuenta en Solón Capital está lista');
-    expect(enviados[3].subject).toBe('Restablecer contraseña - Solón Capital');
+    expect(warnSpy).not.toHaveBeenCalled();
 
+    // Asuntos y categorias esperados
+    expect(enviados[0].subject).toBe('Su cuenta en Solón Capital está lista');
+    expect(enviados[1].subject).toBe('Confirmación de eliminación de cuenta en Solón Capital');
+    expect(enviados[2].subject).toBe('Alerta de variación cambiaria BCCR en Solón Capital');
+    expect(enviados[3].subject).toBe('Restablecer contraseña en Solón Capital');
+
+    // Validacion comun de Marca v3 en todas las plantillas
     for (const correo of enviados) {
       const cuerpo = `${correo.subject} ${correo.htmlContent}`;
+      expect(correo.htmlContent).toContain('role="presentation"');
+      expect(correo.htmlContent).toContain('SOLÓN CAPITAL');
+      expect(correo.htmlContent).toContain('#0F2942');
+      expect(correo.htmlContent).toContain('#E0B354');
+      expect(correo.htmlContent).toMatch(/>\s*SC\s*</);
+      expect(correo.htmlContent).toContain('display: none; max-height: 0;');
+      expect(correo.htmlContent).toContain('https://app.solon.test');
+      expect(correo.htmlContent).toContain('Ley N.º 8968 de la República de Costa Rica');
+
+      expect(cuerpo).not.toMatch(/<svg\b/i);
+      expect(cuerpo).not.toMatch(/<img\b/i);
+      expect(cuerpo).not.toMatch(/backdrop-filter/i);
+      expect(cuerpo).not.toMatch(/#10b981|#059669|#047857|#34d399/i);
+      expect(cuerpo).not.toMatch(/\p{Extended_Pictographic}/u);
       expect(cuerpo).not.toMatch(/Bienvenid[oa]/i);
       expect(cuerpo).not.toMatch(/\b(tu|tus|posees|recibes|solicitaste|puedes|te recomendamos|Restablece tu)\b/i);
       expect(cuerpo).not.toContain('N.°');
+      expect(correo.htmlContent).not.toContain('<script>');
     }
 
-    expect(enviados[0].htmlContent).toContain('Ley N.º 8968');
-    expect(enviados[1].htmlContent).toContain('Ley N.º 8968');
-    expect(enviados[3].htmlContent).toContain('background-color: #E0B354; color: #07111F;');
+    // 1. Bienvenida: 3 pasos, CTA Oro Atico y escape HTML
+    expect(enviados[0].htmlContent).toContain('ALTA DE CUENTA');
+    expect(enviados[0].htmlContent).toContain('01');
+    expect(enviados[0].htmlContent).toContain('02');
+    expect(enviados[0].htmlContent).toContain('03');
+    expect(enviados[0].htmlContent).toContain('Ingresar a mi panel');
+    expect(enviados[0].htmlContent).toContain('https://app.solon.test/panel');
+    expect(enviados[0].htmlContent).toContain('&lt;script&gt;alert(1)&lt;/script&gt; Sofía');
+
+    // 2. Baja: resumen cumplimiento Ley N.º 8968, campos opcionales escapados y escape en nombre
+    expect(enviados[1].htmlContent).toContain('COMPROBANTE LEY N.º 8968');
+    expect(enviados[1].htmlContent).toContain('Eliminación definitiva completada');
+    expect(enviados[1].htmlContent).toContain('&lt;img src=x onerror=1&gt;');
+    expect(enviados[1].htmlContent).toContain('#&lt;99&gt;');
+    expect(enviados[1].htmlContent).toContain('2026-12-08 &lt;script&gt;');
+
+    // 3. Alerta cambiaria: 2 decimales fijos, fecha escapada y CTA
+    expect(enviados[2].htmlContent).toContain('MONITOREO BCCR');
+    expect(enviados[2].htmlContent).toContain('503.10 CRC');
+    expect(enviados[2].htmlContent).toContain('510.85 CRC');
+    expect(enviados[2].htmlContent).toContain('1.50%');
+    expect(enviados[2].htmlContent).toContain('2026-12-08 &lt;tag&gt;');
+    expect(enviados[2].htmlContent).toContain('Revisar mi panel');
+
+    // 4. Recuperacion: boton Oro Atico, vigencia 30 minutos y enlace escapado
+    expect(enviados[3].htmlContent).toContain('SEGURIDAD DE ACCESO');
+    expect(enviados[3].htmlContent).toContain('background-color: #E0B354');
+    expect(enviados[3].htmlContent).toContain('color: #07111F');
+    expect(enviados[3].htmlContent).toContain('Definir nueva contraseña');
+    expect(enviados[3].htmlContent).toContain('30 minutos');
+    expect(enviados[3].htmlContent).toContain('&amp;ref=&quot;x&quot;');
+  });
+
+  test('enviarCorreoConfirmacionBaja acepta saludo neutro sin nombre y resuelve URL desde CORS_ORIGIN o respaldo', async () => {
+    process.env.BREVO_API_KEY = 'xkeysib-prueba-urls';
+    process.env.BREVO_SENDER_EMAIL = 'notificaciones@solon.test';
+    process.env.RESEND_API_KEY = '';
+    process.env.EMAIL_API_KEY = '';
+    process.env.FRONTEND_URL = '';
+    process.env.CORS_ORIGIN = 'https://cors.solon.test/,https://otro.solon.test';
+
+    const enviados = [];
+    global.fetch = jest.fn(async (_url, opciones) => {
+      enviados.push(JSON.parse(opciones.body));
+      return {
+        ok: true,
+        status: 201,
+        json: async () => ({ messageId: '<msg-cors@solon.test>' }),
+      };
+    });
+
+    await emailService.enviarCorreoConfirmacionBaja('baja@solon.test', '');
+    expect(enviados[0].htmlContent).toContain('Hola:');
+    expect(enviados[0].htmlContent).toContain('https://cors.solon.test');
+
+    process.env.CORS_ORIGIN = 'url-invalida';
+    await emailService.enviarCorreoBienvenida('respaldo@solon.test', '');
+    expect(enviados[1].htmlContent).toContain('https://solon-capital.vercel.app/panel');
   });
 });

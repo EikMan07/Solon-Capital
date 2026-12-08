@@ -139,14 +139,15 @@ describe('QA Bloque 1 - Regresiones de formato, RAG, tasa escalonada y correos R
 
       expect(llamadas[0].body.subject).toBe('Su cuenta en Solón Capital está lista');
       expect(llamadas[0].body.html).toContain('<html lang="es">');
+      expect(llamadas[0].body.html).toContain('SOLÓN CAPITAL');
 
-      expect(llamadas[1].body.subject).toBe('Alerta de variación cambiaria BCCR - Solón Capital');
+      expect(llamadas[1].body.subject).toBe('Alerta de variación cambiaria BCCR en Solón Capital');
       expect(llamadas[1].body.html).toContain('440.90 CRC');
       expect(llamadas[1].body.html).toContain('445.95 CRC');
       expect(llamadas[1].body.html).toContain('variación');
       expect(llamadas[1].body.html).toContain('dólares');
 
-      expect(llamadas[2].body.subject).toBe('Confirmación de baja definitiva - Solón Capital');
+      expect(llamadas[2].body.subject).toBe('Confirmación de eliminación de cuenta en Solón Capital');
       expect(llamadas[2].body.html).toContain('eliminación');
       expect(llamadas[2].body.html).toContain('supresión');
     } finally {
