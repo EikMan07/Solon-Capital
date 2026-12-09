@@ -85,7 +85,7 @@ describe('DtiBadge y FormularioConfirmacionEscaneo', () => {
     const alerta = await screen.findByRole('alert');
     expect(alerta).toHaveTextContent('Cuota inferior al capital financiado');
 
-    const btnRecalcular = screen.getByRole('button', { name: 'Recalcular cuota coherente' });
+    const btnRecalcular = screen.getByRole('button', { name: 'Ajustar cuota a ₡47,913.47' });
     await user.click(btnRecalcular);
 
     await waitFor(() => {
@@ -169,6 +169,7 @@ describe('DtiBadge y FormularioConfirmacionEscaneo', () => {
     await user.clear(inputPrima);
     await user.type(inputPrima, '50000');
     await user.type(inputCuota, '70000');
+    await user.clear(inputPlazo);
     await user.type(inputPlazo, '20');
 
     const vistaPrevia = await screen.findByRole('status');
@@ -278,6 +279,7 @@ describe('DtiBadge y FormularioConfirmacionEscaneo', () => {
     await user.clear(inputPrima);
     await user.type(inputPrima, '50000');
     await user.type(inputPlazo, '20');
+    await user.clear(inputCuota);
     await user.type(inputCuota, '70000');
 
     const vistaOrden2 = await screen.findByRole('status');
@@ -309,5 +311,73 @@ describe('DtiBadge y FormularioConfirmacionEscaneo', () => {
 
     await user.selectOptions(selectMoneda, 'USD');
     expect(vistaCero).toHaveTextContent('US$300,000.00');
+  });
+
+  test('Autocalculo bidireccional editable Cuota <-> Plazo (49,000 / 5,000) y doble boton ante incoherencia', async () => {
+    const user = userEvent.setup();
+
+    render(
+      <PreferencesProvider>
+        <FormularioConfirmacionEscaneo
+          datosIniciales={{ moneda: 'CRC', prima: 0 }}
+          versionExtraccion={10}
+          onCalcular={vi.fn()}
+        />
+      </PreferencesProvider>
+    );
+
+    const inputPrecio = document.getElementById('conf-precio');
+    const inputPrima = document.getElementById('conf-prima');
+    const inputCuota = document.getElementById('conf-cuota');
+    const inputPlazo = document.getElementById('conf-plazo');
+
+    // 1. Digitar contado 49,000, prima 5,000 y cuota 5,000 -> autocompleta plazo = 9 meses
+    await user.type(inputPrecio, '49000');
+    await user.clear(inputPrima);
+    await user.type(inputPrima, '5000');
+    await user.type(inputCuota, '5000');
+
+    await waitFor(() => {
+      expect(inputPlazo).toHaveValue('9');
+    });
+    expect(screen.getByText('Plazo sugerido automáticamente según su cuota')).toBeInTheDocument();
+
+    // 2. Borrar cuota y digitar plazo 8 meses -> autocompleta cuota = 5,500
+    await user.clear(inputCuota);
+    await user.clear(inputPlazo);
+    await user.type(inputPlazo, '8');
+
+    await waitFor(() => {
+      expect(inputCuota).toHaveValue('5,500');
+    });
+    expect(screen.getByText('Cuota sugerida automáticamente según su plazo')).toBeInTheDocument();
+
+    // 3. Forzar cuota 5,000 y plazo 2 meses -> muestra ambos botones de correccion
+    await user.clear(inputCuota);
+    await user.type(inputCuota, '5000');
+    await user.clear(inputPlazo);
+    await user.type(inputPlazo, '2');
+
+    const alerta = await screen.findByRole('alert');
+    expect(alerta).toHaveTextContent('Cuota inferior al capital financiado');
+    const btnAjustarPlazo = screen.getByRole('button', { name: 'Ajustar plazo a 9 meses' });
+    const btnAjustarCuota = screen.getByRole('button', { name: 'Ajustar cuota a ₡22,000.00' });
+
+    await user.click(btnAjustarPlazo);
+    await waitFor(() => {
+      expect(inputPlazo).toHaveValue('9');
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    // Re-forzar incoherencia y probar segundo boton (Ajustar cuota a ₡22,000.00)
+    await user.clear(inputPlazo);
+    await user.type(inputPlazo, '2');
+    await screen.findByRole('alert');
+    await user.click(screen.getByRole('button', { name: 'Ajustar cuota a ₡22,000.00' }));
+
+    await waitFor(() => {
+      expect(inputCuota).toHaveValue('22,000');
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
   });
 });

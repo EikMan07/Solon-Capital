@@ -160,3 +160,68 @@ export function verificarCoherenciaCuota({
     numeroCuotas,
   };
 }
+
+export function calcularPlazoPorCuota({
+  montoFinanciar,
+  cuota,
+  periodicidad = 'mensual',
+  tasaAnualNominal = 0,
+}) {
+  const principal = Number(montoFinanciar);
+  const cuotaVal = Number(cuota);
+  const tasa =
+    tasaAnualNominal !== null &&
+    tasaAnualNominal !== undefined &&
+    tasaAnualNominal !== '' &&
+    Number.isFinite(Number(tasaAnualNominal)) &&
+    Number(tasaAnualNominal) >= 0
+      ? Number(tasaAnualNominal)
+      : 0;
+
+  if (!Number.isFinite(principal) || principal <= 0 || !Number.isFinite(cuotaVal) || cuotaVal <= 0) {
+    return { valido: false, motivo: 'datos_incompletos' };
+  }
+
+  const cuotasPorAnio = obtenerCuotasPorAnio(periodicidad);
+  let numeroCuotas;
+
+  if (tasa <= 0) {
+    numeroCuotas = Math.max(1, Math.ceil(principal / cuotaVal));
+  } else {
+    const r = tasa / 100 / cuotasPorAnio;
+    const interesPeriodico = principal * r;
+    if (cuotaVal <= interesPeriodico) {
+      return {
+        valido: false,
+        motivo: 'cuota_menor_interes',
+        cuotaMinimaInteres: Number(interesPeriodico.toFixed(2)),
+      };
+    }
+    const factor = 1 - interesPeriodico / cuotaVal;
+    if (factor <= 0) {
+      return {
+        valido: false,
+        motivo: 'cuota_menor_interes',
+        cuotaMinimaInteres: Number(interesPeriodico.toFixed(2)),
+      };
+    }
+    numeroCuotas = Math.max(1, Math.ceil(-Math.log(factor) / Math.log(1 + r)));
+  }
+
+  const plazoMeses = Math.max(1, Math.ceil((numeroCuotas * 12) / cuotasPorAnio));
+  if (plazoMeses > 480) {
+    return {
+      valido: false,
+      motivo: 'excede_plazo_maximo',
+      plazoCalculado: plazoMeses,
+    };
+  }
+
+  return {
+    valido: true,
+    plazoMeses,
+    numeroCuotas,
+    tasaAnualUsada: tasa,
+    totalEstimado: Number((cuotaVal * numeroCuotas).toFixed(2)),
+  };
+}

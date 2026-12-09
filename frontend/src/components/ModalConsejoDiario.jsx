@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   Briefcase,
+  Calculator,
   ClipboardCheck,
   Compass,
   Landmark,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react';
 import ModalAerospaceShell from './ModalAerospaceShell';
 import { obtenerBienvenidaPorIndice } from '../constants/consejosDiarios';
+import { construirEjemploConsejo } from '../utils/ejemploConsejoDiario';
 import { formatearFecha } from '../utils/formatters';
 
 const ICONOS_CATEGORIA = Object.freeze({
@@ -67,6 +69,14 @@ export default function ModalConsejoDiario({
   useEffect(() => {
     setNoMostrarMas(false);
   }, [visible, indiceSeguro, esVistaBienvenida, bienvenidaResuelta?.indice]);
+
+  const ejemploPersonalizado = useMemo(
+    () =>
+      esVistaBienvenida || !consejo
+        ? null
+        : construirEjemploConsejo({ consejoDiario: consejo, t }),
+    [esVistaBienvenida, consejo, t]
+  );
 
   const categoriaClave = consejo?.categoria || 'solon';
   const IconoEditorial = esVistaBienvenida
@@ -183,6 +193,16 @@ export default function ModalConsejoDiario({
             <blockquote id={descId} className="modal-consejo-mensaje">
               {consejo ? traducirSeguro(t, consejo.claveMensaje) : ''}
             </blockquote>
+
+            {ejemploPersonalizado && (
+              <div className="consejo-ejemplo-box" data-propio={ejemploPersonalizado.esConDatosPropios ? 'true' : 'false'}>
+                <div className="consejo-ejemplo-head">
+                  <Calculator size={15} aria-hidden="true" />
+                  <span>{ejemploPersonalizado.titulo}</span>
+                </div>
+                <p className="consejo-ejemplo-texto tabular-nums">{ejemploPersonalizado.texto}</p>
+              </div>
+            )}
 
             <div className="modal-consejo-accion-box">
               <div className="modal-consejo-accion-titulo">

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   calcularCuotaPorPlazo,
   calcularNumeroCuotas,
+  calcularPlazoPorCuota,
   despejarTasaAnualImplicita,
   obtenerCuotasPorAnio,
   verificarCoherenciaCuota,
@@ -106,5 +107,64 @@ describe('calculoCuotaCliente.js - paridad determinista', () => {
       periodicidad: 'mensual',
     });
     expect(coherente.valida).toBe(true);
+  });
+
+  test('calcularPlazoPorCuota sugiere plazo exacto y valida limites e interes minimo', () => {
+    // Ejemplo docente: 49,000 - 5,000 = 44,000; cuota 5,000 -> 9 meses; plazo 8m -> 5,500
+    const resPlazo = calcularPlazoPorCuota({
+      montoFinanciar: 44000,
+      cuota: 5000,
+      periodicidad: 'mensual',
+      tasaAnualNominal: 0,
+    });
+    expect(resPlazo).toEqual({
+      valido: true,
+      plazoMeses: 9,
+      numeroCuotas: 9,
+      tasaAnualUsada: 0,
+      totalEstimado: 45000,
+    });
+
+    const resCuota8 = calcularCuotaPorPlazo({
+      montoFinanciado: 44000,
+      tasaAnualNominal: 0,
+      plazoMeses: 8,
+      periodicidad: 'mensual',
+    });
+    expect(resCuota8.cuota).toBe(5500);
+
+    // Con tasa positiva real: 400,000 con 41.0929% y cuota 19,500 -> 36 meses
+    const resTasaPos = calcularPlazoPorCuota({
+      montoFinanciar: 400000,
+      cuota: 19500,
+      periodicidad: 'mensual',
+      tasaAnualNominal: 41.0929,
+    });
+    expect(resTasaPos.valido).toBe(true);
+    expect(resTasaPos.plazoMeses).toBe(36);
+
+    // Cuota menor al interes periodico
+    const resMenorInteres = calcularPlazoPorCuota({
+      montoFinanciar: 400000,
+      cuota: 10000,
+      periodicidad: 'mensual',
+      tasaAnualNominal: 36,
+    });
+    expect(resMenorInteres.valido).toBe(false);
+    expect(resMenorInteres.motivo).toBe('cuota_menor_interes');
+    expect(resMenorInteres.cuotaMinimaInteres).toBe(12000);
+
+    // Supera tope de 480 meses
+    const resMax = calcularPlazoPorCuota({
+      montoFinanciar: 1000000,
+      cuota: 1000,
+      periodicidad: 'mensual',
+      tasaAnualNominal: 0,
+    });
+    expect(resMax.valido).toBe(false);
+    expect(resMax.motivo).toBe('excede_plazo_maximo');
+    expect(resMax.plazoCalculado).toBe(1000);
+
+    expect(calcularPlazoPorCuota({ montoFinanciar: 0, cuota: 5000 }).motivo).toBe('datos_incompletos');
   });
 });

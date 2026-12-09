@@ -412,6 +412,8 @@ export function PreferencesProvider({ children }) {
       es_bienvenida: Boolean(consejoDiario?.es_bienvenida),
       bienvenida_indice: bienvenidaActiva?.indice ?? 0,
       rol_contexto: rolResuelto,
+      estado_contexto: consejoDiario?.estado_contexto || definicion?.estado || null,
+      ejemplo_datos: consejoDiario?.ejemplo_datos ?? null,
     };
   }, [autenticado, consejoDiario, modoManualConsejo, usuario?.rol, bienvenidaActiva]);
 

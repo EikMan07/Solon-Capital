@@ -4945,6 +4945,52 @@ html:not([data-daltonismo="ninguno"]) .btn-accion-analisis-eliminar {
   border: 1px solid #243C5E;
 }
 
+.consejo-ejemplo-box {
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-s);
+  background-color: #0E1C33;
+  border: 1px solid #1E3557;
+  border-left: 3px solid #38BDF8;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+:root[data-theme="light"] .consejo-ejemplo-box {
+  background-color: #F8FAFC;
+  border-color: #D8E1EB;
+  border-left-color: #1B5E8A;
+}
+
+.consejo-ejemplo-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #38BDF8;
+}
+
+:root[data-theme="light"] .consejo-ejemplo-head {
+  color: #1B5E8A;
+}
+
+.consejo-ejemplo-texto {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: #F4F6F9;
+}
+
+:root[data-theme="light"] .consejo-ejemplo-texto {
+  color: #0F2942;
+}
+
+html:not([data-daltonismo="ninguno"]) .consejo-ejemplo-box {
+  border-width: 2px;
+  border-left-width: 4px;
+}
+
 :root[data-theme="light"] .modal-consejo-accion-box {
   background-color: #EFF5FB;
   border-color: #CBD5E1;

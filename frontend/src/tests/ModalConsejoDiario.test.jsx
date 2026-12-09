@@ -584,4 +584,128 @@ describe('ModalConsejoDiario contextual, TarjetaRecordatorioConsejo y catalogo m
     expect(screen.getByText('Rol asignado')).toBeInTheDocument();
     expect(screen.getAllByText('Asesor financiero').length).toBeGreaterThanOrEqual(2);
   });
+
+  test('ModalConsejoDiario muestra Ejemplo con sus números para deudor con finanzas, ilustrativo sin perfil y rol operativo en es y en', async () => {
+    const consejoBaseSaludable = obtenerConsejoDiarioPorIndice(13, 'deudor');
+    const consejoConDatosDeudor = {
+      ...consejoBaseSaludable,
+      rol_contexto: 'deudor',
+      estado_contexto: 'deudor_saludable',
+      ejemplo_datos: {
+        moneda: 'CRC',
+        tiene_perfil_financiero: true,
+        ingreso_neto: 950000,
+        gastos_esenciales: 250000,
+        cuotas_vigentes: 120000,
+        limite_saludable_25: 237500,
+        margen_seguro_25: 117500,
+        exceso_sobre_25: 0,
+        excedente_libre: 580000,
+        porcentaje_comprometido: 12.6,
+        deudas_activas_count: 2,
+        cuotas_otra_moneda: 0,
+        otra_moneda: 'USD',
+        impacto_subida_tc_20: 0,
+      },
+    };
+
+    const { rerender } = render(
+      <ModalConsejoDiario
+        abierto
+        consejo={consejoConDatosDeudor}
+        fechaHoy="2026-12-08"
+        locale="es-CR"
+        onCerrar={vi.fn()}
+        soloLecturaManual
+        mostrarAutomatico
+        t={(clave) => traducir('es', clave)}
+      />
+    );
+
+    expect(screen.getByText('Ejemplo con sus números')).toBeInTheDocument();
+    expect(screen.getByText(/₡950,000\.00/)).toBeInTheDocument();
+    expect(screen.getByText(/₡237,500\.00/)).toBeInTheDocument();
+    expect(screen.getByText(/₡120,000\.00/)).toBeInTheDocument();
+    expect(screen.getByText(/₡117,500\.00/)).toBeInTheDocument();
+
+    // Version en ingles con los mismos numeros
+    rerender(
+      <ModalConsejoDiario
+        abierto
+        consejo={consejoConDatosDeudor}
+        fechaHoy="2026-12-08"
+        locale="en-US"
+        onCerrar={vi.fn()}
+        soloLecturaManual
+        mostrarAutomatico
+        t={(clave) => traducir('en', clave)}
+      />
+    );
+    expect(screen.getByText('Example with your numbers')).toBeInTheDocument();
+    expect(screen.getByText(/With your net income of ₡950,000\.00/)).toBeInTheDocument();
+
+    // Deudor sin perfil configurado -> ejemplo ilustrativo
+    rerender(
+      <ModalConsejoDiario
+        abierto
+        consejo={{
+          ...obtenerConsejoDiarioPorIndice(0, 'deudor'),
+          rol_contexto: 'deudor',
+          estado_contexto: 'deudor_sin_perfil',
+          ejemplo_datos: { moneda: 'CRC', tiene_perfil_financiero: false },
+        }}
+        fechaHoy="2026-12-08"
+        locale="es-CR"
+        onCerrar={vi.fn()}
+        soloLecturaManual
+        mostrarAutomatico
+        t={(clave) => traducir('es', clave)}
+      />
+    );
+    expect(screen.getByText('Ejemplo ilustrativo')).toBeInTheDocument();
+    expect(screen.getByText(/₡800,000\.00/)).toBeInTheDocument();
+    expect(screen.getByText(/₡200,000\.00/)).toBeInTheDocument();
+
+    // Rol operativo: administrador en ingles y asesor en espanol
+    rerender(
+      <ModalConsejoDiario
+        abierto
+        consejo={{
+          ...obtenerConsejoDiarioPorIndice(22, 'asesor_financiero'),
+          rol_contexto: 'asesor_financiero',
+          estado_contexto: 'asesor_pendientes',
+          ejemplo_datos: { casos_pendientes: 2, casos_activos: 3, casos_totales: 9 },
+        }}
+        fechaHoy="2026-12-08"
+        locale="es-CR"
+        onCerrar={vi.fn()}
+        soloLecturaManual
+        mostrarAutomatico
+        t={(clave) => traducir('es', clave)}
+      />
+    );
+    expect(screen.getByText('Ejemplo aplicado a su panel')).toBeInTheDocument();
+    expect(screen.getByText(/2 casos pendientes/)).toBeInTheDocument();
+    expect(screen.getByText(/3 expedientes activos/)).toBeInTheDocument();
+
+    rerender(
+      <ModalConsejoDiario
+        abierto
+        consejo={{
+          ...obtenerConsejoDiarioPorIndice(44, 'administrador'),
+          rol_contexto: 'administrador',
+          estado_contexto: 'admin_operacion_estable',
+          ejemplo_datos: { venta_usd: 512.4, compra_usd: 504.1, usuarios_activos: 18, analisis_totales: 41 },
+        }}
+        fechaHoy="2026-12-08"
+        locale="en-US"
+        onCerrar={vi.fn()}
+        soloLecturaManual
+        mostrarAutomatico
+        t={(clave) => traducir('en', clave)}
+      />
+    );
+    expect(screen.getByText('Example from your workspace')).toBeInTheDocument();
+    expect(screen.getByText(/₡512\.40 sell/)).toBeInTheDocument();
+  });
 });

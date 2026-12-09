@@ -6,6 +6,7 @@ import { usePreferencesOpcional } from '../hooks/usePreferences';
 import {
   calcularCuotaPorPlazo,
   calcularNumeroCuotas,
+  calcularPlazoPorCuota,
   despejarTasaAnualImplicita,
   verificarCoherenciaCuota,
 } from '../utils/calculoCuotaCliente';
@@ -116,8 +117,10 @@ export default function FormularioConfirmacionEscaneo({
     iniciales.tiene_tasa_escalonada ? valorInicialNumero(iniciales.mes_inicio_escalonada, '') : ''
   );
   const [avisoRecalculo, setAvisoRecalculo] = useState(null);
+  const [campoAutocalculado, setCampoAutocalculado] = useState(null);
   const [errorForm, setErrorForm] = useState('');
 
+  const ultimoCampoPlanRef = useRef(null);
   const referenciaFinancieraRef = useRef({
     tasaAnualReferencia: null,
     plazoBase: null,
@@ -157,6 +160,8 @@ export default function FormularioConfirmacionEscaneo({
     setTasaEscalonadaAnual(tasaEscalonadaTxt);
     setMesInicioEscalonada(mesEscalonadaTxt);
     setAvisoRecalculo(null);
+    setCampoAutocalculado(null);
+    ultimoCampoPlanRef.current = null;
     setErrorForm('');
 
     const precioNum = parsearNumeroFormateado(precioTxt);
@@ -487,36 +492,284 @@ export default function FormularioConfirmacionEscaneo({
     }
   };
 
+  const sugerenciasCoherencia = useMemo(() => {
+    if (!coherenciaCuota || coherenciaCuota.valida) {
+      return null;
+    }
+    const precioNum = parsearNumeroFormateado(precioContado);
+    const primaNum = prima === '' ? 0 : parsearNumeroFormateado(prima);
+    const cuotaNum = parsearNumeroFormateado(cuota);
+    const plazoNum = parsearNumeroFormateado(plazoMeses);
+    if (
+      precioNum === null ||
+      precioNum <= 0 ||
+      primaNum === null ||
+      primaNum < 0 ||
+      primaNum >= precioNum
+    ) {
+      return null;
+    }
+
+    const montoFinanciar = Number((precioNum - primaNum).toFixed(2));
+    const tasaExplicita = parsearTasaExplicita(tasaAnualNominal);
+    const tasaGuardada = esTasaValida(referenciaFinancieraRef.current?.tasaAnualReferencia)
+      ? Number(referenciaFinancieraRef.current.tasaAnualReferencia)
+      : null;
+    const tasaObjetivo =
+      tasaExplicita !== null ? tasaExplicita : tasaGuardada !== null ? tasaGuardada : 0;
+
+    let plazoSugerido = null;
+    if (cuotaNum !== null && cuotaNum > 0) {
+      const resPlazo = calcularPlazoPorCuota({
+        montoFinanciar,
+        cuota: cuotaNum,
+        periodicidad,
+        tasaAnualNominal: tasaObjetivo,
+      });
+      if (resPlazo.valido) {
+        plazoSugerido = resPlazo.plazoMeses;
+      }
+    }
+
+    let cuotaSugerida = null;
+    if (plazoNum !== null && plazoNum >= 1) {
+      const resCuota = calcularCuotaPorPlazo({
+        montoFinanciado: montoFinanciar,
+        tasaAnualNominal: tasaObjetivo,
+        plazoMeses: plazoNum,
+        periodicidad,
+      });
+      if (resCuota && Number.isFinite(resCuota.cuota) && resCuota.cuota > 0) {
+        cuotaSugerida = resCuota.cuota;
+      }
+    }
+
+    return {
+      plazoSugerido,
+      cuotaSugerida,
+      tasaObjetivo,
+      tieneTasaPrevia: tasaExplicita !== null || tasaGuardada !== null,
+    };
+  }, [coherenciaCuota, precioContado, prima, cuota, plazoMeses, periodicidad, tasaAnualNominal]);
+
+  const calcularMontoFinanciarConValores = (precioTxt, primaTxt) => {
+    const precioNum = parsearNumeroFormateado(precioTxt);
+    const primaNum = primaTxt === '' ? 0 : parsearNumeroFormateado(primaTxt);
+    if (
+      precioNum === null ||
+      precioNum <= 0 ||
+      primaNum === null ||
+      primaNum < 0 ||
+      primaNum >= precioNum
+    ) {
+      return null;
+    }
+    return {
+      precioNum,
+      primaNum,
+      montoFinanciar: Number((precioNum - primaNum).toFixed(2)),
+    };
+  };
+
+  const sugerirPlazoDesdeCuota = ({
+    precioTxt = precioContado,
+    primaTxt = prima,
+    cuotaTxt = cuota,
+    perVal = periodicidad,
+    tasaTxt = tasaAnualNominal,
+    monedaVal = moneda,
+  }) => {
+    const fin = calcularMontoFinanciarConValores(precioTxt, primaTxt);
+    const cuotaNum = parsearNumeroFormateado(cuotaTxt);
+    if (!fin || cuotaNum === null || cuotaNum <= 0) {
+      return false;
+    }
+    const tasaExplicita = parsearTasaExplicita(tasaTxt);
+    const tasaUso = tasaExplicita !== null ? tasaExplicita : 0;
+    const resPlazo = calcularPlazoPorCuota({
+      montoFinanciar: fin.montoFinanciar,
+      cuota: cuotaNum,
+      periodicidad: perVal,
+      tasaAnualNominal: tasaUso,
+    });
+    if (!resPlazo.valido) {
+      return false;
+    }
+    setPlazoMeses(String(resPlazo.plazoMeses));
+    setCampoAutocalculado('plazo');
+    setAvisoRecalculo({
+      tipo: 'auto_plazo',
+      plazoNuevo: resPlazo.plazoMeses,
+      cuotaSugerida: cuotaNum,
+      moneda: normalizarMoneda(monedaVal),
+    });
+    return true;
+  };
+
+  const sugerirCuotaDesdePlazo = ({
+    precioTxt = precioContado,
+    primaTxt = prima,
+    plazoTxt = plazoMeses,
+    perVal = periodicidad,
+    tasaTxt = tasaAnualNominal,
+    monedaVal = moneda,
+  }) => {
+    const fin = calcularMontoFinanciarConValores(precioTxt, primaTxt);
+    const plazoNum = parsearNumeroFormateado(plazoTxt);
+    if (
+      !fin ||
+      plazoNum === null ||
+      !Number.isInteger(plazoNum) ||
+      plazoNum < 1 ||
+      plazoNum > 480
+    ) {
+      return false;
+    }
+    const tasaExplicita = parsearTasaExplicita(tasaTxt);
+    const tasaGuardada = esTasaValida(referenciaFinancieraRef.current?.tasaAnualReferencia)
+      ? Number(referenciaFinancieraRef.current.tasaAnualReferencia)
+      : null;
+    const tasaUso =
+      tasaExplicita !== null ? tasaExplicita : tasaGuardada !== null ? tasaGuardada : 0;
+    const resCuota = calcularCuotaPorPlazo({
+      montoFinanciado: fin.montoFinanciar,
+      tasaAnualNominal: tasaUso,
+      plazoMeses: plazoNum,
+      periodicidad: perVal,
+    });
+    if (!resCuota || !Number.isFinite(resCuota.cuota) || resCuota.cuota <= 0) {
+      return false;
+    }
+    setCuota(String(resCuota.cuota));
+    setCampoAutocalculado('cuota');
+    setAvisoRecalculo({
+      tipo: 'auto_cuota',
+      plazoNuevo: plazoNum,
+      cuotaSugerida: resCuota.cuota,
+      moneda: normalizarMoneda(monedaVal),
+    });
+    return true;
+  };
+
   const manejarCambioPrecio = (nuevoPrecio) => {
     setPrecioContado(nuevoPrecio);
+    if (campoAutocalculado === 'plazo' && cuota !== '') {
+      const aplicado = sugerirPlazoDesdeCuota({ precioTxt: nuevoPrecio });
+      if (!aplicado) setAvisoRecalculo(null);
+      return;
+    }
+    if (campoAutocalculado === 'cuota' && plazoMeses !== '') {
+      const aplicado = sugerirCuotaDesdePlazo({ precioTxt: nuevoPrecio });
+      if (!aplicado) setAvisoRecalculo(null);
+      return;
+    }
     setAvisoRecalculo(null);
     sincronizarReferenciaManual({ precioTxt: nuevoPrecio });
   };
 
   const manejarCambioPrima = (nuevaPrima) => {
     setPrima(nuevaPrima);
+    if (campoAutocalculado === 'plazo' && cuota !== '') {
+      const aplicado = sugerirPlazoDesdeCuota({ primaTxt: nuevaPrima });
+      if (!aplicado) setAvisoRecalculo(null);
+      return;
+    }
+    if (campoAutocalculado === 'cuota' && plazoMeses !== '') {
+      const aplicado = sugerirCuotaDesdePlazo({ primaTxt: nuevaPrima });
+      if (!aplicado) setAvisoRecalculo(null);
+      return;
+    }
     setAvisoRecalculo(null);
     sincronizarReferenciaManual({ primaTxt: nuevaPrima });
   };
 
   const manejarCambioCuota = (nuevaCuota) => {
+    ultimoCampoPlanRef.current = 'cuota';
     setCuota(nuevaCuota);
+
+    if (nuevaCuota === '') {
+      if (campoAutocalculado === 'plazo') {
+        setPlazoMeses('');
+        setCampoAutocalculado(null);
+      } else if (campoAutocalculado === 'cuota') {
+        setCampoAutocalculado(null);
+      }
+      setAvisoRecalculo(null);
+      return;
+    }
+
+    if (plazoMeses === '' || campoAutocalculado === 'plazo') {
+      const aplicado = sugerirPlazoDesdeCuota({ cuotaTxt: nuevaCuota });
+      if (!aplicado && campoAutocalculado === 'plazo') {
+        setPlazoMeses('');
+        setCampoAutocalculado(null);
+        setAvisoRecalculo(null);
+      } else if (!aplicado) {
+        setAvisoRecalculo(null);
+      }
+      return;
+    }
+
+    if (campoAutocalculado === 'cuota') {
+      setCampoAutocalculado(null);
+    }
     setAvisoRecalculo(null);
     sincronizarReferenciaManual({ cuotaTxt: nuevaCuota });
   };
 
   const manejarCambioTasa = (nuevaTasa) => {
     setTasaAnualNominal(nuevaTasa);
+    if (campoAutocalculado === 'plazo' && cuota !== '') {
+      sugerirPlazoDesdeCuota({ tasaTxt: nuevaTasa });
+      return;
+    }
+    if (campoAutocalculado === 'cuota' && plazoMeses !== '') {
+      sugerirCuotaDesdePlazo({ tasaTxt: nuevaTasa });
+      return;
+    }
     setAvisoRecalculo(null);
     sincronizarReferenciaManual({ tasaTxt: nuevaTasa });
   };
 
   const manejarCambioPlazo = (nuevoPlazo) => {
+    ultimoCampoPlanRef.current = 'plazo';
+    setPlazoMeses(nuevoPlazo);
+
+    if (nuevoPlazo === '') {
+      if (campoAutocalculado === 'cuota') {
+        setCuota('');
+        setCampoAutocalculado(null);
+      } else if (campoAutocalculado === 'plazo') {
+        setCampoAutocalculado(null);
+      }
+      setAvisoRecalculo(null);
+      return;
+    }
+
+    if (cuota === '' || campoAutocalculado === 'cuota') {
+      const aplicado = sugerirCuotaDesdePlazo({ plazoTxt: nuevoPlazo });
+      if (!aplicado && campoAutocalculado === 'cuota') {
+        setCuota('');
+        setCampoAutocalculado(null);
+        setAvisoRecalculo(null);
+      } else if (!aplicado) {
+        setAvisoRecalculo(null);
+      }
+      return;
+    }
+
+    // Usuario edita manualmente el plazo que habia sido autocalculado -> toma el control manual
+    if (campoAutocalculado === 'plazo') {
+      setCampoAutocalculado(null);
+      setAvisoRecalculo(null);
+      sincronizarReferenciaManual({ plazoTxt: nuevoPlazo });
+      return;
+    }
+
     const tieneTasaRef =
       parsearTasaExplicita(tasaAnualNominal) !== null ||
       esTasaValida(referenciaFinancieraRef.current?.tasaAnualReferencia);
     if (!tieneTasaRef) {
-      setPlazoMeses(nuevoPlazo);
       sincronizarReferenciaManual({ plazoTxt: nuevoPlazo });
       return;
     }
@@ -524,15 +777,22 @@ export default function FormularioConfirmacionEscaneo({
       plazoObjetivoTxt: nuevoPlazo,
       periodicidadObjetivo: periodicidad,
     });
-    setPlazoMeses(nuevoPlazo);
   };
 
   const manejarCambioPeriodicidad = (nuevaPer) => {
+    setPeriodicidad(nuevaPer);
+    if (campoAutocalculado === 'plazo' && cuota !== '') {
+      sugerirPlazoDesdeCuota({ perVal: nuevaPer });
+      return;
+    }
+    if (campoAutocalculado === 'cuota' && plazoMeses !== '') {
+      sugerirCuotaDesdePlazo({ perVal: nuevaPer });
+      return;
+    }
     const tieneTasaRef =
       parsearTasaExplicita(tasaAnualNominal) !== null ||
       esTasaValida(referenciaFinancieraRef.current?.tasaAnualReferencia);
     if (!tieneTasaRef) {
-      setPeriodicidad(nuevaPer);
       sincronizarReferenciaManual({ perVal: nuevaPer });
       return;
     }
@@ -540,7 +800,22 @@ export default function FormularioConfirmacionEscaneo({
       plazoObjetivoTxt: plazoMeses,
       periodicidadObjetivo: nuevaPer,
     });
-    setPeriodicidad(nuevaPer);
+  };
+
+  const manejarAjustarPlazoCoherente = () => {
+    if (!sugerenciasCoherencia || !sugerenciasCoherencia.plazoSugerido) {
+      return;
+    }
+    const plazoSugerido = sugerenciasCoherencia.plazoSugerido;
+    const cuotaActualNum = parsearNumeroFormateado(cuota);
+    setPlazoMeses(String(plazoSugerido));
+    setCampoAutocalculado(null);
+    setAvisoRecalculo({
+      tipo: 'auto_plazo',
+      plazoNuevo: plazoSugerido,
+      cuotaSugerida: cuotaActualNum || 0,
+      moneda: normalizarMoneda(moneda),
+    });
   };
 
   const manejarRecalcularCuotaCoherente = () => {
@@ -586,6 +861,7 @@ export default function FormularioConfirmacionEscaneo({
     const cuotaPrevia = parsearNumeroFormateado(cuota);
     const plazoEntero = Math.round(plazoNum);
     setCuota(String(res.cuota));
+    setCampoAutocalculado(null);
     referenciaFinancieraRef.current = {
       tasaAnualReferencia: tasaObjetivo,
       plazoBase: plazoEntero,
@@ -796,6 +1072,9 @@ export default function FormularioConfirmacionEscaneo({
             id="conf-cuota"
             value={cuota}
             onChange={manejarCambioCuota}
+            onFocus={(e) => {
+              if (campoAutocalculado === 'cuota') e.target.select();
+            }}
             placeholder={t('escaner.form.placeholderCuota')}
             required
           />
@@ -830,6 +1109,9 @@ export default function FormularioConfirmacionEscaneo({
             maxValor={480}
             value={plazoMeses}
             onChange={manejarCambioPlazo}
+            onFocus={(e) => {
+              if (campoAutocalculado === 'plazo') e.target.select();
+            }}
             placeholder={t('escaner.form.placeholderPlazo')}
             required
           />
@@ -871,52 +1153,74 @@ export default function FormularioConfirmacionEscaneo({
       )}
 
       {avisoRecalculo && (
-        <div className="recalculo-cuota-banner" role="status" aria-live="polite">
+        <div
+          className="recalculo-cuota-banner"
+          role={
+            avisoRecalculo.tipo === 'auto_plazo' || avisoRecalculo.tipo === 'auto_cuota'
+              ? undefined
+              : 'status'
+          }
+          aria-live="polite"
+        >
           <div className="recalculo-cuota-head">
             <RefreshCw size={16} aria-hidden="true" style={{ color: 'var(--ac)', flexShrink: 0 }} />
             <strong>
-              {avisoRecalculo.tipo === 'coherencia_tasa'
-                ? t('escaner.recalculo.tituloCoherenciaTasa')
-                : avisoRecalculo.tipo === 'coherencia_minima'
-                  ? t('escaner.recalculo.tituloCoherenciaMinima')
-                  : t('escaner.recalculo.titulo')}
+              {avisoRecalculo.tipo === 'auto_plazo'
+                ? t('escaner.recalculo.tituloAutoPlazo')
+                : avisoRecalculo.tipo === 'auto_cuota'
+                  ? t('escaner.recalculo.tituloAutoCuota')
+                  : avisoRecalculo.tipo === 'coherencia_tasa'
+                    ? t('escaner.recalculo.tituloCoherenciaTasa')
+                    : avisoRecalculo.tipo === 'coherencia_minima'
+                      ? t('escaner.recalculo.tituloCoherenciaMinima')
+                      : t('escaner.recalculo.titulo')}
             </strong>
           </div>
           <p className="recalculo-cuota-texto">
-            {avisoRecalculo.tipo === 'coherencia_tasa'
-              ? t('escaner.recalculo.detalleCoherenciaTasa')
-                  .replace('{plazo}', String(avisoRecalculo.plazoActual))
-                  .replace('{cuotaAnterior}', formatearMoneda(avisoRecalculo.cuotaAnterior, avisoRecalculo.moneda))
-                  .replace('{cuotaNueva}', formatearMoneda(avisoRecalculo.cuotaNueva, avisoRecalculo.moneda))
-              : avisoRecalculo.tipo === 'coherencia_minima'
-                ? t('escaner.recalculo.detalleCoherenciaMinima')
-                    .replace('{plazo}', String(avisoRecalculo.plazoActual))
-                    .replace('{cuotaAnterior}', formatearMoneda(avisoRecalculo.cuotaAnterior, avisoRecalculo.moneda))
-                    .replace('{cuotaNueva}', formatearMoneda(avisoRecalculo.cuotaNueva, avisoRecalculo.moneda))
-                : avisoRecalculo.tipo === 'periodicidad'
-                  ? t('escaner.recalculo.detallePeriodicidad')
-                      .replace(
-                        '{periodicidadAnterior}',
-                        t(`escaner.periodicidad.${avisoRecalculo.periodicidadAnterior}`)
-                      )
-                      .replace(
-                        '{periodicidadNueva}',
-                        t(`escaner.periodicidad.${avisoRecalculo.periodicidadNueva}`)
-                      )
-                      .replace('{plazoNuevo}', String(avisoRecalculo.plazoNuevo))
+            {avisoRecalculo.tipo === 'auto_plazo'
+              ? t('escaner.recalculo.detalleAutoPlazo')
+                  .replace('{cuota}', formatearMoneda(avisoRecalculo.cuotaSugerida, avisoRecalculo.moneda))
+                  .replace('{plazo}', String(avisoRecalculo.plazoNuevo))
+              : avisoRecalculo.tipo === 'auto_cuota'
+                ? t('escaner.recalculo.detalleAutoCuota')
+                    .replace('{plazo}', String(avisoRecalculo.plazoNuevo))
+                    .replace('{cuota}', formatearMoneda(avisoRecalculo.cuotaSugerida, avisoRecalculo.moneda))
+                : avisoRecalculo.tipo === 'coherencia_tasa'
+                  ? t('escaner.recalculo.detalleCoherenciaTasa')
+                      .replace('{plazo}', String(avisoRecalculo.plazoActual))
                       .replace('{cuotaAnterior}', formatearMoneda(avisoRecalculo.cuotaAnterior, avisoRecalculo.moneda))
                       .replace('{cuotaNueva}', formatearMoneda(avisoRecalculo.cuotaNueva, avisoRecalculo.moneda))
-                  : t('escaner.recalculo.detallePlazo')
-                      .replace('{plazoAnterior}', String(avisoRecalculo.plazoAnterior))
-                      .replace('{plazoNuevo}', String(avisoRecalculo.plazoNuevo))
-                      .replace('{cuotaAnterior}', formatearMoneda(avisoRecalculo.cuotaAnterior, avisoRecalculo.moneda))
-                      .replace('{cuotaNueva}', formatearMoneda(avisoRecalculo.cuotaNueva, avisoRecalculo.moneda))}
+                  : avisoRecalculo.tipo === 'coherencia_minima'
+                    ? t('escaner.recalculo.detalleCoherenciaMinima')
+                        .replace('{plazo}', String(avisoRecalculo.plazoActual))
+                        .replace('{cuotaAnterior}', formatearMoneda(avisoRecalculo.cuotaAnterior, avisoRecalculo.moneda))
+                        .replace('{cuotaNueva}', formatearMoneda(avisoRecalculo.cuotaNueva, avisoRecalculo.moneda))
+                    : avisoRecalculo.tipo === 'periodicidad'
+                      ? t('escaner.recalculo.detallePeriodicidad')
+                          .replace(
+                            '{periodicidadAnterior}',
+                            t(`escaner.periodicidad.${avisoRecalculo.periodicidadAnterior}`)
+                          )
+                          .replace(
+                            '{periodicidadNueva}',
+                            t(`escaner.periodicidad.${avisoRecalculo.periodicidadNueva}`)
+                          )
+                          .replace('{plazoNuevo}', String(avisoRecalculo.plazoNuevo))
+                          .replace('{cuotaAnterior}', formatearMoneda(avisoRecalculo.cuotaAnterior, avisoRecalculo.moneda))
+                          .replace('{cuotaNueva}', formatearMoneda(avisoRecalculo.cuotaNueva, avisoRecalculo.moneda))
+                      : t('escaner.recalculo.detallePlazo')
+                          .replace('{plazoAnterior}', String(avisoRecalculo.plazoAnterior))
+                          .replace('{plazoNuevo}', String(avisoRecalculo.plazoNuevo))
+                          .replace('{cuotaAnterior}', formatearMoneda(avisoRecalculo.cuotaAnterior, avisoRecalculo.moneda))
+                          .replace('{cuotaNueva}', formatearMoneda(avisoRecalculo.cuotaNueva, avisoRecalculo.moneda))}
           </p>
-          <p className="recalculo-cuota-texto">
-            {t('escaner.recalculo.detalleCosto')
-              .replace('{costoAnterior}', formatearMoneda(avisoRecalculo.costoTotalAnterior, avisoRecalculo.moneda))
-              .replace('{costoNuevo}', formatearMoneda(avisoRecalculo.costoTotalNuevo, avisoRecalculo.moneda))}
-          </p>
+          {avisoRecalculo.tipo !== 'auto_plazo' && avisoRecalculo.tipo !== 'auto_cuota' && (
+            <p className="recalculo-cuota-texto">
+              {t('escaner.recalculo.detalleCosto')
+                .replace('{costoAnterior}', formatearMoneda(avisoRecalculo.costoTotalAnterior, avisoRecalculo.moneda))
+                .replace('{costoNuevo}', formatearMoneda(avisoRecalculo.costoTotalNuevo, avisoRecalculo.moneda))}
+            </p>
+          )}
           <p className="field-help" style={{ margin: 0 }}>
             {t('escaner.recalculo.notaManual')}
           </p>
@@ -935,19 +1239,45 @@ export default function FormularioConfirmacionEscaneo({
               .replace('{montoFinanciado}', formatearMoneda(coherenciaCuota.montoFinanciado, moneda))}
           </p>
           <div className="alerta-coherencia-actions">
+            {sugerenciasCoherencia?.plazoSugerido && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={manejarAjustarPlazoCoherente}
+              >
+                <RefreshCw size={14} aria-hidden="true" />
+                <span>
+                  {t('escaner.coherencia.btnAjustarPlazo').replace(
+                    '{plazo}',
+                    String(sugerenciasCoherencia.plazoSugerido)
+                  )}
+                </span>
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-secondary"
               onClick={manejarRecalcularCuotaCoherente}
             >
               <RefreshCw size={14} aria-hidden="true" />
-              <span>{t('escaner.coherencia.btnRecalcular')}</span>
+              <span>
+                {sugerenciasCoherencia?.cuotaSugerida
+                  ? t('escaner.coherencia.btnAjustarCuota').replace(
+                      '{cuota}',
+                      formatearMoneda(sugerenciasCoherencia.cuotaSugerida, moneda)
+                    )
+                  : t('escaner.coherencia.btnRecalcular')}
+              </span>
             </button>
           </div>
         </div>
       )}
 
-      {vistaPreviaOferta && !avisoRecalculo && !primaSuperaContado && (
+      {vistaPreviaOferta &&
+        (!avisoRecalculo ||
+          avisoRecalculo.tipo === 'auto_plazo' ||
+          avisoRecalculo.tipo === 'auto_cuota') &&
+        !primaSuperaContado && (
         <div
           className="resumen-previo-oferta"
           data-nivel={vistaPreviaOferta.nivelConsejo}
