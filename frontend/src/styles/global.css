@@ -3473,6 +3473,42 @@ html:not([data-daltonismo="ninguno"]) .comparador-badge-similar {
   border-style: dashed;
 }
 
+.comparador-aviso-conservado {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin-bottom: 0.85rem;
+  padding: 0.75rem 0.95rem;
+  border-radius: var(--radius-s);
+  border: 1px solid #C59B3E;
+  border-left: 3px solid #C59B3E;
+  background-color: #FDF6E6;
+  color: #0F2942;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.comparador-aviso-conservado svg {
+  flex-shrink: 0;
+  color: #9A721E;
+}
+
+:root[data-theme="dark"] .comparador-aviso-conservado {
+  border-color: rgba(245, 183, 59, 0.52);
+  border-left-color: #F5B73B;
+  background-color: #211B11;
+  color: #F4F6F9;
+}
+
+:root[data-theme="dark"] .comparador-aviso-conservado svg {
+  color: #F5B73B;
+}
+
+html:not([data-daltonismo="ninguno"]) .comparador-aviso-conservado {
+  border-width: 2px;
+  border-style: double;
+}
+
 .simulador-aviso-penalizacion {
   padding: 0.85rem 1rem;
   border-radius: var(--radius-s);

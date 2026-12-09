@@ -128,6 +128,8 @@ const ja = {
   'comparador.estadoCompletadoSingular': '検索完了 · 検証済みリンク 1 件',
   'comparador.estadoCompletadoPlural': '検索完了 · 検証済みリンク {n} 件',
   'comparador.btnActualizar': '価格を更新',
+  'comparador.actualizarEnSegundos': '{segundos} 秒後に更新',
+  'comparador.avisoConservado': '最新の検索では新しい結果が見つからなかったため、以前検証したリンクを保持しています。',
   'comparador.sinResultados': '現在この商品の有効な検証済みリンクは見つかりませんでした。',
   'comparador.colComercio': '店舗',
   'comparador.colProductoIdentificado': '確認された商品',

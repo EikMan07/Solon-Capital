@@ -128,6 +128,8 @@ const de = {
   'comparador.estadoCompletadoSingular': 'Suche abgeschlossen · 1 geprüfter Link',
   'comparador.estadoCompletadoPlural': 'Suche abgeschlossen · {n} geprüfte Links',
   'comparador.btnActualizar': 'Preise aktualisieren',
+  'comparador.actualizarEnSegundos': 'In {segundos} s aktualisieren',
+  'comparador.avisoConservado': 'Die letzte Suche lieferte keine neuen Ergebnisse; die zuvor geprüften Links bleiben erhalten.',
   'comparador.sinResultados': 'Derzeit wurden keine aktiven prüfbaren Links für dieses Produkt gefunden.',
   'comparador.colComercio': 'Geschäft',
   'comparador.colProductoIdentificado': 'Erkanntes Produkt',

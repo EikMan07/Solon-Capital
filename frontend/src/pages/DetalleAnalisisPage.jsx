@@ -87,6 +87,8 @@ export default function DetalleAnalisisPage() {
   const [comparacionRes, setComparacionRes] = useState(null);
   const [comparando, setComparando] = useState(false);
   const [errorComparador, setErrorComparador] = useState('');
+  const [avisoConservado, setAvisoConservado] = useState(false);
+  const [cooldownActualizarSeg, setCooldownActualizarSeg] = useState(0);
 
   const [abonoExtra, setAbonoExtra] = useState('');
   const [penalizacionPct, setPenalizacionPct] = useState('0');
@@ -118,6 +120,8 @@ export default function DetalleAnalisisPage() {
     setCargando(true);
     setErrorGeneral('');
     setCodigoErrorCarga(null);
+    setAvisoConservado(false);
+    setCooldownActualizarSeg(0);
     try {
       const resp = await obtenerAnalisisPorIdCuenta(id);
       const registro = resp.analisis;
@@ -243,6 +247,8 @@ export default function DetalleAnalisisPage() {
 
       if (comparacionesReiniciadas) {
         setComparacionRes(null);
+        setAvisoConservado(false);
+        setCooldownActualizarSeg(0);
       } else if (Array.isArray(actualizado?.comparaciones) && actualizado.comparaciones.length > 0) {
         setComparacionRes({
           analisis_id: actualizado.id,
@@ -258,6 +264,8 @@ export default function DetalleAnalisisPage() {
         });
       } else {
         setComparacionRes(null);
+        setAvisoConservado(false);
+        setCooldownActualizarSeg(0);
       }
 
       if (simulacionesReiniciadas && comparacionesReiniciadas) {
@@ -370,15 +378,35 @@ export default function DetalleAnalisisPage() {
     }
   };
 
+  useEffect(() => {
+    if (cooldownActualizarSeg <= 0) return undefined;
+    const idTemporizador = setInterval(() => {
+      setCooldownActualizarSeg((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(idTemporizador);
+  }, [cooldownActualizarSeg]);
+
   const manejarCompararPrecios = async () => {
+    if (comparando || cooldownActualizarSeg > 0) return;
     setErrorComparador('');
+    setAvisoConservado(false);
     setComparando(true);
     try {
       const res = await apiFetch(`/analisis/${id}/comparar-precios`, {
         method: 'POST',
         body: {},
       });
-      setComparacionRes(res);
+      const enlacesObtenidos = Array.isArray(res?.comparaciones) ? res.comparaciones.length : 0;
+      if (res?.conservado_anterior) {
+        setAvisoConservado(true);
+        if (enlacesObtenidos > 0) {
+          setComparacionRes(res);
+        }
+      } else {
+        setAvisoConservado(false);
+        setComparacionRes(res);
+      }
+      setCooldownActualizarSeg(enlacesObtenidos > 0 ? 15 : 0);
     } catch (err) {
       setErrorComparador(err?.mensaje || t('comparador.errorGeneral'));
     } finally {
@@ -748,32 +776,40 @@ export default function DetalleAnalisisPage() {
             </button>
           ) : (
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.65rem' }}>
-              <span
-                className="badge"
-                style={{
-                  borderColor: 'var(--ac)',
-                  color: 'var(--ac)',
-                  backgroundColor: 'var(--glow-ac)',
-                }}
-              >
-                <CheckCircle2 size={14} aria-hidden="true" />
-                <span>
-                  {comparacionRes.comparaciones.length === 1
-                    ? t('comparador.estadoCompletadoSingular')
-                    : t('comparador.estadoCompletadoPlural').replace(
-                        '{n}',
-                        String(comparacionRes.comparaciones.length)
-                      )}
+              {!comparando && (
+                <span
+                  className="badge"
+                  style={{
+                    borderColor: 'var(--ac)',
+                    color: 'var(--ac)',
+                    backgroundColor: 'var(--glow-ac)',
+                  }}
+                >
+                  <CheckCircle2 size={14} aria-hidden="true" />
+                  <span>
+                    {comparacionRes.comparaciones.length === 1
+                      ? t('comparador.estadoCompletadoSingular')
+                      : t('comparador.estadoCompletadoPlural').replace(
+                          '{n}',
+                          String(comparacionRes.comparaciones.length)
+                        )}
+                  </span>
                 </span>
-              </span>
+              )}
               <button
                 type="button"
                 className="btn btn-secondary"
                 onClick={manejarCompararPrecios}
-                disabled={comparando}
+                disabled={comparando || cooldownActualizarSeg > 0}
               >
                 <RefreshCw size={14} aria-hidden="true" />
-                <span>{comparando ? t('comparador.btnBuscando') : t('comparador.btnActualizar')}</span>
+                <span>
+                  {comparando
+                    ? t('comparador.btnBuscando')
+                    : cooldownActualizarSeg > 0
+                      ? t('comparador.actualizarEnSegundos').replace('{segundos}', String(cooldownActualizarSeg))
+                      : t('comparador.btnActualizar')}
+                </span>
               </button>
             </div>
           )}
@@ -788,6 +824,13 @@ export default function DetalleAnalisisPage() {
         {comparando && (
           <div className="alert alert-info" style={{ margin: 0 }}>
             {t('comparador.progreso')}
+          </div>
+        )}
+
+        {avisoConservado && !comparando && (
+          <div className="comparador-aviso-conservado" role="status">
+            <AlertTriangle size={16} aria-hidden="true" />
+            <span>{t('comparador.avisoConservado')}</span>
           </div>
         )}
 

@@ -128,6 +128,8 @@ const en = {
   'comparador.estadoCompletadoSingular': 'Search complete · 1 verified link',
   'comparador.estadoCompletadoPlural': 'Search complete · {n} verified links',
   'comparador.btnActualizar': 'Refresh prices',
+  'comparador.actualizarEnSegundos': 'Refresh in {segundos} s',
+  'comparador.avisoConservado': 'The latest search returned no new results; your previously verified links have been preserved.',
   'comparador.sinResultados': 'No active verifiable links were found for this product at the moment.',
   'comparador.colComercio': 'Store',
   'comparador.colProductoIdentificado': 'Identified product',

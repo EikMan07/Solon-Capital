@@ -128,6 +128,8 @@ const es = {
   'comparador.estadoCompletadoSingular': 'Búsqueda completa · 1 enlace verificado',
   'comparador.estadoCompletadoPlural': 'Búsqueda completa · {n} enlaces verificados',
   'comparador.btnActualizar': 'Actualizar precios',
+  'comparador.actualizarEnSegundos': 'Actualizar en {segundos} s',
+  'comparador.avisoConservado': 'La búsqueda más reciente no devolvió resultados nuevos; se conservan los enlaces verificados anteriormente.',
   'comparador.sinResultados': 'No se encontraron enlaces activos verificables para este producto en este momento.',
   'comparador.colComercio': 'Comercio',
   'comparador.colProductoIdentificado': 'Producto identificado',
