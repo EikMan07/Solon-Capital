@@ -708,6 +708,11 @@ async function compararPreciosAnalisis(usuario, analisisId) {
     }
   }
 
+  const comparacionesPrevias = await ComparacionPrecio.findAll({
+    where: { analisis_id: analisis.id },
+    order: [['precio_contado', 'ASC']],
+  });
+
   const comparacion = await comparadorComerciosAgent.compararPreciosComercios({
     usuarioId: usuario.id,
     nombreProducto: analisis.nombre_producto,
@@ -723,6 +728,45 @@ async function compararPreciosAnalisis(usuario, analisisId) {
   const filasValidas = (comparacion.resultados || []).filter((item) =>
     comparadorComerciosAgent.esUrlPublicaHttpsValida(item.url_fuente)
   );
+  const tieneCodigoModelo = comparadorComerciosAgent.productoTieneCodigoModelo(analisis.nombre_producto);
+
+  if (filasValidas.length === 0 && comparacionesPrevias.length > 0) {
+    const comparacionesSerializadas = comparacionesPrevias.map((c) =>
+      serializarComparacion(c, analisis, tipoCambio)
+    );
+    const tieneWebPrevia = comparacionesPrevias.some((c) => c.origen === 'busqueda_web');
+    const tieneCatalogoPrevio = comparacionesPrevias.some((c) => c.origen === 'catalogo_sql');
+    const fuentePreservada = tieneWebPrevia
+      ? tieneCatalogoPrevio
+        ? 'busqueda_web_y_catalogo'
+        : 'busqueda_web'
+      : 'catalogo_sql';
+    const fechaMasRecienteMs = comparacionesPrevias.reduce((maxMs, item) => {
+      const candidato = item.updated_at || item.created_at;
+      const ms = candidato ? new Date(candidato).getTime() : 0;
+      return Number.isFinite(ms) && ms > maxMs ? ms : maxMs;
+    }, 0);
+
+    return {
+      analisis_id: analisis.id,
+      fuente: fuentePreservada,
+      degradado: false,
+      conservado_anterior: true,
+      comparaciones: comparacionesSerializadas,
+      resumen_coincidencia: {
+        exactos: comparacionesSerializadas.filter((c) => c.nivel_coincidencia === 'modelo_exacto').length,
+        similares: comparacionesSerializadas.filter((c) => c.nivel_coincidencia !== 'modelo_exacto').length,
+        descartados_categoria: comparacion.resumen_coincidencia?.descartados_categoria ?? 0,
+        descartados_enlace: comparacion.enlaces_descartados ?? 0,
+        tiene_codigo_modelo: tieneCodigoModelo,
+      },
+      total_verificados: comparacionesSerializadas.length,
+      enlaces_descartados: comparacion.enlaces_descartados ?? 0,
+      busqueda_profunda: true,
+      actualizado_en:
+        fechaMasRecienteMs > 0 ? new Date(fechaMasRecienteMs).toISOString() : new Date().toISOString(),
+    };
+  }
 
   const persistidas = await sequelize.transaction(async (transaction) => {
     await ComparacionPrecio.destroy({
@@ -753,7 +797,6 @@ async function compararPreciosAnalisis(usuario, analisisId) {
   });
 
   const comparacionesSerializadas = persistidas.map((c) => serializarComparacion(c, analisis, tipoCambio));
-  const tieneCodigoModelo = comparadorComerciosAgent.productoTieneCodigoModelo(analisis.nombre_producto);
   const resumenCoincidencia = comparacion.resumen_coincidencia
     ? {
         ...comparacion.resumen_coincidencia,
@@ -774,6 +817,7 @@ async function compararPreciosAnalisis(usuario, analisisId) {
     analisis_id: analisis.id,
     fuente: comparacion.fuente,
     degradado: comparacion.degradado,
+    conservado_anterior: false,
     comparaciones: comparacionesSerializadas,
     resumen_coincidencia: resumenCoincidencia,
     total_verificados: comparacionesSerializadas.length,

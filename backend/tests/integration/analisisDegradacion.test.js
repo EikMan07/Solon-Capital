@@ -6,6 +6,7 @@ const errorHandler = require('../../src/middlewares/errorHandler');
 const { uploadImagen, validarMagicBytesImagen } = require('../../src/middlewares/uploadMiddleware');
 const app = require('../../src/app');
 const groqClient = require('../../src/services/ia/groqClient');
+const comparadorComerciosAgent = require('../../src/services/ia/comparadorComerciosAgent');
 const { sequelize, Usuario, TipoCambio, ComparacionPrecio } = require('../../src/models');
 const { firmarTokenSesion } = require('../../src/middlewares/authMiddleware');
 const { generarTokenCsrf } = require('../../src/middlewares/csrf');
@@ -307,5 +308,88 @@ describeDb('Integracion Analisis, Degradacion BCCR/Hacienda/Groq y RAG 2 pasos +
     const compUsd = resGetUsd.body.analisis.comparaciones.find((c) => c.moneda === 'USD');
     expect(compUsd).toBeTruthy();
     expect(compUsd.ahorro_vs_contado).toBeLessThan(100000);
+
+    // 5. Proteccion anti-borrado en comparar-precios ante fallo/0 resultados posteriores
+    comparadorComerciosAgent.limpiarCacheComparador();
+    const totalPrevio = await ComparacionPrecio.count({ where: { analisis_id: analisisId } });
+    expect(totalPrevio).toBeGreaterThanOrEqual(1);
+
+    const spyComparador = jest.spyOn(comparadorComerciosAgent, 'compararPreciosComercios');
+    try {
+      spyComparador.mockResolvedValueOnce({
+        resultados: [],
+        fuente: 'sin_resultados',
+        degradado: true,
+        desde_cache_reciente: false,
+        total_verificados: 0,
+        enlaces_descartados: 1,
+        resumen_coincidencia: {
+          exactos: 0,
+          similares: 0,
+          descartados_categoria: 2,
+          descartados_enlace: 1,
+          tiene_codigo_modelo: true,
+        },
+        busqueda_profunda: true,
+      });
+
+      const resConservado = await request(app)
+        .post(`/api/analisis/${analisisId}/comparar-precios`)
+        .set('Cookie', [`sid=${jwtUser}`])
+        .set('X-CSRF-Token', csrfUser)
+        .send({});
+      expect(resConservado.status).toBe(200);
+      expect(resConservado.body.conservado_anterior).toBe(true);
+      expect(resConservado.body.degradado).toBe(false);
+      expect(resConservado.body.comparaciones.length).toBe(totalPrevio);
+      expect(resConservado.body.resumen_coincidencia.descartados_categoria).toBe(2);
+
+      const totalDespuesConservacion = await ComparacionPrecio.count({ where: { analisis_id: analisisId } });
+      expect(totalDespuesConservacion).toBe(totalPrevio);
+
+      // Reemplazo atomico normal cuando si llegan nuevos enlaces verificados
+      spyComparador.mockResolvedValueOnce({
+        resultados: [
+          {
+            comercio_nombre: 'Unimart Costa Rica',
+            producto_encontrado: 'Refrigeradora Samsung RT38D 14 pies',
+            precio_contado: 419000,
+            moneda: 'CRC',
+            url_fuente: 'https://www.unimart.com/products/refri-samsung-rt38d',
+            origen: 'busqueda_web',
+            dato_por_validar: false,
+            nivel_coincidencia: 'modelo_exacto',
+            motivo_clasificacion: 'Coincidencia directa de serie de modelo',
+          },
+        ],
+        fuente: 'busqueda_web',
+        degradado: false,
+        desde_cache_reciente: false,
+        total_verificados: 1,
+        enlaces_descartados: 0,
+        resumen_coincidencia: {
+          exactos: 1,
+          similares: 0,
+          descartados_categoria: 0,
+          descartados_enlace: 0,
+          tiene_codigo_modelo: true,
+        },
+        busqueda_profunda: true,
+      });
+
+      const resReemplazo = await request(app)
+        .post(`/api/analisis/${analisisId}/comparar-precios`)
+        .set('Cookie', [`sid=${jwtUser}`])
+        .set('X-CSRF-Token', csrfUser)
+        .send({});
+      expect(resReemplazo.status).toBe(200);
+      expect(resReemplazo.body.conservado_anterior).toBe(false);
+      expect(resReemplazo.body.comparaciones).toHaveLength(1);
+      expect(resReemplazo.body.comparaciones[0].url_fuente).toBe(
+        'https://www.unimart.com/products/refri-samsung-rt38d'
+      );
+    } finally {
+      spyComparador.mockRestore();
+    }
   });
 });

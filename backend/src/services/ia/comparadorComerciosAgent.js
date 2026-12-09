@@ -28,6 +28,52 @@ const TIMEOUT_MIN_VERIFICACION_SIN_RESULTADOS_MS = 4500;
 const RATIO_PRECIO_MIN_OBJETIVO = 0.15;
 const RATIO_PRECIO_MAX_OBJETIVO = 4.0;
 const PRESUPUESTO_TIEMPO_COMPARACION_MS = PRESUPUESTO_TOTAL_BUSQUEDA_MS;
+const CACHE_COMPARADOR_TTL_MS = 10 * 60 * 1000;
+const CACHE_COMPARADOR_MAX_ENTRADAS = 80;
+const cacheComparadorReciente = new Map();
+
+function construirClaveCacheComparador(nombreProducto, moneda = 'CRC') {
+  const productoNorm = normalizarTextoComparacion(nombreProducto);
+  if (!productoNorm) return '';
+  const monedaNorm = String(moneda || 'CRC').trim().toUpperCase() === 'USD' ? 'USD' : 'CRC';
+  return `${productoNorm}|${monedaNorm}`;
+}
+
+function clonarResultadosCache(resultados) {
+  return resultados.map((item) => ({ ...item }));
+}
+
+function limpiarCacheComparador() {
+  cacheComparadorReciente.clear();
+}
+
+function guardarEnCacheComparador(clave, resultados, fuente) {
+  if (cacheComparadorReciente.has(clave)) {
+    cacheComparadorReciente.delete(clave);
+  } else if (cacheComparadorReciente.size >= CACHE_COMPARADOR_MAX_ENTRADAS) {
+    const primeraClave = cacheComparadorReciente.keys().next().value;
+    cacheComparadorReciente.delete(primeraClave);
+  }
+  cacheComparadorReciente.set(clave, {
+    guardadoEnMs: Date.now(),
+    fuente,
+    resultados: clonarResultadosCache(resultados),
+  });
+}
+
+function leerCacheComparadorVigente(clave, ttlMs = CACHE_COMPARADOR_TTL_MS) {
+  if (!clave) return null;
+  const entrada = cacheComparadorReciente.get(clave);
+  if (!entrada) return null;
+  if (Date.now() - entrada.guardadoEnMs > ttlMs) {
+    cacheComparadorReciente.delete(clave);
+    return null;
+  }
+  return {
+    fuente: entrada.fuente,
+    resultados: clonarResultadosCache(entrada.resultados),
+  };
+}
 
 function tiempoRestanteMs(inicioMs, presupuestoMs = PRESUPUESTO_TOTAL_BUSQUEDA_MS) {
   return Math.max(0, Number(presupuestoMs) - (Date.now() - Number(inicioMs)));
@@ -3460,8 +3506,10 @@ async function compararPreciosComercios({
   verificarUrlImpl = verificarUrlEnVivo,
   buscarWebDirectaImpl = null,
   presupuestoMs = PRESUPUESTO_TOTAL_BUSQUEDA_MS,
+  cacheTtlMs = CACHE_COMPARADOR_TTL_MS,
 } = {}) {
   const inicioMs = Date.now();
+  const claveCache = construirClaveCacheComparador(nombreProducto, moneda);
   const env = getEnv();
   const buscadorFn = modelos?.ejecutarAgenteBusqueda || ejecutarAgenteBusqueda;
   const buscadorDirectoFn =
@@ -3736,15 +3784,15 @@ async function compararPreciosComercios({
   const cupoSimilares = similares.slice(0, Math.max(4, MAX_RESULTADOS_FINALES - cupoExactos.length));
   resultadosFinales = [...cupoExactos, ...cupoSimilares].slice(0, MAX_RESULTADOS_FINALES);
 
-  const resumenCoincidencia = {
-    exactos: resultadosFinales.filter((r) => r.nivel_coincidencia === 'modelo_exacto').length,
-    similares: resultadosFinales.filter((r) => r.nivel_coincidencia !== 'modelo_exacto').length,
+  const construirResumenCoincidencia = (items) => ({
+    exactos: items.filter((r) => r.nivel_coincidencia === 'modelo_exacto').length,
+    similares: items.filter((r) => r.nivel_coincidencia !== 'modelo_exacto').length,
     descartados_categoria: descartadosCategoria,
     descartados_enlace: enlacesDescartados,
     tiene_codigo_modelo: Boolean(perfilObjetivo.tieneCodigoModelo),
-  };
+  });
 
-  const fuente =
+  let fuenteFinal =
     verificadosWeb.length > 0
       ? complementoSqlUsado
         ? 'busqueda_web_y_catalogo'
@@ -3752,6 +3800,22 @@ async function compararPreciosComercios({
       : resultadosFinales.length > 0
         ? 'catalogo_sql'
         : 'sin_resultados';
+  let degradadoFinal = verificadosWeb.length === 0;
+  let desdeCacheReciente = false;
+
+  if (resultadosFinales.length > 0) {
+    guardarEnCacheComparador(claveCache, resultadosFinales, fuenteFinal);
+  } else {
+    const entradaCache = leerCacheComparadorVigente(claveCache, cacheTtlMs);
+    if (entradaCache) {
+      resultadosFinales = entradaCache.resultados;
+      fuenteFinal = entradaCache.fuente;
+      degradadoFinal = false;
+      desdeCacheReciente = true;
+    }
+  }
+
+  const resumenCoincidencia = construirResumenCoincidencia(resultadosFinales);
 
   if (!groqConsultado || !groqExitoso) {
     await registrarBitacoraIa({
@@ -3760,7 +3824,7 @@ async function compararPreciosComercios({
       modeloGroq: !groqConsultado ? 'busqueda_directa_html' : env.GROQ_MODEL_SEARCH,
       latenciaMs: Date.now() - inicioMs,
       estado: resultadosFinales.length > 0 ? 'exito' : 'degradado',
-      resumenSinPii: `Comparador resuelto con origen=${fuente} (total=${resultadosFinales.length})`,
+      resumenSinPii: `Comparador resuelto con origen=${fuenteFinal} (total=${resultadosFinales.length})`,
     });
   }
 
@@ -3780,6 +3844,7 @@ async function compararPreciosComercios({
       totalVerificados: resultadosFinales.length,
       descartadosEnlace: enlacesDescartados,
       descartadosCategoria,
+      desdeCacheReciente,
       muestraDescartes,
       totalMs: Date.now() - inicioMs,
     })
@@ -3787,8 +3852,9 @@ async function compararPreciosComercios({
 
   return {
     resultados: resultadosFinales,
-    fuente,
-    degradado: verificadosWeb.length === 0,
+    fuente: fuenteFinal,
+    degradado: degradadoFinal,
+    desde_cache_reciente: desdeCacheReciente,
     total_verificados: resultadosFinales.length,
     enlaces_descartados: enlacesDescartados,
     resumen_coincidencia: resumenCoincidencia,
@@ -3851,6 +3917,10 @@ module.exports = {
   filtrarResultadosVerificados,
   deduplicarPorComercioYUrl,
   esRegistroCatalogoDesactualizado,
+  CACHE_COMPARADOR_TTL_MS,
+  CACHE_COMPARADOR_MAX_ENTRADAS,
+  construirClaveCacheComparador,
+  limpiarCacheComparador,
   compararPreciosComercios,
   schemaComparacionWeb,
 };

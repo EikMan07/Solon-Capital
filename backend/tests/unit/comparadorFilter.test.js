@@ -48,6 +48,10 @@ const {
   filtrarResultadosVerificados,
   deduplicarPorComercioYUrl,
   esRegistroCatalogoDesactualizado,
+  CACHE_COMPARADOR_TTL_MS,
+  CACHE_COMPARADOR_MAX_ENTRADAS,
+  construirClaveCacheComparador,
+  limpiarCacheComparador,
   compararPreciosComercios,
 } = require('../../src/services/ia/comparadorComerciosAgent');
 const groqClient = require('../../src/services/ia/groqClient');
@@ -77,10 +81,12 @@ function crearStreamHtml(htmlTexto) {
 
 describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consulta y Agente 6', () => {
   beforeEach(() => {
+    limpiarCacheComparador();
     jest.spyOn(BitacoraAgenteIa, 'create').mockResolvedValue({});
   });
 
   afterEach(() => {
+    limpiarCacheComparador();
     jest.restoreAllMocks();
   });
 
@@ -429,6 +435,7 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
     expect(mockCatalogo.findAll).not.toHaveBeenCalled();
 
     // Caso 3: Todas las busquedas fallan -> degrada a catalogo_sql verificado
+    limpiarCacheComparador();
     const mockBusqueda429 = jest.fn().mockRejectedValue(Object.assign(new Error('429'), { status: 429 }));
     const resSql = await compararPreciosComercios({
       usuarioId: 1,
@@ -2185,6 +2192,7 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
       })
       .mockResolvedValue({ datos: { resultados: [] }, executedTools: [] });
 
+    limpiarCacheComparador();
     const resSinExtranjeraNiCat = await compararPreciosComercios({
       usuarioId: 1,
       nombreProducto: 'Grand Theft Auto VI',
@@ -2701,6 +2709,7 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
     ])).toHaveLength(1);
 
     // Capa 1 falla + Groq sin resultados en categoria fuera de catalogo -> fuente: 'sin_resultados'
+    limpiarCacheComparador();
     const resSinResultados = await compararPreciosComercios({
       usuarioId: 1,
       nombreProducto: 'Grand Theft Auto VI',
@@ -3131,6 +3140,7 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
     ]);
     expect(empates.map((x) => x.comercio_nombre)).toEqual(['B', 'Dup Exacto', 'A']);
 
+    limpiarCacheComparador();
     const mockRecup429 = jest
       .fn()
       .mockResolvedValueOnce({ ok: true, modelo: 'openai/gpt-oss-20b', status: 200, datos: { resultados: [] }, executedTools: [] })
@@ -3149,5 +3159,187 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
     spyWarn.mockRestore();
     spyInfo.mockRestore();
     spyBit.mockRestore();
+  });
+
+  test('Cache reciente acotado: sirve respaldo vigente ante fallo posterior, no guarda vacios, expira por TTL y desaloja FIFO en limite', async () => {
+    jest.spyOn(console, 'info').mockImplementation(() => {});
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    expect(CACHE_COMPARADOR_TTL_MS).toBe(10 * 60 * 1000);
+    expect(CACHE_COMPARADOR_MAX_ENTRADAS).toBe(80);
+    expect(construirClaveCacheComparador('   ')).toBe('');
+    expect(construirClaveCacheComparador('PlayStation 5', 'USD')).toBe('playstation 5 ps5|USD');
+    expect(construirClaveCacheComparador('PlayStation 5', null)).toBe('playstation 5 ps5|CRC');
+    expect(construirClaveCacheComparador('PlayStation 5')).toBe('playstation 5 ps5|CRC');
+
+    const mockVerificar = jest.fn().mockImplementation(async (url) => ({
+      valida: true,
+      urlCanon: url,
+      tituloHtml: 'PlayStation 5 Slim - Haven Costa Rica',
+      precioHtml: 349000,
+      monedaHtml: 'CRC',
+      disponibilidadOkHtml: true,
+      evidenciaHtmlExtraida: true,
+    }));
+
+    const resInicial = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'PlayStation 5 Slim',
+      moneda: 'CRC',
+      buscarWebDirectaImpl: async () => [
+        {
+          comercio_nombre: 'Haven Costa Rica',
+          producto_encontrado: 'PlayStation 5 Slim',
+          precio_contado: 349000,
+          moneda: 'CRC',
+          url_fuente: 'https://havencostarica.com/producto/ps5-slim',
+        },
+      ],
+      verificarUrlImpl: mockVerificar,
+      modelos: {
+        ejecutarAgenteBusqueda: async () => ({ ok: true, datos: { resultados: [] }, executedTools: [] }),
+        CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    expect(resInicial.fuente).toBe('busqueda_web');
+    expect(resInicial.desde_cache_reciente).toBe(false);
+    expect(resInicial.resultados).toHaveLength(1);
+
+    // Re-guardar clave existente actualiza la entrada sin duplicar
+    const resActualizado = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'PlayStation 5 Slim',
+      moneda: 'CRC',
+      buscarWebDirectaImpl: async () => [
+        {
+          comercio_nombre: 'Haven Costa Rica',
+          producto_encontrado: 'PlayStation 5 Slim',
+          precio_contado: 345000,
+          moneda: 'CRC',
+          url_fuente: 'https://havencostarica.com/producto/ps5-slim',
+        },
+      ],
+      verificarUrlImpl: async (url) => ({
+        valida: true,
+        urlCanon: url,
+        tituloHtml: 'PlayStation 5 Slim - Haven Costa Rica',
+        precioHtml: 345000,
+        monedaHtml: 'CRC',
+        disponibilidadOkHtml: true,
+        evidenciaHtmlExtraida: true,
+      }),
+      modelos: {
+        ejecutarAgenteBusqueda: async () => ({ ok: true, datos: { resultados: [] }, executedTools: [] }),
+        CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    expect(resActualizado.resultados[0].precio_contado).toBe(345000);
+
+    // Busqueda posterior vacia/degradada debe servir desde cache reciente y devolver clones independientes
+    resActualizado.resultados[0].comercio_nombre = 'MUTADO_EXTERNO';
+    const resDesdeCache = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'PlayStation 5 Slim',
+      moneda: 'CRC',
+      buscarWebDirectaImpl: async () => [],
+      modelos: {
+        ejecutarAgenteBusqueda: async () => ({ ok: false, status: 429, motivo: 'RATE_LIMIT', datos: { resultados: [] }, executedTools: [] }),
+        CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    expect(resDesdeCache.desde_cache_reciente).toBe(true);
+    expect(resDesdeCache.degradado).toBe(false);
+    expect(resDesdeCache.fuente).toBe('busqueda_web');
+    expect(resDesdeCache.resultados).toHaveLength(1);
+    expect(resDesdeCache.resultados[0].comercio_nombre).toBe('Haven Costa Rica');
+
+    // Expiracion TTL elimina la entrada y no cachea resultados vacios
+    const resExpirado = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'PlayStation 5 Slim',
+      moneda: 'CRC',
+      cacheTtlMs: -1,
+      buscarWebDirectaImpl: async () => [],
+      modelos: {
+        ejecutarAgenteBusqueda: async () => ({ ok: true, datos: { resultados: [] }, executedTools: [] }),
+        CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    expect(resExpirado.desde_cache_reciente).toBe(false);
+    expect(resExpirado.fuente).toBe('sin_resultados');
+    expect(resExpirado.resultados).toHaveLength(0);
+
+    // Producto vacio / sin resultados no se cachea
+    const resVacio = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: '   ',
+      moneda: 'CRC',
+      buscarWebDirectaImpl: async () => [],
+      modelos: {
+        ejecutarAgenteBusqueda: async () => ({ ok: true, datos: { resultados: [] }, executedTools: [] }),
+        CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    expect(resVacio.desde_cache_reciente).toBe(false);
+    expect(resVacio.resultados).toHaveLength(0);
+
+    // Desalojo FIFO al superar 80 entradas
+    limpiarCacheComparador();
+    for (let i = 1; i <= CACHE_COMPARADOR_MAX_ENTRADAS + 1; i += 1) {
+      const productoFifo = `Consola Retro ${i}`;
+      await compararPreciosComercios({
+        usuarioId: 1,
+        nombreProducto: productoFifo,
+        moneda: 'CRC',
+        buscarWebDirectaImpl: async () => [
+          {
+            comercio_nombre: 'Haven Costa Rica',
+            producto_encontrado: productoFifo,
+            precio_contado: 150000,
+            moneda: 'CRC',
+            url_fuente: `https://havencostarica.com/producto/consola-${i}`,
+          },
+        ],
+        verificarUrlImpl: async (url) => ({
+          valida: true,
+          urlCanon: url,
+          tituloHtml: `${productoFifo} - Haven Costa Rica`,
+          precioHtml: 150000,
+          monedaHtml: 'CRC',
+          disponibilidadOkHtml: true,
+          evidenciaHtmlExtraida: true,
+        }),
+        modelos: {
+          ejecutarAgenteBusqueda: async () => ({ ok: true, datos: { resultados: [] }, executedTools: [] }),
+          CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
+        },
+      });
+    }
+
+    const resFifoPrimeroDesalojado = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'Consola Retro 1',
+      moneda: 'CRC',
+      buscarWebDirectaImpl: async () => [],
+      modelos: {
+        ejecutarAgenteBusqueda: async () => ({ ok: true, datos: { resultados: [] }, executedTools: [] }),
+        CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    expect(resFifoPrimeroDesalojado.desde_cache_reciente).toBe(false);
+    expect(resFifoPrimeroDesalojado.fuente).toBe('sin_resultados');
+
+    const resFifoUltimoVigente = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: `Consola Retro ${CACHE_COMPARADOR_MAX_ENTRADAS + 1}`,
+      moneda: 'CRC',
+      buscarWebDirectaImpl: async () => [],
+      modelos: {
+        ejecutarAgenteBusqueda: async () => ({ ok: true, datos: { resultados: [] }, executedTools: [] }),
+        CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    expect(resFifoUltimoVigente.desde_cache_reciente).toBe(true);
+    expect(resFifoUltimoVigente.resultados).toHaveLength(1);
   });
 });
