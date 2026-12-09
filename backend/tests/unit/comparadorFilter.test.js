@@ -20,6 +20,12 @@ const {
   extraerPerfilProducto,
   productoTieneCodigoModelo,
   esUrlProductoParametricaOpaca,
+  decodificarUrlBuscador,
+  buscarEnWebDirectaCostaRica,
+  mapearConConcurrencia,
+  resolverNombreComercioLimpio,
+  extraerPrecioContadoSinCuotas,
+  extraerDatosProductoDesdeHtml,
   extraerMetadatosHtml,
   extraerPrecioDeTexto,
   verificarEvidenciaRealEnPagina,
@@ -330,43 +336,30 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
       return { valida: true, status: 200, urlFinal: url, motivo: 'ok' };
     });
 
-    // Caso 1: 3 consultas paralelas con 1 enlace roto 404 + 1 web valido -> complementa desde SQL hasta >= 3 resultados ordenados sin duplicar dominio
-    const mockBusquedaMulti = jest
-      .fn()
-      .mockResolvedValueOnce({
-        datos: {
-          resultados: [
-            {
-              comercio_nombre: 'Coopelesca',
-              precio_contado: 279900,
-              moneda: 'CRC',
-              url_fuente: 'https://almacen.coopelesca.com/refri-404',
-            },
-          ],
-        },
-        executedTools: [{ url: 'https://almacen.coopelesca.com/refri-404' }],
-      })
-      .mockResolvedValueOnce({
-        datos: {
-          resultados: [
-            {
-              comercio_nombre: 'Samsung Costa Rica',
-              precio_contado: 448900,
-              moneda: 'CRC',
-              url_fuente: 'https://shop.samsung.com/latin/cac/cr/rt6300d-freezer-superior-con-ai-energy-mode-387-l.html',
-            },
-          ],
-        },
-        executedTools: [{ url: 'https://shop.samsung.com/latin/cac/cr/rt6300d-freezer-superior-con-ai-energy-mode-387-l.html' }],
-      })
-      .mockResolvedValueOnce({
-        datos: { resultados: [] },
-        executedTools: [],
-      })
-      .mockResolvedValueOnce({
-        datos: { resultados: [] },
-        executedTools: [],
-      });
+    // Caso 1: Consulta consolidada anti-429 con 1 enlace roto 404 + 1 web valido -> complementa desde SQL hasta >= 3 resultados ordenados sin duplicar dominio
+    const mockBusquedaMulti = jest.fn().mockResolvedValueOnce({
+      ok: true,
+      datos: {
+        resultados: [
+          {
+            comercio_nombre: 'Coopelesca',
+            precio_contado: 279900,
+            moneda: 'CRC',
+            url_fuente: 'https://almacen.coopelesca.com/refri-404',
+          },
+          {
+            comercio_nombre: 'Samsung Costa Rica',
+            precio_contado: 448900,
+            moneda: 'CRC',
+            url_fuente: 'https://shop.samsung.com/latin/cac/cr/rt6300d-freezer-superior-con-ai-energy-mode-387-l.html',
+          },
+        ],
+      },
+      executedTools: [
+        { url: 'https://almacen.coopelesca.com/refri-404' },
+        { url: 'https://shop.samsung.com/latin/cac/cr/rt6300d-freezer-superior-con-ai-energy-mode-387-l.html' },
+      ],
+    });
 
     const resConsolidado = await compararPreciosComercios({
       usuarioId: 1,
@@ -379,7 +372,7 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
       },
     });
 
-    expect(mockBusquedaMulti).toHaveBeenCalledTimes(4);
+    expect(mockBusquedaMulti).toHaveBeenCalledTimes(1);
     expect(mockBusquedaMulti.mock.calls[0][0].temperature).toBe(0.1);
     expect(resConsolidado.busqueda_profunda).toBe(true);
     expect(resConsolidado.fuente).toBe('busqueda_web_y_catalogo');
@@ -395,26 +388,21 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
 
     // Caso 2: 3 comercios web distintos verificados -> no consulta catalogo SQL
     mockCatalogo.findAll.mockClear();
-    const mockBusquedaCompleta = jest
-      .fn()
-      .mockResolvedValueOnce({
-        datos: {
-          resultados: [
-            { comercio_nombre: 'Gollo', precio_contado: 395000, moneda: 'CRC', url_fuente: 'https://www.gollo.com/refri' },
-            { comercio_nombre: 'Siman', precio_contado: 410000, moneda: 'CRC', url_fuente: 'https://cr.siman.com/refri' },
-          ],
-        },
-        executedTools: [{ url: 'https://www.gollo.com/refri' }, { url: 'https://cr.siman.com/refri' }],
-      })
-      .mockResolvedValueOnce({
-        datos: {
-          resultados: [
-            { comercio_nombre: 'Unimart', precio_contado: 389000, moneda: 'CRC', url_fuente: 'https://www.unimart.com/refri' },
-          ],
-        },
-        executedTools: [{ url: 'https://www.unimart.com/refri' }],
-      })
-      .mockResolvedValueOnce({ datos: { resultados: [] }, executedTools: [] });
+    const mockBusquedaCompleta = jest.fn().mockResolvedValueOnce({
+      ok: true,
+      datos: {
+        resultados: [
+          { comercio_nombre: 'Gollo', precio_contado: 395000, moneda: 'CRC', url_fuente: 'https://www.gollo.com/refri' },
+          { comercio_nombre: 'Siman', precio_contado: 410000, moneda: 'CRC', url_fuente: 'https://cr.siman.com/refri' },
+          { comercio_nombre: 'Unimart', precio_contado: 389000, moneda: 'CRC', url_fuente: 'https://www.unimart.com/refri' },
+        ],
+      },
+      executedTools: [
+        { url: 'https://www.gollo.com/refri' },
+        { url: 'https://cr.siman.com/refri' },
+        { url: 'https://www.unimart.com/refri' },
+      ],
+    });
 
     const resWeb3 = await compararPreciosComercios({
       usuarioId: 1,
@@ -1735,55 +1723,44 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
       motivo_clasificacion: 'Alternativa comparable dentro de la misma categoría',
     });
 
-    // 6. Integracion end-to-end: bloquea Vertigo SPA-404 en primera pasada, refina automaticamente (< 2) y devuelve Haven + Outlet como modelo_exacto
-    const mockBusquedaRefinada = jest
-      .fn()
-      .mockResolvedValueOnce({
-        datos: {
-          resultados: [
-            {
-              comercio_nombre: 'Vertigo',
-              producto_encontrado: 'Grand Theft Auto VI PS5',
-              precio_contado: 49500,
-              moneda: 'CRC',
-              url_fuente: 'https://tiendavertigo.com/product?referenceCode=710425676314',
-            },
-            {
-              comercio_nombre: 'Videojuegos Haven',
-              producto_encontrado: 'Grand Theft Auto VI PS5',
-              precio_contado: 43000,
-              moneda: 'CRC',
-              url_fuente: 'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/',
-            },
-          ],
-        },
-        executedTools: [
+    // 6. Integracion end-to-end: bloquea Vertigo SPA-404 en la consulta consolidada y devuelve Haven + Outlet como modelo_exacto
+    const mockBusquedaRefinada = jest.fn().mockResolvedValueOnce({
+      ok: true,
+      datos: {
+        resultados: [
           {
-            urls: [
-              'https://tiendavertigo.com/product?referenceCode=710425676314',
-              'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/',
-            ],
+            comercio_nombre: 'Vertigo',
+            producto_encontrado: 'Grand Theft Auto VI PS5',
+            precio_contado: 49500,
+            moneda: 'CRC',
+            url_fuente: 'https://tiendavertigo.com/product?referenceCode=710425676314',
+          },
+          {
+            comercio_nombre: 'Videojuegos Haven',
+            producto_encontrado: 'Grand Theft Auto VI PS5',
+            precio_contado: 43000,
+            moneda: 'CRC',
+            url_fuente: 'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/',
+          },
+          {
+            comercio_nombre: 'Videojuegos Outlet',
+            producto_encontrado: 'Grand Theft Auto VI - Edición Standard',
+            precio_contado: 45900,
+            moneda: 'CRC',
+            url_fuente: 'https://videojuegosoutlet.com/products/grand-theft-auto-vi-edicion-standard',
           },
         ],
-      })
-      .mockResolvedValueOnce({ datos: { resultados: [] }, executedTools: [] })
-      .mockResolvedValueOnce({ datos: { resultados: [] }, executedTools: [] })
-      .mockResolvedValueOnce({
-        datos: {
-          resultados: [
-            {
-              comercio_nombre: 'Videojuegos Outlet',
-              producto_encontrado: 'Grand Theft Auto VI - Edición Standard',
-              precio_contado: 45900,
-              moneda: 'CRC',
-              url_fuente: 'https://videojuegosoutlet.com/products/grand-theft-auto-vi-edicion-standard',
-            },
+      },
+      executedTools: [
+        {
+          urls: [
+            'https://tiendavertigo.com/product?referenceCode=710425676314',
+            'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/',
+            'https://videojuegosoutlet.com/products/grand-theft-auto-vi-edicion-standard',
           ],
         },
-        executedTools: [
-          { urls: ['https://videojuegosoutlet.com/products/grand-theft-auto-vi-edicion-standard'] },
-        ],
-      });
+      ],
+    });
 
     const fetchMultiReal = jest.fn(async (url) => {
       if (url.includes('tiendavertigo.com')) {
@@ -1816,7 +1793,7 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
       },
     });
 
-    expect(mockBusquedaRefinada).toHaveBeenCalledTimes(4);
+    expect(mockBusquedaRefinada).toHaveBeenCalledTimes(1);
     expect(resGtaCompleto.resultados.some((r) => r.url_fuente.includes('tiendavertigo.com'))).toBe(false);
     expect(resGtaCompleto.resultados).toHaveLength(2);
     expect(resGtaCompleto.resultados.every((r) => r.nivel_coincidencia === 'modelo_exacto')).toBe(true);
@@ -2261,7 +2238,473 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
     });
     expect(mockChatCompletions).toHaveBeenCalledTimes(2);
     expect(mockChatCompletions.mock.calls[1][0].model).toBe('openai/gpt-oss-20b');
+    expect(respFailover.ok).toBe(true);
     expect(respFailover.datos.resultados).toHaveLength(1);
     spyBit.mockRestore();
+  });
+
+  test('motor hibrido Capa 1 JSON-LD/OpenGraph (0 tokens Groq), cuotas ignoradas, OutOfStock y fallo controlado 429', async () => {
+    const htmlJsonLdGraph = `
+      <html>
+        <head>
+          <meta property="og:site_name" content="Haven Costa Rica" />
+          <script type="application/ld+json">
+            {
+              "@context": "https://schema.org",
+              "@graph": [
+                { "@type": "Organization", "name": "Haven Costa Rica" },
+                {
+                  "@type": "Product",
+                  "name": "Grand Theft Auto VI PS5 Preventa",
+                  "brand": { "@type": "Brand", "name": "Rockstar Games" },
+                  "offers": {
+                    "@type": "Offer",
+                    "price": "43000.00",
+                    "priceCurrency": "CRC",
+                    "availability": "https://schema.org/PreOrder"
+                  }
+                }
+              ]
+            }
+          </script>
+        </head>
+        <body><h1>Grand Theft Auto VI PS5</h1></body>
+      </html>
+    `;
+    const datosGraph = extraerDatosProductoDesdeHtml(
+      htmlJsonLdGraph,
+      'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/'
+    );
+    expect(datosGraph.precio).toBe(43000);
+    expect(datosGraph.moneda).toBe('CRC');
+    expect(datosGraph.comercioNombre).toBe('Haven Costa Rica');
+    expect(datosGraph.fuenteExtraccion).toBe('json_ld');
+
+    const htmlPsStore = `
+      <html>
+        <head>
+          <script type="application/ld+json">
+            {"@type":"Product","name":"Grand Theft Auto VI","offers":{"@type":"Offer","price":79.99,"priceCurrency":"USD","availability":"https://schema.org/InStock"}}
+          </script>
+        </head>
+      </html>
+    `;
+    const datosPs = extraerDatosProductoDesdeHtml(
+      htmlPsStore,
+      'https://store.playstation.com/es-cr/product/EP1004-PPSA01547_00-GTAVISTANDARD001'
+    );
+    expect(datosPs.precio).toBe(79.99);
+    expect(datosPs.moneda).toBe('USD');
+    expect(datosPs.comercioNombre).toBe('PlayStation Store CR');
+
+    const htmlTachadoYCuotas = `
+      <html>
+        <body>
+          <h1>The Legend of Zelda Tears of the Kingdom</h1>
+          <p>Desde 12 cuotas de ₡4,200 al mes sin intereses. Envío gratis desde ₡50,000.</p>
+          <del>₡53,000.00</del> <ins>₡42,400.00</ins>
+        </body>
+      </html>
+    `;
+    const datosIns = extraerDatosProductoDesdeHtml(
+      htmlTachadoYCuotas,
+      'https://intekcr.com/product/the-legend-of-zelda-tears-of-the-kingdom/'
+    );
+    expect(datosIns.precio).toBe(42400);
+    expect(datosIns.comercioNombre).toBe('Intek CR');
+
+    expect(
+      extraerPrecioContadoSinCuotas('12 minicuotas de ₡8,500 mensual | Envio gratis desde ₡30,000 | Contado ₡49.000')
+    ).toEqual({ precio: 49000, moneda: 'CRC' });
+
+    const htmlAgotado = `
+      <html>
+        <head>
+          <script type="application/ld+json">
+            {"@type":"Product","name":"PlayStation 5 Slim","offers":{"@type":"Offer","price":320000,"priceCurrency":"CRC","availability":"https://schema.org/OutOfStock"}}
+          </script>
+        </head>
+        <body><span>₡320,000</span></body>
+      </html>
+    `;
+    const datosAgotado = extraerDatosProductoDesdeHtml(htmlAgotado, 'https://tiendacr.com/ps5-slim');
+    expect(datosAgotado.disponibilidadOk).toBe(false);
+    expect(datosAgotado.precio).toBeNull();
+
+    // decodificarUrlBuscador + resolverNombreComercioLimpio
+    expect(
+      decodificarUrlBuscador('//duckduckgo.com/l/?uddg=https%3A%2F%2Fextremetechcr.com%2Ftienda%2Fps5-slim&rut=abc')
+    ).toBe('https://extremetechcr.com/tienda/ps5-slim');
+    expect(
+      decodificarUrlBuscador(
+        'https://www.bing.com/ck/a?!&&u=a1aHR0cHM6Ly9pbnRla2NyLmNvbS9wcm9kdWN0L3BzNS8&ntb=1'
+      )
+    ).toBe('https://intekcr.com/product/ps5/');
+    expect(resolverNombreComercioLimpio('https://extremetechcr.com/producto/a')).toBe('ExtremeTech CR');
+
+    // buscarEnWebDirectaCostaRica (DDG HTML + DDG Lite, filtrando noticias y guias)
+    const ddgHtmlMock = `
+      <a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Flaprensalibre.cr%2Fnoticias%2Fgta-vi">Noticia GTA VI</a>
+      <div class="result__snippet">Precio de lanzamiento</div>
+      <a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fextremetechcr.com%2Ftienda%2Fgrand-theft-auto-vi-ps5">Grand Theft Auto VI PS5</a>
+      <div class="result__snippet">Contado ₡44,900</div>
+    `;
+    const ddgLiteMock = `
+      <a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fbonoxs.com%2Fcr%2Fguias%2Fgta-vi" class='result-link'>Guia GTA</a>
+      <td class='result-snippet'>Guia informativa</td>
+      <a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fvideojuegoshaven.com%2Fproducto%2Fgrand-theft-auto-vi-ps5-preventa%2F" class='result-link'>Grand Theft Auto VI Preventa</a>
+      <td class='result-snippet'>Preventa ₡43,000</td>
+    `;
+    const fetchBuscadorMock = jest.fn(async (url) => {
+      if (url.includes('html.duckduckgo.com')) {
+        return { ok: true, status: 200, text: async () => ddgHtmlMock };
+      }
+      return { ok: true, status: 200, text: async () => ddgLiteMock };
+    });
+    const directos = await buscarEnWebDirectaCostaRica('Grand Theft Auto VI Costa Rica', {
+      fetchImpl: fetchBuscadorMock,
+      timeoutMs: 2000,
+    });
+    expect(directos.map((d) => d.comercio_nombre)).toEqual(['ExtremeTech CR', 'Haven Costa Rica']);
+    expect(directos[0].precio_contado).toBe(44900);
+
+    // Capa 1 con >= 3 tiendas verificadas NO invoca Groq (0 tokens)
+    const spyGroqCero = jest.fn();
+    const resCapa1 = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'Grand Theft Auto VI',
+      precioContado: 45000,
+      moneda: 'CRC',
+      buscarWebDirectaImpl: async () => [
+        {
+          comercio_nombre: 'ExtremeTech CR',
+          precio_contado: 44900,
+          moneda: 'CRC',
+          url_fuente: 'https://extremetechcr.com/producto/grand-theft-auto-vi-ps5',
+          producto_encontrado: 'Grand Theft Auto VI PS5',
+          origen: 'busqueda_web',
+          origen_capa1: true,
+        },
+        {
+          comercio_nombre: 'Intek CR',
+          precio_contado: 42400,
+          moneda: 'CRC',
+          url_fuente: 'https://intekcr.com/product/grand-theft-auto-vi-ps5/',
+          producto_encontrado: 'Grand Theft Auto VI PS5',
+          origen: 'busqueda_web',
+          origen_capa1: true,
+        },
+        {
+          comercio_nombre: 'Haven Costa Rica',
+          precio_contado: 43000,
+          moneda: 'CRC',
+          url_fuente: 'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/',
+          producto_encontrado: 'Grand Theft Auto VI PS5',
+          origen: 'busqueda_web',
+          origen_capa1: true,
+        },
+      ],
+      verificarUrlImpl: async (url) => ({
+        valida: true,
+        status: 200,
+        urlFinal: url,
+        tituloHtml: 'Grand Theft Auto VI PS5',
+        precioHtml: url.includes('intek') ? 42400 : url.includes('haven') ? 43000 : 44900,
+        monedaHtml: 'CRC',
+        disponibilidadOkHtml: true,
+        evidenciaHtmlExtraida: true,
+      }),
+      modelos: {
+        ejecutarAgenteBusqueda: spyGroqCero,
+        CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    expect(spyGroqCero).not.toHaveBeenCalled();
+    expect(resCapa1.fuente).toBe('busqueda_web');
+    expect(resCapa1.resultados).toHaveLength(3);
+
+    // Capa 1 con 1 tienda + Groq devuelve { ok: false, motivo: GROQ_RATE_LIMIT } -> preserva la tienda de Capa 1
+    const resCapa1Preservada = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'Grand Theft Auto VI',
+      precioContado: 45000,
+      moneda: 'CRC',
+      buscarWebDirectaImpl: async () => [
+        {
+          comercio_nombre: 'Haven Costa Rica',
+          precio_contado: 43000,
+          moneda: 'CRC',
+          url_fuente: 'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/',
+          producto_encontrado: 'Grand Theft Auto VI PS5',
+          origen: 'busqueda_web',
+          origen_capa1: true,
+        },
+      ],
+      verificarUrlImpl: async (url) => ({
+        valida: true,
+        status: 200,
+        urlFinal: url,
+        tituloHtml: 'Grand Theft Auto VI PS5',
+        precioHtml: 43000,
+        monedaHtml: 'CRC',
+        disponibilidadOkHtml: true,
+        evidenciaHtmlExtraida: true,
+      }),
+      modelos: {
+        ejecutarAgenteBusqueda: async () => ({
+          ok: false,
+          motivo: 'GROQ_RATE_LIMIT',
+          status: 429,
+          datos: { resultados: [] },
+          executedTools: [],
+        }),
+        CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    expect(resCapa1Preservada.fuente).toBe('busqueda_web');
+    expect(resCapa1Preservada.resultados).toHaveLength(1);
+    expect(resCapa1Preservada.resultados[0].comercio_nombre).toBe('Haven Costa Rica');
+
+    // Doble 429 en groqClient.ejecutarAgenteBusqueda -> devuelve { ok: false, motivo: 'GROQ_RATE_LIMIT', status: 429 } y console.warn sin PII
+    const spyWarn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const spyBit2 = jest.spyOn(BitacoraAgenteIa, 'create').mockResolvedValue({});
+    const err429ConHeaders = Object.assign(new Error('Rate limit'), {
+      status: 429,
+      headers: { 'x-ratelimit-remaining-tokens': '0' },
+    });
+    const respDoble429 = await groqClient.ejecutarAgenteBusqueda({
+      usuarioId: 1,
+      codigoAgente: 'AGENTE_3_COMPARADOR',
+      modelo: 'openai/gpt-oss-120b',
+      systemPrompt: 'Devuelve JSON',
+      datosEntrada: { nombre_producto: 'Grand Theft Auto VI' },
+      schemaSalida: require('../../src/services/ia/comparadorComerciosAgent').schemaComparacionWeb,
+      clienteGroq: {
+        chat: {
+          completions: {
+            create: jest.fn().mockRejectedValue(err429ConHeaders),
+          },
+        },
+      },
+    });
+    expect(respDoble429).toEqual({
+      ok: false,
+      motivo: 'GROQ_RATE_LIMIT',
+      status: 429,
+      datos: { resultados: [] },
+      executedTools: [],
+    });
+    expect(spyWarn).toHaveBeenCalled();
+    expect(String(spyWarn.mock.calls[0][1])).not.toMatch(/gsk_|@/);
+    const concurrenciaRes = await mapearConConcurrencia([1, 2, 3, 4, 5], 4, async (n) => n * 2);
+    expect(concurrenciaRes.map((r) => r.value)).toEqual([2, 4, 6, 8, 10]);
+    expect(await mapearConConcurrencia([], 4, async (n) => n)).toEqual([]);
+
+    // OpenGraph, Microdata, JSON inline, texto visible, snippet, AggregateOffer y seller fallback
+    const htmlOg = `<html><head><meta property="og:site_name" content="Tienda Demo CR" /><meta property="og:price:amount" content="38900" /><meta property="og:price:currency" content="CRC" /></head></html>`;
+    const datosOg = extraerDatosProductoDesdeHtml(htmlOg, 'https://tiendanueva.cr/item');
+    expect(datosOg.precio).toBe(38900);
+    expect(datosOg.comercioNombre).toBe('Tienda Demo CR');
+    expect(datosOg.fuenteExtraccion).toBe('opengraph');
+
+    const htmlMicro = `<html><body><span itemprop="price" content="99.95"></span><span itemprop="priceCurrency" content="USD"></span></body></html>`;
+    const datosMicro = extraerDatosProductoDesdeHtml(htmlMicro, 'https://desconocidacr.com/p');
+    expect(datosMicro.precio).toBe(99.95);
+    expect(datosMicro.moneda).toBe('USD');
+    expect(datosMicro.fuenteExtraccion).toBe('microdata');
+
+    const htmlAgg = `<html><head><script type="application/ld+json">{bad json</script><script type="application/ld+json">[{"@type":["Product"],"name":"Taladro DeWalt 20V","offers":{"@type":"AggregateOffer","lowPrice":"89500","priceCurrency":"CRC","offers":[{"@type":"Offer","price":"89500","priceCurrency":"CRC","seller":{"name":"Ferreteria Demo"}}]}}]</script></head></html>`;
+    const datosAgg = extraerDatosProductoDesdeHtml(htmlAgg, 'https://ferreteria-desconocida.cr/taladro');
+    expect(datosAgg.precio).toBe(89500);
+    expect(datosAgg.comercioNombre).toBe('Ferreteria Demo');
+
+    const datosSnippet = extraerDatosProductoDesdeHtml('<html><body>Sin precio</body></html>', 'https://tienda-desconocida.cr/item', 'Contado ₡27,500');
+    expect(datosSnippet.precio).toBe(27500);
+    expect(datosSnippet.fuenteExtraccion).toBe('snippet');
+
+    // Serper, Tavily y fallback cuando consulta es vacia o HTTP falla
+    expect(await buscarEnWebDirectaCostaRica('   ')).toEqual([]);
+    const origSerper = process.env.SERPER_API_KEY;
+    const origTavily = process.env.TAVILY_API_KEY;
+    try {
+      process.env.SERPER_API_KEY = 'serper-test-key';
+      const serperRes = await buscarEnWebDirectaCostaRica('Zelda Tears of the Kingdom', {
+        fetchImpl: jest.fn(async () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            organic: [
+              { link: 'https://intekcr.com/product/zelda-totk/', title: 'Zelda TOTK', snippet: '₡35,000' },
+              { link: 'https://dokicr.com/producto/zelda-totk/', title: 'Zelda', snippet: '₡36,000' },
+              { link: 'https://ticotek.com/producto/zelda-totk/', title: 'Zelda', snippet: '₡37,000' },
+              { link: 'https://extremetechcr.com/producto/zelda-totk/', title: 'Zelda', snippet: '₡38,000' },
+            ],
+          }),
+        })),
+      });
+      expect(serperRes.length).toBeGreaterThanOrEqual(4);
+      delete process.env.SERPER_API_KEY;
+      process.env.TAVILY_API_KEY = 'tavily-test-key';
+      const tavilyOk = await buscarEnWebDirectaCostaRica('Zelda', {
+        maxCandidatos: 2,
+        fetchImpl: jest.fn(async (url) => {
+          if (url.includes('tavily.com')) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                results: [
+                  { url: 'https://intekcr.com/product/zelda-totk/', title: 'Zelda', content: '₡35,000' },
+                  { url: 'https://dokicr.com/producto/zelda-totk/', title: 'Zelda', content: '₡36,000' },
+                  { url: 'https://ticotek.com/producto/zelda-totk/', title: 'Zelda', content: '₡37,000' },
+                ],
+              }),
+            };
+          }
+          return { ok: true, status: 200, text: async () => '' };
+        }),
+      });
+      expect(tavilyOk).toHaveLength(2);
+      const tavilyRes = await buscarEnWebDirectaCostaRica('Zelda', {
+        fetchImpl: jest.fn(async (url) => {
+          if (url.includes('tavily.com')) {
+            return { ok: false, status: 500 };
+          }
+          return { ok: true, status: 200, text: async () => '' };
+        }),
+      });
+      expect(tavilyRes).toEqual([]);
+    } finally {
+      if (origSerper === undefined) delete process.env.SERPER_API_KEY;
+      else process.env.SERPER_API_KEY = origSerper;
+      if (origTavily === undefined) delete process.env.TAVILY_API_KEY;
+      else process.env.TAVILY_API_KEY = origTavily;
+    }
+
+    // Cobertura adicional de ramas: precio previo sin delimitador, umbral minimo, inline/visible, worker rejection, timeout y snippet rescue en verificacion
+    expect(
+      extraerPrecioContadoSinCuotas('Envio gratis desde ₡30,000 Contado ₡49.000')
+    ).toEqual({ precio: 49000, moneda: 'CRC' });
+    expect(extraerPrecioDeTexto('Comision minima ₡250')).toEqual({ precio: 250, moneda: 'CRC' });
+    expect(extraerPrecioDeTexto('Sticker $1.50')).toEqual({ precio: 1.5, moneda: 'USD' });
+    expect(extraerPrecioDeTexto('')).toBeNull();
+    expect(extraerPrecioDeTexto('Sin precios aqui')).toBeNull();
+
+    const datosInline = extraerDatosProductoDesdeHtml(
+      '<html><script>{"price":"189,000","priceCurrency":"CRC"}</script></html>',
+      'https://tiendanueva.cr/p'
+    );
+    expect(datosInline.precio).toBe(189000);
+    expect(datosInline.fuenteExtraccion).toBe('json_inline');
+
+    const datosVisible = extraerDatosProductoDesdeHtml(
+      '<html><body><span>Oferta especial ₡61,500</span></body></html>',
+      'https://tiendanueva.cr/p'
+    );
+    expect(datosVisible.precio).toBe(61500);
+    expect(datosVisible.fuenteExtraccion).toBe('texto_visible');
+
+    expect(decodificarUrlBuscador('')).toBe('');
+    expect(decodificarUrlBuscador('https://duckduckgo.com/l/?uddg=http%3A%2F%2F127.0.0.1')).toBe('');
+    const rejRes = await mapearConConcurrencia([1], 4, async () => {
+      throw new Error('fallo_worker');
+    });
+    expect(rejRes[0].status).toBe('rejected');
+
+    const ddgErrorRes = await buscarEnWebDirectaCostaRica('PlayStation 5 Slim', {
+      fetchImpl: jest.fn().mockRejectedValue(new Error('network_fail')),
+      timeoutMs: 1000,
+    });
+    expect(ddgErrorRes).toEqual([]);
+
+    const resVerifBordes = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'Grand Theft Auto VI',
+      precioContado: 45000,
+      moneda: 'CRC',
+      buscarWebDirectaImpl: async () => [
+        {
+          comercio_nombre: 'Tienda Agotada',
+          precio_contado: null,
+          moneda: 'CRC',
+          url_fuente: 'https://agotadacr.com/producto/gta-vi',
+          producto_encontrado: 'Grand Theft Auto VI PS5',
+          origen: 'busqueda_web',
+          origen_capa1: true,
+        },
+        {
+          comercio_nombre: 'Tienda Snippet',
+          precio_contado: null,
+          moneda: 'CRC',
+          url_fuente: 'https://snippetcr.com/producto/gta-vi',
+          producto_encontrado: 'Grand Theft Auto VI PS5',
+          snippet_rescate: 'Reserva hoy por ₡43,500',
+          origen: 'busqueda_web',
+          origen_capa1: true,
+        },
+      ],
+      verificarUrlImpl: async (url) => {
+        if (url.includes('agotadacr')) {
+          return {
+            valida: true,
+            status: 200,
+            urlFinal: url,
+            disponibilidadOkHtml: false,
+            evidenciaHtmlExtraida: true,
+          };
+        }
+        return {
+          valida: true,
+          status: 200,
+          urlFinal: url,
+          tituloHtml: 'Grand Theft Auto VI PS5',
+          precioHtml: null,
+          monedaHtml: null,
+          disponibilidadOkHtml: true,
+          evidenciaHtmlExtraida: true,
+        };
+      },
+      modelos: {
+        ejecutarAgenteBusqueda: async () => ({ ok: true, datos: { resultados: [] }, executedTools: [] }),
+        CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    expect(resVerifBordes.resultados).toHaveLength(1);
+    expect(resVerifBordes.resultados[0].precio_contado).toBe(43500);
+
+    expect(deduplicarPorComercioYUrl([
+      {
+        comercio_nombre: 'PlayStation Store CR',
+        precio_contado: 99.99,
+        moneda: 'USD',
+        nivel_coincidencia: 'modelo_exacto',
+        url_fuente: 'https://www.playstation.com/es-cr/games/grand-theft-auto-vi/',
+      },
+      {
+        comercio_nombre: 'PlayStation Store CR',
+        precio_contado: 79.99,
+        moneda: 'USD',
+        nivel_coincidencia: 'modelo_exacto',
+        url_fuente: 'https://store.playstation.com/es-cr/product/EP1004-PPSA01547_00-GTAVISTANDARD001',
+      },
+    ])).toHaveLength(1);
+
+    // Capa 1 falla + Groq sin resultados en categoria fuera de catalogo -> fuente: 'sin_resultados'
+    const resSinResultados = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'Grand Theft Auto VI',
+      buscarWebDirectaImpl: async () => {
+        throw new Error('DDG timeout');
+      },
+      modelos: {
+        ejecutarAgenteBusqueda: async () => ({ ok: true, datos: { resultados: [] }, executedTools: [] }),
+        CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    expect(resSinResultados.fuente).toBe('sin_resultados');
+    expect(resSinResultados.degradado).toBe(true);
+
+    spyWarn.mockRestore();
+    spyBit2.mockRestore();
   });
 });

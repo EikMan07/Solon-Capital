@@ -312,6 +312,19 @@ async function ejecutarAgenteVision({
   }
 }
 
+function extraerRemainingTokens(err) {
+  try {
+    const headers = err?.headers;
+    if (!headers) return null;
+    if (typeof headers.get === 'function') {
+      return headers.get('x-ratelimit-remaining-tokens') || null;
+    }
+    return headers['x-ratelimit-remaining-tokens'] || null;
+  } catch {
+    return null;
+  }
+}
+
 function construirPayloadBusqueda(modelo, { systemPromptJson, mensajeUsuario, maxTokens, temperature }) {
   const payload = {
     model: modelo,
@@ -371,6 +384,14 @@ async function ejecutarAgenteBusqueda({
       completion = await cliente.chat.completions.create(payloadPrincipal);
     } catch (errorInicial) {
       const statusInicial = errorInicial?.status ?? errorInicial?.statusCode;
+      if (statusInicial === 429) {
+        console.warn('[GroqClient]', JSON.stringify({
+          codigoAgente: String(codigoAgente || 'desconocido'),
+          modelo: modeloPrincipal,
+          status: statusInicial,
+          remainingTokens: extraerRemainingTokens(errorInicial),
+        }));
+      }
       if (statusInicial === 429 && modeloPrincipal !== MODELO_RESPALDO_BUSQUEDA_429) {
         modeloEfectivo = MODELO_RESPALDO_BUSQUEDA_429;
         const payloadRespaldo = construirPayloadBusqueda(MODELO_RESPALDO_BUSQUEDA_429, {
@@ -411,13 +432,21 @@ async function ejecutarAgenteBusqueda({
     });
 
     return {
+      ok: true,
       datos: validado,
       executedTools,
     };
   } catch (err) {
-    const status = err?.status ?? err?.statusCode;
+    const status = Number(err?.status ?? err?.statusCode) || 503;
     const estado = status === 429 ? 'rate_limit' : 'error';
     const detalleSinPii = clasificarErrorGroqSinPii(err);
+
+    console.warn('[GroqClient]', JSON.stringify({
+      codigoAgente: String(codigoAgente || 'desconocido'),
+      modelo: modeloEfectivo,
+      status,
+      remainingTokens: extraerRemainingTokens(err),
+    }));
 
     await registrarBitacoraIa({
       usuarioId,
@@ -428,11 +457,13 @@ async function ejecutarAgenteBusqueda({
       resumenSinPii: `Fallo controlado (${estado}: ${detalleSinPii}) en busqueda ${codigoAgente}`,
     });
 
-    throw new ExternalServiceError(
-      `El agente de busqueda ${codigoAgente} no pudo completar la consulta.`,
-      503,
-      status === 429 ? 'GROQ_RATE_LIMIT' : 'GROQ_SEARCH_ERROR'
-    );
+    return {
+      ok: false,
+      motivo: status === 429 ? 'GROQ_RATE_LIMIT' : 'GROQ_SEARCH_ERROR',
+      status,
+      datos: { resultados: [] },
+      executedTools: [],
+    };
   }
 }
 
