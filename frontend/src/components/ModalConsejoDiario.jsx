@@ -200,7 +200,7 @@ export default function ModalConsejoDiario({
                   <Calculator size={15} aria-hidden="true" />
                   <span>{ejemploPersonalizado.titulo}</span>
                 </div>
-                <p className="consejo-ejemplo-texto tabular-nums">{ejemploPersonalizado.texto}</p>
+                <p className="consejo-ejemplo-texto">{ejemploPersonalizado.texto}</p>
               </div>
             )}
 

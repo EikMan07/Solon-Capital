@@ -4954,6 +4954,7 @@ html:not([data-daltonismo="ninguno"]) .btn-accion-analisis-eliminar {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
+  font-family: var(--font-sans, var(--font-body, 'Inter', system-ui, -apple-system, sans-serif));
 }
 
 :root[data-theme="light"] .consejo-ejemplo-box {
@@ -4966,6 +4967,7 @@ html:not([data-daltonismo="ninguno"]) .btn-accion-analisis-eliminar {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
+  font-family: var(--font-sans, var(--font-body, 'Inter', system-ui, -apple-system, sans-serif));
   font-size: 0.78rem;
   font-weight: 700;
   color: #38BDF8;
@@ -4977,13 +4979,17 @@ html:not([data-daltonismo="ninguno"]) .btn-accion-analisis-eliminar {
 
 .consejo-ejemplo-texto {
   margin: 0;
+  font-family: var(--font-sans, var(--font-body, 'Inter', system-ui, -apple-system, sans-serif));
+  font-variant-numeric: tabular-nums;
   font-size: 0.88rem;
-  line-height: 1.55;
-  color: #F4F6F9;
+  line-height: 1.5;
+  font-weight: 400;
+  letter-spacing: normal;
+  color: #E2E8F0;
 }
 
 :root[data-theme="light"] .consejo-ejemplo-texto {
-  color: #0F2942;
+  color: #1E293B;
 }
 
 html:not([data-daltonismo="ninguno"]) .consejo-ejemplo-box {
