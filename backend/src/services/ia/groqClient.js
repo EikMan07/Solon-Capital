@@ -335,7 +335,7 @@ async function ejecutarAgenteBusqueda({
 
   const payloadBusqueda = {
     model: modeloFinal,
-    temperature,
+    temperature: Number.isFinite(Number(temperature)) ? Number(temperature) : 0.1,
     messages: [
       { role: 'system', content: systemPromptJson },
       { role: 'user', content: mensajeUsuario },

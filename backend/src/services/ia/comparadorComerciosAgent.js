@@ -151,6 +151,48 @@ const SLUGS_CATEGORIA_GENERICA = new Set([
 const MARCADOR_PDP_HTML_REGEX =
   /property=["']og:type["'][^>]*content=["']product["']|content=["']product["'][^>]*property=["']og:type["']|"@type"\s*:\s*"product"|itemtype=["']https?:\/\/schema\.org\/product["']/;
 const CONTADOR_CATALOGO_HTML_REGEX = /\b\d{1,4}\s+(articulos|productos|resultados)\b/;
+const RUTA_SOFT_404_REGEX =
+  /(?:^|\/)(?:page-not-found|not-found|404|error-404|pagina-no-encontrada|no-encontrado)(?:\/|\?|$|\.)/i;
+const PARAMS_PRODUCTO_OPACO = new Set([
+  'referencecode',
+  'refcode',
+  'productid',
+  'product_id',
+  'itemid',
+  'item_id',
+  'id',
+  'sku',
+  'code',
+  'codigo',
+  'pid',
+  'prodid',
+  'articulo',
+]);
+const SEGMENTOS_PATH_SIN_SLUG = new Set([
+  'product',
+  'products',
+  'producto',
+  'productos',
+  'item',
+  'items',
+  'p',
+  'pd',
+  'pdp',
+  'detail',
+  'detalle',
+  'articulo',
+  'articulos',
+  'shop',
+  'store',
+  'tienda',
+  'es',
+  'en',
+  'cr',
+  'catalog',
+  'catalogo',
+  'buy',
+  'comprar',
+]);
 
 const schemaComparacionWeb = z
   .object({
@@ -613,13 +655,8 @@ function normalizarTextoComparacion(texto) {
   return extras.length > 0 ? `${conArabigos} ${extras.join(' ')}` : conArabigos;
 }
 
-function extraerTituloHtml(htmlTexto) {
-  const match = String(htmlTexto || '').match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-  if (!match) {
-    return '';
-  }
-
-  return match[1]
+function decodificarEntidadesHtml(texto, maxLen = 220) {
+  return String(texto || '')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&amp;/gi, '&')
     .replace(/&quot;/gi, '"')
@@ -630,7 +667,95 @@ function extraerTituloHtml(htmlTexto) {
     .replace(/&#(\d+);/g, (_, num) => String.fromCharCode(Number(num)))
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 180);
+    .slice(0, maxLen);
+}
+
+function extraerTituloHtml(htmlTexto) {
+  const match = String(htmlTexto || '').match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  return match ? decodificarEntidadesHtml(match[1], 180) : '';
+}
+
+function extraerMetaTagHtml(htmlTexto, nombres) {
+  const listaNombres = Array.isArray(nombres) ? nombres : [nombres];
+  const grupo = listaNombres.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const directo = new RegExp(
+    `<meta\\b[^>]*\\b(?:property|name)=["'](?:${grupo})["'][^>]*\\bcontent=["']([^"']*)["'][^>]*>`,
+    'i'
+  );
+  const inverso = new RegExp(
+    `<meta\\b[^>]*\\bcontent=["']([^"']*)["'][^>]*\\b(?:property|name)=["'](?:${grupo})["'][^>]*>`,
+    'i'
+  );
+  const match = String(htmlTexto || '').match(directo) || String(htmlTexto || '').match(inverso);
+  return match ? decodificarEntidadesHtml(match[1], 240) : '';
+}
+
+function extraerPrimerH1Html(htmlTexto) {
+  const match = String(htmlTexto || '').match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+  return match ? decodificarEntidadesHtml(match[1], 200) : '';
+}
+
+function extraerTextoVisibleHtml(htmlTexto) {
+  const sinScripts = String(htmlTexto || '')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ');
+  return decodificarEntidadesHtml(sinScripts, 4000);
+}
+
+function tieneEsquemaProductoHtml(htmlTexto) {
+  const html = String(htmlTexto || '');
+  const normalizado = normalizarTextoComparable(html);
+  if (MARCADOR_PDP_HTML_REGEX.test(normalizado)) {
+    return true;
+  }
+  if (
+    /\b(?:product:price:amount|woocommerce-price-amount|vtex-product-price|shopify-payment-button|add-to-cart|agregar al carrito|anadir al carrito)\b/.test(
+      normalizado
+    )
+  ) {
+    return true;
+  }
+  return /(?:₡|\bcrc\b|\busd\b|\$\s*\d{2,})[\s\S]{0,600}\b(?:comprar|agregar al carrito|anadir al carrito|preventa|disponible|existencia)\b/.test(
+    normalizado
+  );
+}
+
+function detectarCascaronSpaVacio(htmlTexto, tieneEsquemaProducto) {
+  if (tieneEsquemaProducto) {
+    return false;
+  }
+  const html = String(htmlTexto || '');
+  const tieneContenedorCsr =
+    /id=["'](?:root|app|__next|__nuxt)["']/i.test(html) ||
+    /<noscript[^>]*>[\s\S]*?(?:javascript|enable js|habilit)/i.test(html);
+
+  const matchNext = html.match(/<script[^>]*id=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i);
+  const tieneNextSinProducto = Boolean(
+    matchNext &&
+      !/["'](?:price|precio|sku|offers|product|nombre_producto)["']\s*:/i.test(matchNext[1] || '')
+  );
+
+  return tieneContenedorCsr || tieneNextSinProducto;
+}
+
+function extraerMetadatosHtml(htmlTexto) {
+  const tituloHtml = extraerTituloHtml(htmlTexto);
+  const ogTitle = extraerMetaTagHtml(htmlTexto, ['og:title', 'twitter:title']);
+  const metaDescription = extraerMetaTagHtml(htmlTexto, ['description', 'og:description']);
+  const h1Texto = extraerPrimerH1Html(htmlTexto);
+  const textoVisibleHtml = extraerTextoVisibleHtml(htmlTexto);
+  const tieneEsquemaProducto = tieneEsquemaProductoHtml(htmlTexto);
+  const esCascaronSpaVacio = detectarCascaronSpaVacio(htmlTexto, tieneEsquemaProducto);
+
+  return {
+    tituloHtml,
+    ogTitle,
+    metaDescription,
+    h1Texto,
+    textoVisibleHtml,
+    tieneEsquemaProducto,
+    esCascaronSpaVacio,
+  };
 }
 
 function limpiarMencionesSecundariasPantalla(textoNormalizado) {
@@ -713,6 +838,45 @@ function extraerCodigosModeloTexto(textoNormalizado) {
   return codigos;
 }
 
+function extraerTokensNucleares(textoOriginal) {
+  const conArabigos = normalizarTextoComparable(textoOriginal)
+    .replace(/[^a-z0-9.\s]+/g, ' ')
+    .replace(/(?<!\d)\.|\.(?!\d)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\b(i|ii|iii|iv|v|vi|vii|viii|ix|x)\b/g, (romano) => MAPA_NUMEROS_ROMANOS[romano]);
+
+  const sinMedidas = conArabigos.replace(
+    /\b\d+(?:\.\d+)?\s*(?:pies|pie|ft|in|pulgadas|pulg|litros|lts|ml|kg|gr|g|btu|gb|tb|mb|mah|hz|rpm|w|kw|v)\b/g,
+    ' '
+  );
+  const tokens = sinMedidas.match(/[a-z0-9]+/g) || [];
+  const marcaSet = new Set(MARCAS_CONSUMO);
+  const vistos = new Set();
+  const nucleares = [];
+
+  for (const token of tokens) {
+    const esNumeroVersion = /^\d+$/.test(token) && token.length <= 4;
+    const esPalabraSignificativa = token.length >= 3 || /^[a-z]\d+|\d+[a-z]+$/.test(token);
+    if (!esNumeroVersion && !esPalabraSignificativa) {
+      continue;
+    }
+    if (
+      STOPWORDS_PRODUCTO.has(token) ||
+      marcaSet.has(token) ||
+      MEDIDAS_EXCLUIDAS_REGEX.test(token)
+    ) {
+      continue;
+    }
+    if (!vistos.has(token)) {
+      vistos.add(token);
+      nucleares.push(token);
+    }
+  }
+
+  return nucleares;
+}
+
 function extraerPerfilProducto(nombreProducto) {
   const nombreOriginal = String(nombreProducto || '').trim().replace(/\s+/g, ' ');
   const normalizadoBase = normalizarTextoComparable(nombreOriginal);
@@ -724,6 +888,8 @@ function extraerPerfilProducto(nombreProducto) {
     MARCAS_CONSUMO.find((m) => new RegExp(`\\b${m}\\b`).test(normalizado)) || null;
   const codigosModelo = extraerCodigosModeloTexto(normalizadoBase);
   const tokensDistintivos = extraerTokensDistintivos(normalizado);
+  const tokensNucleares = extraerTokensNucleares(nombreOriginal);
+  const tieneCodigoModelo = codigosModelo.length > 0;
 
   const prefijosModelo = [];
   for (const codigo of codigosModelo) {
@@ -762,10 +928,16 @@ function extraerPerfilProducto(nombreProducto) {
     esAccesorio,
     marca,
     codigosModelo,
+    tieneCodigoModelo,
     prefijosModelo,
     atributosClave,
     tokensDistintivos,
+    tokensNucleares,
   };
+}
+
+function productoTieneCodigoModelo(nombreProducto) {
+  return extraerPerfilProducto(nombreProducto).tieneCodigoModelo;
 }
 
 function obtenerRaizSerieModelo(codigo) {
@@ -799,19 +971,219 @@ function convertirPrecioACrc(precioContado, moneda, tipoCambioVenta = 510) {
   return moneda === 'USD' ? Number((precio * tc).toFixed(2)) : precio;
 }
 
+function esUrlProductoParametricaOpaca(urlStr) {
+  let parsed;
+  try {
+    parsed = new URL(String(urlStr || '').trim());
+  } catch {
+    return false;
+  }
+
+  let tieneParamOpaco = false;
+  for (const [clave, valor] of parsed.searchParams.entries()) {
+    if (PARAMS_PRODUCTO_OPACO.has(clave.toLowerCase()) && String(valor || '').trim().length > 0) {
+      tieneParamOpaco = true;
+      break;
+    }
+  }
+  if (!tieneParamOpaco) {
+    return false;
+  }
+
+  const segmentos = parsed.pathname
+    .split('/')
+    .filter(Boolean)
+    .map((s) => normalizarSegmentoUrl(s).replace(/\.(html|htm|php|aspx)$/i, '').trim())
+    .filter(Boolean);
+
+  if (segmentos.length === 0) {
+    return true;
+  }
+
+  return segmentos.every(
+    (seg) => SEGMENTOS_PATH_SIN_SLUG.has(seg) || /^\d+$/.test(seg) || seg.length <= 2
+  );
+}
+
+function contieneTokenEnTexto(textoNormalizado, token) {
+  return new RegExp(`\\b${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(textoNormalizado);
+}
+
+function verificarEvidenciaRealEnPagina(perfilObjetivo, evidencia = {}) {
+  const urlEvaluada = evidencia?.urlFinal || evidencia?.url_fuente || '';
+  const slugValido = !esUrlProductoParametricaOpaca(urlEvaluada)
+    ? extraerPathnameLimpio(urlEvaluada)
+    : '';
+  const fuenteReal = [
+    evidencia?.tituloHtml,
+    evidencia?.ogTitle,
+    evidencia?.h1Texto,
+    evidencia?.metaDescription,
+    evidencia?.textoVisibleHtml,
+    slugValido,
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  if (!fuenteReal.trim()) {
+    return false;
+  }
+
+  const textoBase = normalizarTextoComparable(fuenteReal);
+  const textoNorm = normalizarTextoComparacion(fuenteReal);
+
+  if (!perfilObjetivo) {
+    return Boolean(
+      evidencia?.tieneEsquemaProducto ||
+        evidencia?.ogTitle ||
+        evidencia?.h1Texto ||
+        evidencia?.metaDescription
+    );
+  }
+
+  const codigos = extraerCodigosModeloTexto(textoBase);
+  if (tieneCodigoModeloExacto(perfilObjetivo, textoNorm, codigos)) {
+    return true;
+  }
+
+  const marcaPresente = Boolean(
+    perfilObjetivo?.marca && contieneTokenEnTexto(textoNorm, perfilObjetivo.marca)
+  );
+  const tokensNucleares = Array.isArray(perfilObjetivo?.tokensNucleares)
+    ? perfilObjetivo.tokensNucleares
+    : [];
+  const nuclearesCoincidentes = tokensNucleares.filter((tok) =>
+    contieneTokenEnTexto(textoNorm, tok)
+  ).length;
+  const distintivos = Array.isArray(perfilObjetivo?.tokensDistintivos)
+    ? perfilObjetivo.tokensDistintivos
+    : [];
+  const distintivosCoincidentes = distintivos.filter((tok) =>
+    contieneTokenEnTexto(textoNorm, tok)
+  ).length;
+
+  if (tokensNucleares.length >= 2) {
+    return nuclearesCoincidentes >= 2 || (marcaPresente && nuclearesCoincidentes >= 1);
+  }
+
+  return (
+    distintivosCoincidentes >= 1 ||
+    nuclearesCoincidentes >= 1 ||
+    (marcaPresente &&
+      Boolean(perfilObjetivo?.categoria) &&
+      detectarCategoriaProducto(textoNorm) === perfilObjetivo.categoria)
+  );
+}
+
+function slugContieneEvidenciaProducto(urlStr, perfilObjetivo) {
+  if (esUrlProductoParametricaOpaca(urlStr)) {
+    return false;
+  }
+  if (!perfilObjetivo) {
+    return true;
+  }
+  const slug = extraerPathnameLimpio(urlStr);
+  const slugBase = normalizarTextoComparable(slug);
+  const slugNorm = normalizarTextoComparacion(slug);
+  if (!slugNorm) {
+    return false;
+  }
+
+  const codigos = extraerCodigosModeloTexto(slugBase);
+  if (tieneCodigoModeloExacto(perfilObjetivo, slugNorm, codigos)) {
+    return true;
+  }
+
+  const marcaOk = Boolean(
+    perfilObjetivo?.marca && contieneTokenEnTexto(slugNorm, perfilObjetivo.marca)
+  );
+  const tokensClave = [
+    ...(Array.isArray(perfilObjetivo?.tokensNucleares) ? perfilObjetivo.tokensNucleares : []),
+    ...(Array.isArray(perfilObjetivo?.tokensDistintivos) ? perfilObjetivo.tokensDistintivos : []),
+  ];
+  const unicos = Array.from(new Set(tokensClave));
+  const matches = unicos.filter((tok) => contieneTokenEnTexto(slugNorm, tok)).length;
+
+  return matches >= 2 || (matches >= 1 && (unicos.length <= 1 || marcaOk));
+}
+
 function evaluarCoincidenciaProducto(
   perfilObjetivo,
   candidato,
   tituloHtml = '',
-  { precioObjetivoCrc = null, tipoCambioVenta = 510 } = {}
+  {
+    precioObjetivoCrc = null,
+    tipoCambioVenta = 510,
+    ogTitle = '',
+    h1Texto = '',
+    metaDescription = '',
+    textoVisibleHtml = '',
+    esCascaronSpaVacio = false,
+    evidenciaHtmlExtraida = false,
+  } = {}
 ) {
   const pathnameLimpio = extraerPathnameLimpio(candidato?.url_fuente);
   const tituloCandidato = tituloHtml || candidato?.titulo_html || '';
+  const urlCandidato = candidato?.url_fuente || '';
+  const esUrlOpaca = esUrlProductoParametricaOpaca(urlCandidato);
+  const esOrigenWeb = candidato?.origen === 'busqueda_web';
 
-  const fuenteTextoCandidato = [
-    candidato?.producto_encontrado,
+  const fuenteEvidenciaRealPagina = [
     tituloCandidato,
-    pathnameLimpio,
+    ogTitle || candidato?.og_title,
+    h1Texto || candidato?.h1_texto,
+    metaDescription || candidato?.meta_description,
+    textoVisibleHtml || candidato?.texto_visible_html,
+    esUrlOpaca ? '' : pathnameLimpio,
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  if (
+    esOrigenWeb &&
+    (esCascaronSpaVacio || (esUrlOpaca && evidenciaHtmlExtraida)) &&
+    !verificarEvidenciaRealEnPagina(perfilObjetivo, {
+      urlFinal: urlCandidato,
+      tituloHtml: tituloCandidato,
+      ogTitle: ogTitle || candidato?.og_title,
+      h1Texto: h1Texto || candidato?.h1_texto,
+      metaDescription: metaDescription || candidato?.meta_description,
+      textoVisibleHtml: textoVisibleHtml || candidato?.texto_visible_html,
+    })
+  ) {
+    return {
+      aceptado: false,
+      nivel_coincidencia: null,
+      motivo_clasificacion: 'spa_soft_404_sin_evidencia',
+    };
+  }
+
+  if (esOrigenWeb && evidenciaHtmlExtraida) {
+    const tieneEvidenciaEnPagina = verificarEvidenciaRealEnPagina(perfilObjetivo, {
+      urlFinal: urlCandidato,
+      tituloHtml: tituloCandidato,
+      ogTitle: ogTitle || candidato?.og_title,
+      h1Texto: h1Texto || candidato?.h1_texto,
+      metaDescription: metaDescription || candidato?.meta_description,
+      textoVisibleHtml: textoVisibleHtml || candidato?.texto_visible_html,
+    });
+    if (!tieneEvidenciaEnPagina && fuenteEvidenciaRealPagina.trim()) {
+      return {
+        aceptado: false,
+        nivel_coincidencia: null,
+        motivo_clasificacion: 'sin_evidencia_en_pagina',
+      };
+    }
+  }
+
+  const incluirProductoLlm = !(esOrigenWeb && evidenciaHtmlExtraida && !esUrlOpaca);
+  const fuenteTextoCandidato = [
+    incluirProductoLlm || !fuenteEvidenciaRealPagina.trim() ? candidato?.producto_encontrado : '',
+    tituloCandidato,
+    ogTitle || candidato?.og_title,
+    h1Texto || candidato?.h1_texto,
+    metaDescription || candidato?.meta_description,
+    esUrlOpaca ? '' : pathnameLimpio,
     candidato?.categoria_catalogo || candidato?.categoria,
   ]
     .filter(Boolean)
@@ -828,7 +1200,7 @@ function evaluarCoincidenciaProducto(
     : [];
   const tieneCoincidenciaLexica =
     matchExacto ||
-    tokensDistintivos.some((tok) => new RegExp(`\\b${tok}\\b`).test(textoCombinado));
+    tokensDistintivos.some((tok) => contieneTokenEnTexto(textoCombinado, tok));
 
   const precioObjNum =
     precioObjetivoCrc !== null && precioObjetivoCrc !== undefined && Number(precioObjetivoCrc) > 0
@@ -897,7 +1269,7 @@ function evaluarCoincidenciaProducto(
   }
 
   const coincideMarcaOCategoria =
-    (perfilObjetivo?.marca && new RegExp(`\\b${perfilObjetivo.marca}\\b`).test(textoCombinado)) ||
+    (perfilObjetivo?.marca && contieneTokenEnTexto(textoCombinado, perfilObjetivo.marca)) ||
     (perfilObjetivo?.categoria && categoriaCandidato === perfilObjetivo.categoria);
 
   if (perfilObjetivo?.codigosModelo?.length > 0) {
@@ -938,16 +1310,41 @@ function evaluarCoincidenciaProducto(
         motivo_clasificacion: 'Coincidencia directa de serie de modelo',
       };
     }
-  } else if (perfilObjetivo?.marca && perfilObjetivo?.categoria) {
-    const coincideMarca = new RegExp(`\\b${perfilObjetivo.marca}\\b`).test(textoCombinado);
-    const coincideCategoria = categoriaCandidato === perfilObjetivo.categoria;
-    const coincideAtributo = perfilObjetivo.atributosClave.some((atr) => textoCombinado.includes(atr));
-    if (coincideMarca && coincideCategoria && coincideAtributo) {
+  } else {
+    const tokensNucleares = Array.isArray(perfilObjetivo?.tokensNucleares)
+      ? perfilObjetivo.tokensNucleares
+      : [];
+    const marcaPresente =
+      !perfilObjetivo?.marca || contieneTokenEnTexto(textoCombinado, perfilObjetivo.marca);
+    const tieneSuficientesNucleares =
+      tokensNucleares.length >= 2 ||
+      (Boolean(perfilObjetivo?.marca) && tokensNucleares.length >= 1);
+
+    if (
+      marcaPresente &&
+      tieneSuficientesNucleares &&
+      tokensNucleares.every((tok) => contieneTokenEnTexto(textoCombinado, tok))
+    ) {
       return {
         aceptado: true,
         nivel_coincidencia: 'modelo_exacto',
-        motivo_clasificacion: 'Coincidencia de marca y especificaciones clave',
+        motivo_clasificacion: 'Mismo producto identificado',
       };
+    }
+
+    if (perfilObjetivo?.marca && perfilObjetivo?.categoria) {
+      const coincideMarca = contieneTokenEnTexto(textoCombinado, perfilObjetivo.marca);
+      const coincideCategoria = categoriaCandidato === perfilObjetivo.categoria;
+      const coincideAtributo = perfilObjetivo.atributosClave.some((atr) =>
+        textoCombinado.includes(atr)
+      );
+      if (coincideMarca && coincideCategoria && coincideAtributo) {
+        return {
+          aceptado: true,
+          nivel_coincidencia: 'modelo_exacto',
+          motivo_clasificacion: 'Coincidencia de marca y especificaciones clave',
+        };
+      }
     }
   }
 
@@ -955,12 +1352,15 @@ function evaluarCoincidenciaProducto(
     aceptado: true,
     nivel_coincidencia: 'similar',
     motivo_clasificacion: perfilObjetivo?.categoria
-      ? 'Opción comparable dentro de la misma categoría'
+      ? 'Alternativa comparable dentro de la misma categoría'
       : 'Opción comparable verificada en comercio',
   };
 }
 
 function detectarSoft404(htmlTexto, tituloOPagina = '') {
+  if (tituloOPagina && RUTA_SOFT_404_REGEX.test(String(tituloOPagina).trim())) {
+    return true;
+  }
   const combinado = normalizarTextoComparable(`${tituloOPagina} ${htmlTexto}`);
   if (!combinado.trim()) {
     return false;
@@ -1091,6 +1491,7 @@ async function verificarUrlEnVivo(
     lookupImpl = dns.promises.lookup,
     permitirWaf403 = false,
     desdeExecutedTools = false,
+    perfilObjetivo = null,
   } = {}
 ) {
   let urlActual = typeof urlStr === 'string' ? urlStr.trim() : '';
@@ -1102,6 +1503,10 @@ async function verificarUrlEnVivo(
 
     if (esUrlListadoGenerico(urlActual)) {
       return { valida: false, status: null, urlFinal: urlActual, motivo: 'url_listado_generico' };
+    }
+
+    if (RUTA_SOFT_404_REGEX.test(urlActual)) {
+      return { valida: false, status: null, urlFinal: urlActual, motivo: 'soft_404' };
     }
 
     const hostname = new URL(urlActual).hostname.toLowerCase();
@@ -1154,6 +1559,22 @@ async function verificarUrlEnVivo(
       (esComercioDigitalCostaRica(urlActual) || desdeExecutedTools)
     ) {
       await cancelarBody(response);
+      if (esUrlProductoParametricaOpaca(urlActual)) {
+        return {
+          valida: false,
+          status,
+          urlFinal: urlActual,
+          motivo: 'waf_url_opaca_sin_evidencia',
+        };
+      }
+      if (perfilObjetivo && !slugContieneEvidenciaProducto(urlActual, perfilObjetivo)) {
+        return {
+          valida: false,
+          status,
+          urlFinal: urlActual,
+          motivo: 'waf_slug_sin_evidencia',
+        };
+      }
       const valida = esUrlPublicaHttpsValida(urlActual) && !esUrlListadoGenerico(urlActual);
       return {
         valida,
@@ -1169,7 +1590,7 @@ async function verificarUrlEnVivo(
     }
 
     const fragmentoHtml = await leerFragmentoAcotado(response, MAX_BYTES_VERIFICACION);
-    if (detectarSoft404(fragmentoHtml)) {
+    if (detectarSoft404(fragmentoHtml, urlActual)) {
       return { valida: false, status, urlFinal: urlActual, motivo: 'soft_404' };
     }
 
@@ -1181,12 +1602,36 @@ async function verificarUrlEnVivo(
       return { valida: false, status, urlFinal: urlActual, motivo: 'protocolo_no_https' };
     }
 
+    const metadatos = extraerMetadatosHtml(fragmentoHtml);
+    const urlOpaca = esUrlProductoParametricaOpaca(urlActual);
+    if (urlOpaca || metadatos.esCascaronSpaVacio) {
+      const tieneEvidenciaReal = verificarEvidenciaRealEnPagina(perfilObjetivo, {
+        urlFinal: urlActual,
+        ...metadatos,
+      });
+      if (!tieneEvidenciaReal) {
+        return {
+          valida: false,
+          status,
+          urlFinal: urlActual,
+          motivo: 'spa_soft_404_sin_evidencia',
+        };
+      }
+    }
+
     return {
       valida: true,
       status,
       urlFinal: urlActual,
       motivo: 'ok',
-      tituloHtml: extraerTituloHtml(fragmentoHtml),
+      tituloHtml: metadatos.tituloHtml,
+      ogTitle: metadatos.ogTitle,
+      metaDescription: metadatos.metaDescription,
+      h1Texto: metadatos.h1Texto,
+      textoVisibleHtml: metadatos.textoVisibleHtml,
+      tieneEsquemaProducto: metadatos.tieneEsquemaProducto,
+      esCascaronSpaVacio: metadatos.esCascaronSpaVacio,
+      evidenciaHtmlExtraida: true,
     };
   }
 
@@ -1490,12 +1935,15 @@ async function verificarListaCandidatos(
         check: await verificarUrlImpl(item.url_fuente, {
           permitirWaf403,
           desdeExecutedTools: item.origen === 'busqueda_web',
+          perfilObjetivo,
         }),
       };
     })
   );
 
   const validos = [];
+  const urlsDescartadas = new Set();
+  const dominiosDescartados = new Set();
   let descartados = 0;
   let descartadosCategoria = 0;
 
@@ -1505,19 +1953,36 @@ async function verificarListaCandidatos(
       const urlFinalSegura = esUrlPublicaHttpsValida(check.urlFinal) ? check.urlFinal : item.url_fuente;
       if (esUrlListadoGenerico(urlFinalSegura)) {
         descartados += 1;
+        urlsDescartadas.add(urlFinalSegura);
         continue;
       }
       const tituloHtml = typeof check.tituloHtml === 'string' ? check.tituloHtml : '';
-      const productoFinal = (item.producto_encontrado || tituloHtml || '').trim().slice(0, 220) || null;
+      const ogTitle = typeof check.ogTitle === 'string' ? check.ogTitle : '';
+      const h1Texto = typeof check.h1Texto === 'string' ? check.h1Texto : '';
+      const metaDescription = typeof check.metaDescription === 'string' ? check.metaDescription : '';
+      const textoVisibleHtml = typeof check.textoVisibleHtml === 'string' ? check.textoVisibleHtml : '';
+      const productoFinal =
+        (item.producto_encontrado || ogTitle || h1Texto || tituloHtml || '').trim().slice(0, 220) ||
+        null;
       const evaluacion = evaluarCoincidenciaProducto(
         perfilObjetivo,
-        { ...item, producto_encontrado: productoFinal },
+        { ...item, url_fuente: urlFinalSegura, producto_encontrado: productoFinal },
         tituloHtml,
-        { precioObjetivoCrc, tipoCambioVenta }
+        {
+          precioObjetivoCrc,
+          tipoCambioVenta,
+          ogTitle,
+          h1Texto,
+          metaDescription,
+          textoVisibleHtml,
+          esCascaronSpaVacio: Boolean(check.esCascaronSpaVacio),
+          evidenciaHtmlExtraida: Boolean(check.evidenciaHtmlExtraida),
+        }
       );
 
       if (!evaluacion.aceptado) {
         descartadosCategoria += 1;
+        urlsDescartadas.add(urlFinalSegura);
         continue;
       }
 
@@ -1530,10 +1995,35 @@ async function verificarListaCandidatos(
       });
     } else {
       descartados += 1;
+      if (res.status === 'fulfilled' && res.value?.item?.url_fuente) {
+        urlsDescartadas.add(res.value.item.url_fuente);
+        const dom = normalizarDominioBase(res.value.item.url_fuente);
+        if (dom) dominiosDescartados.add(dom);
+      }
     }
   }
 
-  return { validos, descartados, descartadosCategoria };
+  return { validos, descartados, descartadosCategoria, urlsDescartadas, dominiosDescartados };
+}
+
+function recolectarCandidatosWebDeRespuestas(resultadosPromesas) {
+  const candidatos = [];
+  let consultasExitosas = 0;
+
+  for (const resultado of resultadosPromesas) {
+    if (resultado.status === 'fulfilled') {
+      consultasExitosas += 1;
+      const urlsPermitidas = extraerUrlsDeExecutedTools(resultado.value?.executedTools);
+      const filtrados = filtrarResultadosVerificados(
+        resultado.value?.datos?.resultados,
+        urlsPermitidas,
+        MAX_CANDIDATOS_VERIFICAR
+      );
+      candidatos.push(...filtrados);
+    }
+  }
+
+  return { candidatos, consultasExitosas };
 }
 
 async function compararPreciosComercios({
@@ -1546,6 +2036,7 @@ async function compararPreciosComercios({
   modelos,
   verificarUrlImpl = verificarUrlEnVivo,
 } = {}) {
+  const inicioMs = Date.now();
   const env = getEnv();
   const buscadorFn = modelos?.ejecutarAgenteBusqueda || ejecutarAgenteBusqueda;
   const perfilObjetivo = extraerPerfilProducto(nombreProducto);
@@ -1575,26 +2066,14 @@ async function compararPreciosComercios({
         },
         schemaSalida: schemaComparacionWeb,
         maxTokens: 900,
-        temperature: 0.1,
+        temperature: 0,
       })
     )
   );
 
-  const candidatosWebCrudos = [];
-  let consultasExitosas = 0;
-
-  for (const resultado of consultasParalelas) {
-    if (resultado.status === 'fulfilled') {
-      consultasExitosas += 1;
-      const urlsPermitidas = extraerUrlsDeExecutedTools(resultado.value?.executedTools);
-      const filtrados = filtrarResultadosVerificados(
-        resultado.value?.datos?.resultados,
-        urlsPermitidas,
-        MAX_CANDIDATOS_VERIFICAR
-      );
-      candidatosWebCrudos.push(...filtrados);
-    }
-  }
+  const primeraPasada = recolectarCandidatosWebDeRespuestas(consultasParalelas);
+  const candidatosWebCrudos = [...primeraPasada.candidatos];
+  let consultasExitosas = primeraPasada.consultasExitosas;
 
   if (consultasExitosas === 0) {
     await registrarBitacoraIa({
@@ -1617,11 +2096,7 @@ async function compararPreciosComercios({
     descartadosCategoria: descartadosPreCategoriaWeb,
   } = particionarPorCategoriaPrevia(candidatosWebLimpios, perfilObjetivo, false);
 
-  const {
-    validos: verificadosWeb,
-    descartados: descartadosWeb,
-    descartadosCategoria: descartadosCategoriaWeb,
-  } = await verificarListaCandidatos(
+  const verificacionPasada1 = await verificarListaCandidatos(
     deduplicarPorComercioYUrl(candidatosWebMismaCategoria),
     verificarUrlImpl,
     true,
@@ -1629,9 +2104,70 @@ async function compararPreciosComercios({
     { precioObjetivoCrc, tipoCambioVenta }
   );
 
+  let verificadosWeb = [...verificacionPasada1.validos];
+  let enlacesDescartados = verificacionPasada1.descartados + descartadosWebGenericos;
+  let descartadosCategoria = verificacionPasada1.descartadosCategoria + descartadosPreCategoriaWeb;
+
+  // Pasada unica automatica de refinamiento si quedan < 2 resultados web verificados
+  if (verificadosWeb.length < 2 && consultasExitosas > 0 && Date.now() - inicioMs < 18000) {
+    const consultaLimpia = construirConsultaPrincipal(perfilObjetivo, nombreProducto);
+    const slugsExcluidos = Array.from(verificacionPasada1.dominiosDescartados).slice(0, 6);
+    const clavesPresentes = new Set(verificadosWeb.map(claveComercio));
+
+    try {
+      const respRefinamiento = await buscadorFn({
+        usuarioId,
+        codigoAgente: CODIGO_AGENTE,
+        modelo: env.GROQ_MODEL_SEARCH,
+        systemPrompt: SYSTEM_PROMPT_COMPARADOR,
+        datosEntrada: {
+          nombre_producto: nombreProducto,
+          categoria: categoria || perfilObjetivo.categoria,
+          marca_objetivo: perfilObjetivo.marca,
+          modelos_objetivo: perfilObjetivo.codigosModelo,
+          moneda_referencia: moneda,
+          pais: 'Costa Rica',
+          enfoque_busqueda: 'refinamiento_pdp_slug_cr',
+          comercios_objetivo: 'comercios digitales activos .cr y .co.cr con ficha individual verificable',
+          dominios_excluidos: slugsExcluidos,
+          consulta_guia: `"${consultaLimpia}" (site:.cr OR site:.co.cr OR inurl:producto OR inurl:products) ("₡" OR "CRC" OR "colones" OR "Costa Rica"); devolver solo PDP con slug descriptivo real (prohibido URLs ?referenceCode o SPA vacias)`,
+        },
+        schemaSalida: schemaComparacionWeb,
+        maxTokens: 900,
+        temperature: 0,
+      });
+
+      const pasada2 = recolectarCandidatosWebDeRespuestas([
+        { status: 'fulfilled', value: respRefinamiento },
+      ]);
+      const nuevosCandidatos = pasada2.candidatos.filter(
+        (c) =>
+          !verificacionPasada1.urlsDescartadas.has(c.url_fuente) &&
+          !clavesPresentes.has(claveComercio(c))
+      );
+
+      if (nuevosCandidatos.length > 0) {
+        const gen2 = particionarPorUrlListadoGenerico(nuevosCandidatos);
+        enlacesDescartados += gen2.descartadosGenericos;
+        const cat2 = particionarPorCategoriaPrevia(gen2.limpios, perfilObjetivo, false);
+        descartadosCategoria += cat2.descartadosCategoria;
+        const verif2 = await verificarListaCandidatos(
+          deduplicarPorComercioYUrl(cat2.limpios),
+          verificarUrlImpl,
+          true,
+          perfilObjetivo,
+          { precioObjetivoCrc, tipoCambioVenta }
+        );
+        enlacesDescartados += verif2.descartados;
+        descartadosCategoria += verif2.descartadosCategoria;
+        verificadosWeb = deduplicarPorComercioYUrl([...verificadosWeb, ...verif2.validos]);
+      }
+    } catch {
+      // Refinamiento acotado no debe abortar resultados ya verificados de la primera pasada
+    }
+  }
+
   let resultadosFinales = [...verificadosWeb];
-  let enlacesDescartados = descartadosWeb + descartadosWebGenericos;
-  let descartadosCategoria = descartadosCategoriaWeb + descartadosPreCategoriaWeb;
   let complementoSqlUsado = false;
 
   if (resultadosFinales.length < MIN_COMERCIOS_SIN_COMPLEMENTO) {
@@ -1688,6 +2224,7 @@ async function compararPreciosComercios({
     similares: resultadosFinales.filter((r) => r.nivel_coincidencia !== 'modelo_exacto').length,
     descartados_categoria: descartadosCategoria,
     descartados_enlace: enlacesDescartados,
+    tiene_codigo_modelo: Boolean(perfilObjetivo.tieneCodigoModelo),
   };
 
   const fuente =
@@ -1724,10 +2261,14 @@ module.exports = {
   detectarSoft404,
   esUrlListadoGenerico,
   detectarHtmlListadoGenerico,
+  esUrlProductoParametricaOpaca,
+  extraerMetadatosHtml,
   extraerTituloHtml,
   detectarCategoriaProducto,
   esAccesorioORepuesto,
   extraerPerfilProducto,
+  productoTieneCodigoModelo,
+  verificarEvidenciaRealEnPagina,
   construirEstrategiasBusqueda,
   evaluarCoincidenciaProducto,
   verificarUrlEnVivo,

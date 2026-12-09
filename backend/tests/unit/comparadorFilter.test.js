@@ -15,6 +15,10 @@ const {
   detectarCategoriaProducto,
   esAccesorioORepuesto,
   extraerPerfilProducto,
+  productoTieneCodigoModelo,
+  esUrlProductoParametricaOpaca,
+  extraerMetadatosHtml,
+  verificarEvidenciaRealEnPagina,
   construirEstrategiasBusqueda,
   evaluarCoincidenciaProducto,
   verificarUrlEnVivo,
@@ -125,12 +129,14 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
       fetchImpl: fetchOk,
       lookupImpl: dnsPublico,
     });
-    expect(resOk).toEqual({
+    expect(resOk).toMatchObject({
       valida: true,
       status: 200,
       urlFinal: 'https://www.unimart.com/products/refrigeradora-samsung-rt38',
       motivo: 'ok',
       tituloHtml: 'Refrigeradora 14 pies',
+      esCascaronSpaVacio: false,
+      evidenciaHtmlExtraida: true,
     });
 
     // 2. 200 OK con respaldo .text() y URL IP directa publica
@@ -349,6 +355,10 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
       .mockResolvedValueOnce({
         datos: { resultados: [] },
         executedTools: [],
+      })
+      .mockResolvedValueOnce({
+        datos: { resultados: [] },
+        executedTools: [],
       });
 
     const resConsolidado = await compararPreciosComercios({
@@ -362,7 +372,8 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
       },
     });
 
-    expect(mockBusquedaMulti).toHaveBeenCalledTimes(3);
+    expect(mockBusquedaMulti).toHaveBeenCalledTimes(4);
+    expect(mockBusquedaMulti.mock.calls[0][0].temperature).toBe(0);
     expect(resConsolidado.busqueda_profunda).toBe(true);
     expect(resConsolidado.fuente).toBe('busqueda_web_y_catalogo');
     expect(resConsolidado.degradado).toBe(false);
@@ -606,6 +617,7 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
       similares: 1,
       descartados_categoria: 1,
       descartados_enlace: 0,
+      tiene_codigo_modelo: true,
     });
     expect(resOrden.resultados.map((r) => [r.comercio_nombre, r.nivel_coincidencia])).toEqual([
       ['M Express', 'modelo_exacto'],
@@ -1546,5 +1558,264 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
     });
     expect(res48Kb.valida).toBe(true);
     expect(res48Kb.tituloHtml).toBe('GTA 6 PS5');
+  });
+
+  test('blindaje anti-SPA-404, WAF sin slug, clasificacion exacta sin codigo de modelo y refinamiento en primera pasada', async () => {
+    const dnsPublico = jest.fn().mockResolvedValue([{ address: '104.21.10.2', family: 4 }]);
+    const perfilGta = extraerPerfilProducto('Grand Theft Auto VI');
+    expect(perfilGta.tieneCodigoModelo).toBe(false);
+    expect(productoTieneCodigoModelo('Grand Theft Auto VI')).toBe(false);
+    expect(productoTieneCodigoModelo('Refrigeradora Samsung RT38DG6224S9AP 14 pies')).toBe(true);
+
+    // 1. URLs parametricas opacas vs slugs descriptivos
+    expect(
+      esUrlProductoParametricaOpaca('https://tiendavertigo.com/product?referenceCode=710425676314')
+    ).toBe(true);
+    expect(
+      esUrlProductoParametricaOpaca('https://tiendavertigo.com/es/item?id=99812')
+    ).toBe(true);
+    expect(
+      esUrlProductoParametricaOpaca(
+        'https://www.pacifiko.cr/compras-en-linea/dewalt-taladro-20v?pid=YjgwMWIzMz'
+      )
+    ).toBe(false);
+    expect(
+      esUrlProductoParametricaOpaca(
+        'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/'
+      )
+    ).toBe(false);
+    expect(esUrlProductoParametricaOpaca('url-invalida')).toBe(false);
+
+    // 2. Caso real video_1.mp4: Vertigo devuelve HTTP 200 con cascaron React vacio sin evidencia del juego -> BLOQUEADO
+    const htmlCascaronVertigo =
+      '<!doctype html><html><head><title>Vertigo</title></head><body><div id="root"></div><noscript>Habilitar JavaScript</noscript></body></html>';
+    const metaCascaron = extraerMetadatosHtml(htmlCascaronVertigo);
+    expect(metaCascaron.esCascaronSpaVacio).toBe(true);
+    expect(metaCascaron.tieneEsquemaProducto).toBe(false);
+
+    const resVertigoDirecto = await verificarUrlEnVivo(
+      'https://tiendavertigo.com/product?referenceCode=710425676314',
+      {
+        fetchImpl: jest.fn().mockResolvedValue({
+          status: 200,
+          text: async () => htmlCascaronVertigo,
+        }),
+        lookupImpl: dnsPublico,
+        perfilObjetivo: perfilGta,
+      }
+    );
+    expect(resVertigoDirecto.valida).toBe(false);
+    expect(resVertigoDirecto.motivo).toBe('spa_soft_404_sin_evidencia');
+
+    // Redireccion hacia /page-not-found -> rechazada como soft_404
+    const resPageNotFound = await verificarUrlEnVivo('https://tiendavertigo.com/page-not-found', {
+      fetchImpl: jest.fn(),
+      lookupImpl: dnsPublico,
+    });
+    expect(resPageNotFound.valida).toBe(false);
+    expect(resPageNotFound.motivo).toBe('soft_404');
+
+    // 3. WAF 403 sobre URL parametrica opaca -> RECHAZADO; WAF 403 con slug del producto -> ACEPTADO si viene de executed_tools
+    const fetch403 = jest.fn().mockResolvedValue({ status: 403, body: { cancel: jest.fn() } });
+    const resWafOpaca = await verificarUrlEnVivo(
+      'https://tiendavertigo.com/product?referenceCode=710425676314',
+      {
+        fetchImpl: fetch403,
+        lookupImpl: dnsPublico,
+        permitirWaf403: true,
+        desdeExecutedTools: true,
+        perfilObjetivo: perfilGta,
+      }
+    );
+    expect(resWafOpaca.valida).toBe(false);
+    expect(resWafOpaca.motivo).toBe('waf_url_opaca_sin_evidencia');
+
+    const resWafSlugAjeno = await verificarUrlEnVivo('https://tienda.cr/productos/oferta-semanal', {
+      fetchImpl: fetch403,
+      lookupImpl: dnsPublico,
+      permitirWaf403: true,
+      desdeExecutedTools: true,
+      perfilObjetivo: perfilGta,
+    });
+    expect(resWafSlugAjeno.valida).toBe(false);
+    expect(resWafSlugAjeno.motivo).toBe('waf_slug_sin_evidencia');
+
+    const resWafSlugReal = await verificarUrlEnVivo(
+      'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5/',
+      {
+        fetchImpl: fetch403,
+        lookupImpl: dnsPublico,
+        permitirWaf403: true,
+        desdeExecutedTools: true,
+        perfilObjetivo: perfilGta,
+      }
+    );
+    expect(resWafSlugReal.valida).toBe(true);
+    expect(resWafSlugReal.motivo).toBe('waf_comercio_cr');
+
+    // 4. Evaluacion estricta: nunca aceptar producto inventado por LLM si HTML real no lo respalda
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilGta,
+        {
+          comercio_nombre: 'Vertigo',
+          producto_encontrado: 'Grand Theft Auto VI PS5',
+          precio_contado: 49500,
+          moneda: 'CRC',
+          url_fuente: 'https://tiendavertigo.com/product?referenceCode=710425676314',
+          origen: 'busqueda_web',
+        },
+        'Vertigo',
+        {
+          precioObjetivoCrc: 50000,
+          esCascaronSpaVacio: true,
+          evidenciaHtmlExtraida: true,
+        }
+      ).aceptado
+    ).toBe(false);
+
+    // 5. Clasificacion sin codigo de modelo: "Grand Theft Auto VI PS5" -> modelo_exacto; "GTA V PS5" -> similar
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilGta,
+        {
+          comercio_nombre: 'Videojuegos Haven',
+          producto_encontrado: 'Grand Theft Auto VI PS5',
+          precio_contado: 43000,
+          moneda: 'CRC',
+          url_fuente: 'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/',
+          origen: 'busqueda_web',
+        },
+        'Grand Theft Auto VI PS5 | Videojuegos Haven',
+        {
+          precioObjetivoCrc: 50000,
+          ogTitle: 'Grand Theft Auto VI PS5',
+          h1Texto: 'Grand Theft Auto VI PS5',
+          evidenciaHtmlExtraida: true,
+        }
+      )
+    ).toEqual({
+      aceptado: true,
+      nivel_coincidencia: 'modelo_exacto',
+      motivo_clasificacion: 'Mismo producto identificado',
+    });
+
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilGta,
+        {
+          comercio_nombre: 'Tienda Gamer',
+          producto_encontrado: 'Grand Theft Auto V PS5',
+          precio_contado: 25000,
+          moneda: 'CRC',
+          url_fuente: 'https://tiendagamer.co.cr/producto/grand-theft-auto-v-ps5',
+          origen: 'busqueda_web',
+        },
+        'Grand Theft Auto V PS5',
+        {
+          precioObjetivoCrc: 50000,
+          ogTitle: 'Grand Theft Auto V PS5',
+          evidenciaHtmlExtraida: true,
+        }
+      )
+    ).toEqual({
+      aceptado: true,
+      nivel_coincidencia: 'similar',
+      motivo_clasificacion: 'Alternativa comparable dentro de la misma categoría',
+    });
+
+    // 6. Integracion end-to-end: bloquea Vertigo SPA-404 en primera pasada, refina automaticamente (< 2) y devuelve Haven + Outlet como modelo_exacto
+    const mockBusquedaRefinada = jest
+      .fn()
+      .mockResolvedValueOnce({
+        datos: {
+          resultados: [
+            {
+              comercio_nombre: 'Vertigo',
+              producto_encontrado: 'Grand Theft Auto VI PS5',
+              precio_contado: 49500,
+              moneda: 'CRC',
+              url_fuente: 'https://tiendavertigo.com/product?referenceCode=710425676314',
+            },
+            {
+              comercio_nombre: 'Videojuegos Haven',
+              producto_encontrado: 'Grand Theft Auto VI PS5',
+              precio_contado: 43000,
+              moneda: 'CRC',
+              url_fuente: 'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/',
+            },
+          ],
+        },
+        executedTools: [
+          {
+            urls: [
+              'https://tiendavertigo.com/product?referenceCode=710425676314',
+              'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/',
+            ],
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ datos: { resultados: [] }, executedTools: [] })
+      .mockResolvedValueOnce({ datos: { resultados: [] }, executedTools: [] })
+      .mockResolvedValueOnce({
+        datos: {
+          resultados: [
+            {
+              comercio_nombre: 'Videojuegos Outlet',
+              producto_encontrado: 'Grand Theft Auto VI - Edición Standard',
+              precio_contado: 45900,
+              moneda: 'CRC',
+              url_fuente: 'https://videojuegosoutlet.com/products/grand-theft-auto-vi-edicion-standard',
+            },
+          ],
+        },
+        executedTools: [
+          { urls: ['https://videojuegosoutlet.com/products/grand-theft-auto-vi-edicion-standard'] },
+        ],
+      });
+
+    const fetchMultiReal = jest.fn(async (url) => {
+      if (url.includes('tiendavertigo.com')) {
+        return { status: 200, text: async () => htmlCascaronVertigo };
+      }
+      if (url.includes('videojuegoshaven.com')) {
+        return {
+          status: 200,
+          text: async () =>
+            '<html><head><title>Grand Theft Auto VI PS5 - Preventa</title><meta property="og:type" content="product" /><meta property="og:title" content="Grand Theft Auto VI PS5" /></head><body><h1>Grand Theft Auto VI PS5</h1><span>₡43,000</span><button>Agregar al carrito</button></body></html>',
+        };
+      }
+      return {
+        status: 200,
+        text: async () =>
+          '<html><head><title>Grand Theft Auto VI - Edición Standard</title><meta property="og:type" content="product" /></head><body><h1>Grand Theft Auto VI</h1><span>₡45,900</span><button>Agregar al carrito</button></body></html>',
+      };
+    });
+
+    const resGtaCompleto = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'Grand Theft Auto VI',
+      precioContado: 50000,
+      moneda: 'CRC',
+      verificarUrlImpl: (u, opts) =>
+        verificarUrlEnVivo(u, { ...opts, fetchImpl: fetchMultiReal, lookupImpl: dnsPublico }),
+      modelos: {
+        ejecutarAgenteBusqueda: mockBusquedaRefinada,
+        CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
+      },
+    });
+
+    expect(mockBusquedaRefinada).toHaveBeenCalledTimes(4);
+    expect(resGtaCompleto.resultados.some((r) => r.url_fuente.includes('tiendavertigo.com'))).toBe(false);
+    expect(resGtaCompleto.resultados).toHaveLength(2);
+    expect(resGtaCompleto.resultados.every((r) => r.nivel_coincidencia === 'modelo_exacto')).toBe(true);
+    expect(resGtaCompleto.resumen_coincidencia).toEqual({
+      exactos: 2,
+      similares: 0,
+      descartados_categoria: 0,
+      descartados_enlace: 1,
+      tiene_codigo_modelo: false,
+    });
+    expect(verificarEvidenciaRealEnPagina(null, {})).toBe(false);
   });
 });

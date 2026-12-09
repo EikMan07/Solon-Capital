@@ -172,6 +172,7 @@ function serializarAnalisisConProyeccion(analisis, monedaPerfil = null) {
     ...plano,
     moneda_perfil: monedaPerfilFinal,
     proyeccion_escalonada: calcularProyeccionEscalonadaAnalisis(plano),
+    tiene_codigo_modelo: comparadorComerciosAgent.productoTieneCodigoModelo(plano.nombre_producto),
   };
   delete salida.usuario;
 
@@ -752,18 +753,29 @@ async function compararPreciosAnalisis(usuario, analisisId) {
   });
 
   const comparacionesSerializadas = persistidas.map((c) => serializarComparacion(c, analisis, tipoCambio));
+  const tieneCodigoModelo = comparadorComerciosAgent.productoTieneCodigoModelo(analisis.nombre_producto);
+  const resumenCoincidencia = comparacion.resumen_coincidencia
+    ? {
+        ...comparacion.resumen_coincidencia,
+        tiene_codigo_modelo:
+          typeof comparacion.resumen_coincidencia.tiene_codigo_modelo === 'boolean'
+            ? comparacion.resumen_coincidencia.tiene_codigo_modelo
+            : tieneCodigoModelo,
+      }
+    : {
+        exactos: comparacionesSerializadas.filter((c) => c.nivel_coincidencia === 'modelo_exacto').length,
+        similares: comparacionesSerializadas.filter((c) => c.nivel_coincidencia !== 'modelo_exacto').length,
+        descartados_categoria: 0,
+        descartados_enlace: comparacion.enlaces_descartados ?? 0,
+        tiene_codigo_modelo: tieneCodigoModelo,
+      };
 
   return {
     analisis_id: analisis.id,
     fuente: comparacion.fuente,
     degradado: comparacion.degradado,
     comparaciones: comparacionesSerializadas,
-    resumen_coincidencia: comparacion.resumen_coincidencia || {
-      exactos: comparacionesSerializadas.filter((c) => c.nivel_coincidencia === 'modelo_exacto').length,
-      similares: comparacionesSerializadas.filter((c) => c.nivel_coincidencia !== 'modelo_exacto').length,
-      descartados_categoria: 0,
-      descartados_enlace: comparacion.enlaces_descartados ?? 0,
-    },
+    resumen_coincidencia: resumenCoincidencia,
     total_verificados: comparacionesSerializadas.length,
     enlaces_descartados: comparacion.enlaces_descartados ?? 0,
     busqueda_profunda: Boolean(comparacion.busqueda_profunda),
