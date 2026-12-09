@@ -27,6 +27,7 @@ const {
   obtenerFechaHoyCostaRica,
   calcularIndiceBienvenida,
   calcularEstadoConsejoDiario,
+  evaluarContextoConsejoUsuario,
 } = require('../../src/services/preferenciasService');
 
 const HAS_LIVE_DB = process.env.SOLON_TEST_DB_CONFIGURED === 'true';
@@ -189,6 +190,81 @@ describe('Integracion Centro de Perfil y Preferencias (sin dependencia BD)', () 
       .set('Origin', getEnv().FRONTEND_URL)
       .send({ indice: 0 });
     expect(resVisto401.status).toBe(401);
+  });
+
+  test('evaluarContextoConsejoUsuario devuelve ejemplo_datos sin PII para los 4 roles y protege 0', async () => {
+    const models = require('../../src/models');
+    const spies = [
+      jest.spyOn(models.DeudaActual, 'findAll').mockResolvedValue([
+        { cuota_mensual: '120000.00', moneda: 'CRC' },
+      ]),
+      jest.spyOn(models.AnalisisCredito, 'findAll').mockResolvedValue([]),
+      jest.spyOn(models.TipoCambio, 'findOne').mockResolvedValue({
+        compra_usd: '505.00',
+        venta_usd: '510.00',
+      }),
+      jest.spyOn(models.CasoAsesoria, 'findAll').mockResolvedValue([
+        { id: 1, estado: 'abierto', analisis: { dti_porcentaje: 28 } },
+      ]),
+      jest.spyOn(models.CasoAsesoria, 'count').mockResolvedValue(4),
+      jest.spyOn(models.TipoCambio, 'findAll').mockResolvedValue([
+        { fecha: '2026-12-08', compra_usd: '502.00', venta_usd: '512.00' },
+      ]),
+      jest.spyOn(models.Usuario, 'count').mockResolvedValue(15),
+      jest.spyOn(models.AnalisisCredito, 'count').mockResolvedValue(32),
+      jest.spyOn(models.BitacoraAgenteIa, 'count').mockResolvedValue(0),
+      jest.spyOn(models.SolicitudEliminacion, 'count').mockResolvedValue(3),
+      jest.spyOn(models.ConsentimientoLegal, 'count').mockResolvedValue(12),
+    ];
+
+    try {
+      const ctxDeudor = await evaluarContextoConsejoUsuario({
+        id: 999,
+        rol: 'deudor',
+        moneda_preferida: 'CRC',
+        ingreso_neto_mensual: 950000,
+        gastos_fijos_mensuales: 0,
+      });
+      expect(ctxDeudor.estado_contexto).toBe('deudor_saludable');
+      expect(ctxDeudor.ejemplo_datos).toEqual(
+        expect.objectContaining({
+          moneda: 'CRC',
+          tiene_perfil_financiero: true,
+          ingreso_neto: 950000,
+          gastos_esenciales: 0,
+          cuotas_vigentes: 120000,
+          limite_saludable_25: 237500,
+          margen_seguro_25: 117500,
+          exceso_sobre_25: 0,
+          excedente_libre: 830000,
+        })
+      );
+      expect(JSON.stringify(ctxDeudor.ejemplo_datos)).not.toMatch(/email|correo|cedula|nombre/i);
+
+      const ctxAsesor = await evaluarContextoConsejoUsuario({ id: 998, rol: 'asesor_financiero' });
+      expect(ctxAsesor.ejemplo_datos).toEqual({
+        casos_pendientes: 1,
+        casos_activos: 1,
+        casos_totales: 4,
+      });
+
+      const ctxAdmin = await evaluarContextoConsejoUsuario({ id: 997, rol: 'administrador' });
+      expect(ctxAdmin.ejemplo_datos).toEqual({
+        venta_usd: 512,
+        compra_usd: 502,
+        usuarios_activos: 15,
+        analisis_totales: 32,
+      });
+
+      const ctxAuditor = await evaluarContextoConsejoUsuario({ id: 996, rol: 'auditor_gobernanza' });
+      expect(ctxAuditor.ejemplo_datos).toEqual({
+        eventos_ia: 0,
+        consentimientos_activos: 12,
+        solicitudes_baja: 3,
+      });
+    } finally {
+      spies.forEach((s) => s.mockRestore());
+    }
   });
 });
 

@@ -99,6 +99,51 @@ const HORAS_DESACTUALIZACION_BCCR = 72;
 const UMBRAL_VARIACION_CAMBIARIA_PCT = 1;
 const TIPO_CAMBIO_RESPALDO_COMPRA_USD = 505;
 const TIPO_CAMBIO_RESPALDO_VENTA_USD = 510;
+const DELTA_TC_EJEMPLO_CRC = 20;
+
+function redondearNumero(valor, decimales = 2) {
+  const num = Number(valor);
+  if (!Number.isFinite(num)) return 0;
+  return Number(num.toFixed(decimales));
+}
+
+function construirEjemploDatosRespaldo(rol) {
+  const rolSeguro = normalizarRolContexto(rol);
+  if (rolSeguro === 'asesor_financiero') {
+    return { casos_pendientes: 0, casos_activos: 0, casos_totales: 0 };
+  }
+  if (rolSeguro === 'administrador') {
+    return {
+      venta_usd: null,
+      compra_usd: null,
+      usuarios_activos: 0,
+      analisis_totales: 0,
+    };
+  }
+  if (rolSeguro === 'auditor_gobernanza') {
+    return {
+      eventos_ia: 0,
+      consentimientos_activos: 0,
+      solicitudes_baja: 0,
+    };
+  }
+  return {
+    moneda: 'CRC',
+    tiene_perfil_financiero: false,
+    ingreso_neto: null,
+    gastos_esenciales: 0,
+    cuotas_vigentes: 0,
+    limite_saludable_25: null,
+    margen_seguro_25: null,
+    exceso_sobre_25: null,
+    excedente_libre: null,
+    porcentaje_comprometido: null,
+    deudas_activas_count: 0,
+    cuotas_otra_moneda: 0,
+    otra_moneda: 'USD',
+    impacto_subida_tc_20: 0,
+  };
+}
 
 const PREFERENCIAS_DEFAULT = Object.freeze({
   tema: 'dark',
@@ -196,9 +241,32 @@ async function resolverUsuarioParaContexto(usuarioOId) {
 }
 
 async function evaluarContextoDeudor(usuario) {
+  const monedaPreferida = usuario.moneda_preferida === 'USD' ? 'USD' : 'CRC';
+  const otraMoneda = monedaPreferida === 'USD' ? 'CRC' : 'USD';
+  const gastosBase = redondearNumero(Math.max(0, Number(usuario.gastos_fijos_mensuales || 0)), 2);
   const ingreso = Number(usuario.ingreso_neto_mensual);
+
   if (!Number.isFinite(ingreso) || ingreso <= 0) {
-    return { rol_contexto: 'deudor', estado_contexto: 'deudor_sin_perfil' };
+    return {
+      rol_contexto: 'deudor',
+      estado_contexto: 'deudor_sin_perfil',
+      ejemplo_datos: {
+        moneda: monedaPreferida,
+        tiene_perfil_financiero: false,
+        ingreso_neto: null,
+        gastos_esenciales: gastosBase,
+        cuotas_vigentes: 0,
+        limite_saludable_25: null,
+        margen_seguro_25: null,
+        exceso_sobre_25: null,
+        excedente_libre: null,
+        porcentaje_comprometido: null,
+        deudas_activas_count: 0,
+        cuotas_otra_moneda: 0,
+        otra_moneda: otraMoneda,
+        impacto_subida_tc_20: 0,
+      },
+    };
   }
 
   const [deudasActivas, analisisRecientes, ultimoTipoCambio] = await Promise.all([
@@ -218,7 +286,6 @@ async function evaluarContextoDeudor(usuario) {
     }),
   ]);
 
-  const monedaPreferida = usuario.moneda_preferida === 'USD' ? 'USD' : 'CRC';
   const compraUsd =
     ultimoTipoCambio && Number(ultimoTipoCambio.compra_usd) > 0
       ? Number(ultimoTipoCambio.compra_usd)
@@ -229,6 +296,7 @@ async function evaluarContextoDeudor(usuario) {
       : TIPO_CAMBIO_RESPALDO_VENTA_USD;
 
   let cuotasEnMonedaBase = 0;
+  let cuotasOtraMoneda = 0;
   let tieneDescalceCambiario = false;
 
   for (const deuda of deudasActivas) {
@@ -240,10 +308,13 @@ async function evaluarContextoDeudor(usuario) {
     if (cuota > 0) {
       if (monedaDeuda === monedaPreferida) {
         cuotasEnMonedaBase += cuota;
-      } else if (monedaPreferida === 'CRC' && monedaDeuda === 'USD') {
-        cuotasEnMonedaBase += cuota * ventaUsd;
       } else {
-        cuotasEnMonedaBase += cuota / compraUsd;
+        cuotasOtraMoneda += cuota;
+        if (monedaPreferida === 'CRC' && monedaDeuda === 'USD') {
+          cuotasEnMonedaBase += cuota * ventaUsd;
+        } else {
+          cuotasEnMonedaBase += cuota / compraUsd;
+        }
       }
     }
   }
@@ -255,7 +326,36 @@ async function evaluarContextoDeudor(usuario) {
     }
   }
 
-  const gastosFijos = Math.max(0, Number(usuario.gastos_fijos_mensuales || 0));
+  const ingresoRedondeado = redondearNumero(ingreso, 2);
+  const cuotasVigentes = redondearNumero(cuotasEnMonedaBase, 2);
+  const limiteSaludable25 = redondearNumero(ingresoRedondeado * 0.25, 2);
+  const margenSeguro25 = redondearNumero(Math.max(0, limiteSaludable25 - cuotasVigentes), 2);
+  const excesoSobre25 = redondearNumero(Math.max(0, cuotasVigentes - limiteSaludable25), 2);
+  const excedenteLibre = redondearNumero(ingresoRedondeado - gastosBase - cuotasVigentes, 2);
+  const porcentajeComprometido = redondearNumero((cuotasEnMonedaBase / ingreso) * 100, 1);
+  const cuotasOtraRedondeada = redondearNumero(cuotasOtraMoneda, 2);
+  const impactoSubidaTc20 =
+    monedaPreferida === 'CRC' && cuotasOtraRedondeada > 0
+      ? redondearNumero(cuotasOtraRedondeada * DELTA_TC_EJEMPLO_CRC, 2)
+      : 0;
+
+  const ejemploDatos = {
+    moneda: monedaPreferida,
+    tiene_perfil_financiero: true,
+    ingreso_neto: ingresoRedondeado,
+    gastos_esenciales: gastosBase,
+    cuotas_vigentes: cuotasVigentes,
+    limite_saludable_25: limiteSaludable25,
+    margen_seguro_25: margenSeguro25,
+    exceso_sobre_25: excesoSobre25,
+    excedente_libre: excedenteLibre,
+    porcentaje_comprometido: porcentajeComprometido,
+    deudas_activas_count: deudasActivas.length,
+    cuotas_otra_moneda: cuotasOtraRedondeada,
+    otra_moneda: otraMoneda,
+    impacto_subida_tc_20: impactoSubidaTc20,
+  };
+
   const ultimoAnalisis = analisisRecientes[0] || null;
   const dtiUltimoAnalisis =
     ultimoAnalisis &&
@@ -265,7 +365,7 @@ async function evaluarContextoDeudor(usuario) {
       : 0;
   const dtiDeudasPct = (cuotasEnMonedaBase / ingreso) * 100;
   const cargaEfectiva = Math.max(dtiDeudasPct, dtiUltimoAnalisis);
-  const excedeIngreso = cuotasEnMonedaBase + gastosFijos > ingreso;
+  const excedeIngreso = cuotasEnMonedaBase + gastosBase > ingreso;
 
   if (
     dtiUltimoAnalisis >= 50 ||
@@ -273,66 +373,140 @@ async function evaluarContextoDeudor(usuario) {
     excedeIngreso ||
     Boolean(ultimoAnalisis?.deficit_flujo)
   ) {
-    return { rol_contexto: 'deudor', estado_contexto: 'deudor_critico' };
+    return {
+      rol_contexto: 'deudor',
+      estado_contexto: 'deudor_critico',
+      ejemplo_datos: ejemploDatos,
+    };
   }
   if (cargaEfectiva >= 35) {
-    return { rol_contexto: 'deudor', estado_contexto: 'deudor_riesgo_alto' };
+    return {
+      rol_contexto: 'deudor',
+      estado_contexto: 'deudor_riesgo_alto',
+      ejemplo_datos: ejemploDatos,
+    };
   }
   if (cargaEfectiva >= 25) {
-    return { rol_contexto: 'deudor', estado_contexto: 'deudor_atencion' };
+    return {
+      rol_contexto: 'deudor',
+      estado_contexto: 'deudor_atencion',
+      ejemplo_datos: ejemploDatos,
+    };
   }
   if (tieneDescalceCambiario) {
-    return { rol_contexto: 'deudor', estado_contexto: 'deudor_cambiario' };
+    return {
+      rol_contexto: 'deudor',
+      estado_contexto: 'deudor_cambiario',
+      ejemplo_datos: ejemploDatos,
+    };
   }
   if (deudasActivas.length === 0) {
-    return { rol_contexto: 'deudor', estado_contexto: 'deudor_sin_deudas' };
+    return {
+      rol_contexto: 'deudor',
+      estado_contexto: 'deudor_sin_deudas',
+      ejemplo_datos: ejemploDatos,
+    };
   }
-  return { rol_contexto: 'deudor', estado_contexto: 'deudor_saludable' };
+  return {
+    rol_contexto: 'deudor',
+    estado_contexto: 'deudor_saludable',
+    ejemplo_datos: ejemploDatos,
+  };
 }
 
 async function evaluarContextoAsesor() {
-  const casosActivos = await CasoAsesoria.findAll({
-    where: {
-      estado: { [Op.in]: ['abierto', 'en_revision'] },
-    },
-    include: [
-      {
-        model: AnalisisCredito,
-        as: 'analisis',
-        attributes: ['dti_porcentaje'],
+  const [casosActivos, casosTotales] = await Promise.all([
+    CasoAsesoria.findAll({
+      where: {
+        estado: { [Op.in]: ['abierto', 'en_revision'] },
       },
-    ],
-    attributes: ['id', 'estado'],
-  });
+      include: [
+        {
+          model: AnalisisCredito,
+          as: 'analisis',
+          attributes: ['dti_porcentaje'],
+        },
+      ],
+      attributes: ['id', 'estado'],
+    }),
+    CasoAsesoria.count(),
+  ]);
+
+  const ejemploDatos = {
+    casos_pendientes: casosActivos.filter((c) => c.estado === 'abierto').length,
+    casos_activos: casosActivos.length,
+    casos_totales: Number(casosTotales || 0),
+  };
 
   const hayUrgente = casosActivos.some(
     (caso) => Number(caso.analisis?.dti_porcentaje || 0) >= 35
   );
   if (hayUrgente) {
-    return { rol_contexto: 'asesor_financiero', estado_contexto: 'asesor_urgente' };
+    return {
+      rol_contexto: 'asesor_financiero',
+      estado_contexto: 'asesor_urgente',
+      ejemplo_datos: ejemploDatos,
+    };
   }
   if (casosActivos.length > 0) {
-    return { rol_contexto: 'asesor_financiero', estado_contexto: 'asesor_pendientes' };
+    return {
+      rol_contexto: 'asesor_financiero',
+      estado_contexto: 'asesor_pendientes',
+      ejemplo_datos: ejemploDatos,
+    };
   }
-  return { rol_contexto: 'asesor_financiero', estado_contexto: 'asesor_al_dia' };
+  return {
+    rol_contexto: 'asesor_financiero',
+    estado_contexto: 'asesor_al_dia',
+    ejemplo_datos: ejemploDatos,
+  };
 }
 
 async function evaluarContextoAdministrador() {
-  const ultimos = await TipoCambio.findAll({
-    order: [['fecha', 'DESC']],
-    limit: 2,
-    attributes: ['fecha', 'venta_usd', 'updated_at', 'created_at'],
-  });
+  const [ultimos, usuariosActivos, analisisTotales] = await Promise.all([
+    TipoCambio.findAll({
+      order: [['fecha', 'DESC']],
+      limit: 2,
+      attributes: ['fecha', 'compra_usd', 'venta_usd', 'updated_at', 'created_at'],
+    }),
+    Usuario.count(),
+    AnalisisCredito.count(),
+  ]);
 
-  if (!ultimos || ultimos.length === 0) {
-    return { rol_contexto: 'administrador', estado_contexto: 'admin_bccr_desactualizado' };
+  const tcActual = ultimos && ultimos.length > 0 ? ultimos[0] : null;
+  const ventaUsd =
+    tcActual && tcActual.venta_usd !== undefined && tcActual.venta_usd !== null
+      ? redondearNumero(tcActual.venta_usd, 2)
+      : null;
+  const compraUsd =
+    tcActual && tcActual.compra_usd !== undefined && tcActual.compra_usd !== null
+      ? redondearNumero(tcActual.compra_usd, 2)
+      : null;
+
+  const ejemploDatos = {
+    venta_usd: ventaUsd,
+    compra_usd: compraUsd,
+    usuarios_activos: Number(usuariosActivos || 0),
+    analisis_totales: Number(analisisTotales || 0),
+  };
+
+  if (!tcActual) {
+    return {
+      rol_contexto: 'administrador',
+      estado_contexto: 'admin_bccr_desactualizado',
+      ejemplo_datos: ejemploDatos,
+    };
   }
 
-  const fechaReciente = normalizarFechaDateOnly(ultimos[0].fecha);
+  const fechaReciente = normalizarFechaDateOnly(tcActual.fecha);
   const fechaHoyCr = obtenerFechaHoyCostaRica();
   const diasDiferencia = calcularDiasDesdeEpoca(fechaHoyCr) - calcularDiasDesdeEpoca(fechaReciente);
   if (!fechaReciente || diasDiferencia * 24 > HORAS_DESACTUALIZACION_BCCR) {
-    return { rol_contexto: 'administrador', estado_contexto: 'admin_bccr_desactualizado' };
+    return {
+      rol_contexto: 'administrador',
+      estado_contexto: 'admin_bccr_desactualizado',
+      ejemplo_datos: ejemploDatos,
+    };
   }
 
   if (ultimos.length >= 2) {
@@ -341,17 +515,32 @@ async function evaluarContextoAdministrador() {
     if (ventaActual > 0 && ventaPrevia > 0) {
       const variacionPct = (Math.abs(ventaActual - ventaPrevia) / ventaPrevia) * 100;
       if (variacionPct >= UMBRAL_VARIACION_CAMBIARIA_PCT) {
-        return { rol_contexto: 'administrador', estado_contexto: 'admin_alerta_cambiaria' };
+        return {
+          rol_contexto: 'administrador',
+          estado_contexto: 'admin_alerta_cambiaria',
+          ejemplo_datos: ejemploDatos,
+        };
       }
     }
   }
 
-  return { rol_contexto: 'administrador', estado_contexto: 'admin_operacion_estable' };
+  return {
+    rol_contexto: 'administrador',
+    estado_contexto: 'admin_operacion_estable',
+    ejemplo_datos: ejemploDatos,
+  };
 }
 
 async function evaluarContextoAuditor() {
   const hace7Dias = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-  const [incidenciasIa, bajasRecientes, revocacionesRecientes] = await Promise.all([
+  const [
+    incidenciasIa,
+    bajasRecientes,
+    revocacionesRecientes,
+    eventosIa,
+    consentimientosActivos,
+    solicitudesBaja,
+  ] = await Promise.all([
     BitacoraAgenteIa.count({
       where: {
         estado: { [Op.in]: ['error', 'degradado'] },
@@ -368,15 +557,41 @@ async function evaluarContextoAuditor() {
         revocado_en: { [Op.gte]: hace7Dias },
       },
     }),
+    BitacoraAgenteIa.count(),
+    ConsentimientoLegal.count({
+      where: {
+        otorgado: true,
+        revocado_en: null,
+      },
+    }),
+    SolicitudEliminacion.count(),
   ]);
 
+  const ejemploDatos = {
+    eventos_ia: Number(eventosIa || 0),
+    consentimientos_activos: Number(consentimientosActivos || 0),
+    solicitudes_baja: Number(solicitudesBaja || 0),
+  };
+
   if (incidenciasIa > 0) {
-    return { rol_contexto: 'auditor_gobernanza', estado_contexto: 'auditor_incidencias_ia' };
+    return {
+      rol_contexto: 'auditor_gobernanza',
+      estado_contexto: 'auditor_incidencias_ia',
+      ejemplo_datos: ejemploDatos,
+    };
   }
   if (bajasRecientes > 0 || revocacionesRecientes > 0) {
-    return { rol_contexto: 'auditor_gobernanza', estado_contexto: 'auditor_bajas_recientes' };
+    return {
+      rol_contexto: 'auditor_gobernanza',
+      estado_contexto: 'auditor_bajas_recientes',
+      ejemplo_datos: ejemploDatos,
+    };
   }
-  return { rol_contexto: 'auditor_gobernanza', estado_contexto: 'auditor_cumplimiento_estable' };
+  return {
+    rol_contexto: 'auditor_gobernanza',
+    estado_contexto: 'auditor_cumplimiento_estable',
+    ejemplo_datos: ejemploDatos,
+  };
 }
 
 async function evaluarContextoConsejoUsuario(usuarioOId) {
@@ -389,6 +604,7 @@ async function evaluarContextoConsejoUsuario(usuarioOId) {
       return {
         rol_contexto: rolRespaldo,
         estado_contexto: ESTADO_BASE_POR_ROL[rolRespaldo],
+        ejemplo_datos: construirEjemploDatosRespaldo(rolRespaldo),
       };
     }
 
@@ -407,6 +623,7 @@ async function evaluarContextoConsejoUsuario(usuarioOId) {
     return {
       rol_contexto: rolRespaldo,
       estado_contexto: ESTADO_BASE_POR_ROL[rolRespaldo],
+      ejemplo_datos: construirEjemploDatosRespaldo(rolRespaldo),
     };
   }
 }
@@ -457,7 +674,7 @@ function calcularEstadoConsejoDiario(
     }
   }
 
-  return {
+  const estado = {
     mostrar_hoy: Boolean(mostrarActivo && !yaVistoHoy),
     ya_visto_hoy: yaVistoHoy,
     es_bienvenida: esBienvenida,
@@ -467,6 +684,12 @@ function calcularEstadoConsejoDiario(
     rol_contexto: rolContexto,
     estado_contexto: estadoContexto,
   };
+
+  if (contexto && Object.prototype.hasOwnProperty.call(contexto, 'ejemplo_datos')) {
+    estado.ejemplo_datos = contexto.ejemplo_datos;
+  }
+
+  return estado;
 }
 
 function serializarPreferencias(registro, usuarioId = null, contexto = null) {

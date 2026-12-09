@@ -13,6 +13,7 @@ const {
   detectarCategoriaProducto,
   esAccesorioORepuesto,
   extraerPerfilProducto,
+  construirEstrategiasBusqueda,
   evaluarCoincidenciaProducto,
   verificarUrlEnVivo,
   extraerUrlsDeExecutedTools,
@@ -611,10 +612,21 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
 
     // Cobertura adicional de ramas: entidad numerica en titulo, producto generico sin categoria, orden exacto>similar al deduplicar
     expect(extraerTituloHtml('<title>Televisor &#53;&#53; pulgadas &lt;4K&gt;</title>')).toBe('Televisor 55 pulgadas <4K>');
-    const perfilGenerico = extraerPerfilProducto('Articulo generico sin categoria');
+    const perfilGenerico = extraerPerfilProducto('Silla ejecutiva ergonomica');
     expect(perfilGenerico.categoria).toBeNull();
     expect(
       evaluarCoincidenciaProducto(perfilGenerico, { url_fuente: 'no-url', producto_encontrado: 'Oferta tienda' }, '')
+    ).toEqual({
+      aceptado: false,
+      nivel_coincidencia: null,
+      motivo_clasificacion: 'producto_no_relacionado',
+    });
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilGenerico,
+        { url_fuente: 'https://www.tiendacr.com/silla-ejecutiva', producto_encontrado: 'Silla ejecutiva negra' },
+        ''
+      )
     ).toEqual({
       aceptado: true,
       nivel_coincidencia: 'similar',
@@ -1191,5 +1203,182 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
     ]);
     expect(resBlindado.resultados[1].producto_encontrado).toContain('Refrigeradora Midea');
     expect(resBlindado.resumen_coincidencia.descartados_categoria).toBe(5);
+  });
+
+  test('blindaje multi-categoria fail-closed para GTA 6, PlayStation 5 Slim, Hilux, DeWalt y Yamaha sin cruces ni respaldo SQL ajeno', async () => {
+    const perfilGta = extraerPerfilProducto('GTA 6 PS5');
+    expect(perfilGta.categoria).toBe('videojuego');
+    expect(perfilGta.categorias).toEqual(['videojuego']);
+
+    const perfilPs5 = extraerPerfilProducto('PlayStation 5 Slim');
+    expect(perfilPs5.categoria).toBe('consola');
+
+    const perfilHilux = extraerPerfilProducto('Toyota Hilux 2026');
+    expect(perfilHilux.categoria).toBe('vehiculo');
+
+    const perfilTaladro = extraerPerfilProducto('Taladro inalambrico DeWalt 20V');
+    expect(perfilTaladro.categoria).toBe('herramienta');
+
+    const perfilGuitarra = extraerPerfilProducto('Guitarra acustica Yamaha C40');
+    expect(perfilGuitarra.categoria).toBe('instrumento_musical');
+
+    // Estrategias adaptativas: gaming evita electrodomesticos; herramienta/abierto evita sesgo de linea blanca
+    const estrategiasGaming = construirEstrategiasBusqueda(perfilGta);
+    expect(estrategiasGaming[0].comercios_sugeridos).toContain('Coqui Games');
+    const estrategiasHerramienta = construirEstrategiasBusqueda(perfilTaladro);
+    expect(estrategiasHerramienta[0].comercios_sugeridos).not.toContain('Gollo');
+
+    // Rechazos estrictos frente a GTA 6 (₡49,000): lavadora, consola PS5 (₡320,000) y precio fuera de rango
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilGta,
+        {
+          producto_encontrado: 'Lavadora Automatica LG TurboDrum 19 Kg',
+          precio_contado: 229900,
+          moneda: 'CRC',
+          url_fuente: 'https://www.unimart.com/products/lavadora-lg',
+        },
+        '',
+        { precioObjetivoCrc: 49000 }
+      )
+    ).toEqual({
+      aceptado: false,
+      nivel_coincidencia: null,
+      motivo_clasificacion: 'categoria_cruzada',
+    });
+
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilGta,
+        {
+          producto_encontrado: 'Consola PlayStation 5 Slim 1TB',
+          precio_contado: 320000,
+          moneda: 'CRC',
+          url_fuente: 'https://www.walmart.co.cr/consola-playstation-5-slim',
+        },
+        '',
+        { precioObjetivoCrc: 49000 }
+      )
+    ).toEqual({
+      aceptado: false,
+      nivel_coincidencia: null,
+      motivo_clasificacion: 'categoria_cruzada',
+    });
+
+    // Guardia de proporcion de precio: accesorio/control de ₡5,000 frente a PS5 de ₡320,000 y moto/otro caro
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilPs5,
+        {
+          producto_encontrado: 'Consola PlayStation 5 Edicion Especial',
+          precio_contado: 25000,
+          moneda: 'CRC',
+          url_fuente: 'https://www.coquigames.cr/ps5-promo',
+        },
+        '',
+        { precioObjetivoCrc: 320000 }
+      )
+    ).toEqual({
+      aceptado: false,
+      nivel_coincidencia: null,
+      motivo_clasificacion: 'precio_fuera_de_rango',
+    });
+
+    // Caso B producto abierto: rechaza lavadora aunque no haya categoria detectada en el objetivo
+    const perfilAbierto = extraerPerfilProducto('Collar artesanal oro 18k');
+    expect(perfilAbierto.categoria).toBeNull();
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilAbierto,
+        {
+          producto_encontrado: 'Lavadora Whirlpool 19 Kg',
+          precio_contado: 249000,
+          moneda: 'CRC',
+          url_fuente: 'https://www.gollo.com/lavadora-whirlpool',
+        },
+        '',
+        { precioObjetivoCrc: 60000 }
+      ).motivo_clasificacion
+    ).toBe('categoria_cruzada');
+
+    // Catalogo SQL con electrodomesticos debe devolver [] para GTA 6
+    const mockCatalogoElectro = {
+      findAll: jest.fn().mockResolvedValue([
+        {
+          id: 99,
+          nombre_producto: 'Lavadora Automatica LG TurboDrum 19 Kg',
+          categoria: 'Linea Blanca',
+          precio_contado: '229900.00',
+          moneda: 'CRC',
+          url_fuente: 'https://www.unimart.com/products/lavadora-lg',
+          verificado_en: new Date(),
+          comercio: { nombre_comercial: 'Unimart Costa Rica' },
+        },
+      ]),
+    };
+
+    const resGta = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'GTA 6',
+      moneda: 'CRC',
+      precioContado: 49000,
+      verificarUrlImpl: jest.fn().mockResolvedValue({ valida: true, status: 200, motivo: 'ok' }),
+      modelos: {
+        ejecutarAgenteBusqueda: jest.fn().mockResolvedValue({
+          datos: {
+            resultados: [
+              {
+                comercio_nombre: 'Unimart',
+                producto_encontrado: 'Lavadora Automatica LG 19 Kg',
+                precio_contado: 229900,
+                moneda: 'CRC',
+                url_fuente: 'https://www.unimart.com/products/lavadora-lg',
+              },
+            ],
+          },
+          executedTools: [{ url: 'https://www.unimart.com/products/lavadora-lg' }],
+        }),
+        CatalogoPrecioReferencial: mockCatalogoElectro,
+      },
+    });
+    expect(resGta.resultados).toEqual([]);
+    expect(resGta.resumen_coincidencia.descartados_categoria).toBeGreaterThanOrEqual(1);
+
+    // Con candidato valido en categoria herramienta si acepta cuando coincide categoria y rango de precio
+    const resTaladro = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'Taladro inalambrico DeWalt 20V',
+      moneda: 'CRC',
+      precioContado: 95000,
+      verificarUrlImpl: jest.fn().mockResolvedValue({
+        valida: true,
+        status: 200,
+        urlFinal: 'https://www.ferreteriademo.cr/taladro-dewalt-20v',
+        tituloHtml: 'Taladro Inalambrico DeWalt 20V Max',
+        motivo: 'ok',
+      }),
+      modelos: {
+        ejecutarAgenteBusqueda: jest
+          .fn()
+          .mockResolvedValueOnce({
+            datos: {
+              resultados: [
+                {
+                  comercio_nombre: 'Ferreteria Demo CR',
+                  producto_encontrado: 'Taladro Inalambrico DeWalt 20V',
+                  precio_contado: 92500,
+                  moneda: 'CRC',
+                  url_fuente: 'https://www.ferreteriademo.cr/taladro-dewalt-20v',
+                },
+              ],
+            },
+            executedTools: [{ url: 'https://www.ferreteriademo.cr/taladro-dewalt-20v' }],
+          })
+          .mockResolvedValue({ datos: { resultados: [] }, executedTools: [] }),
+        CatalogoPrecioReferencial: mockCatalogoElectro,
+      },
+    });
+    expect(resTaladro.resultados).toHaveLength(1);
+    expect(resTaladro.resultados[0].comercio_nombre).toBe('Ferreteria Demo CR');
   });
 });

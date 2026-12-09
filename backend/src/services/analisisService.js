@@ -711,6 +711,12 @@ async function compararPreciosAnalisis(usuario, analisisId) {
     usuarioId: usuario.id,
     nombreProducto: analisis.nombre_producto,
     moneda: analisis.moneda,
+    precioContado:
+      analisis.precio_contado !== undefined && analisis.precio_contado !== null
+        ? Number(analisis.precio_contado)
+        : null,
+    tipoCambioVenta:
+      tipoCambio && Number(tipoCambio.venta_usd) > 0 ? Number(tipoCambio.venta_usd) : 510,
   });
 
   const filasValidas = (comparacion.resultados || []).filter((item) =>
