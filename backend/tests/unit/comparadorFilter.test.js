@@ -37,7 +37,11 @@ const {
   LIMITE_RESULTADOS_CORTE_TEMPRANO,
   TIMEOUT_BUSQUEDA_DIRECTA_MS,
   TIMEOUT_VERIFICACION_URL_MS,
+  TIMEOUT_REINTENTO_URL_FRIO_MS,
   TIMEOUT_MIN_VERIFICACION_SIN_RESULTADOS_MS,
+  sanitizarConsultaProducto,
+  construirConsultasBusquedaCr,
+  ordenarComparacionesPorPrecioEquivalente,
   extraerPrecioContadoSinCuotas,
   extraerDatosProductoDesdeHtml,
   extraerMetadatosHtml,
@@ -2732,16 +2736,17 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
     spyBit2.mockRestore();
   });
 
-  test('resolverNombreComercioLimpio, presupuesto realista 28s, fail-fast Capa 1 y garantia Capa 2 en Render', async () => {
-    expect(CONCURRENCIA_VERIFICACION).toBe(5);
-    expect(PRESUPUESTO_TOTAL_BUSQUEDA_MS).toBe(28000);
-    expect(PRESUPUESTO_CAPA2_MS).toBe(12000);
+  test('resolverNombreComercioLimpio, presupuesto realista 22s, fail-fast Capa 1 y garantia Capa 2 en Render', async () => {
+    expect(CONCURRENCIA_VERIFICACION).toBe(6);
+    expect(PRESUPUESTO_TOTAL_BUSQUEDA_MS).toBe(22000);
+    expect(PRESUPUESTO_CAPA2_MS).toBe(9500);
     expect(LIMITE_RESULTADOS_CORTE_TEMPRANO).toBe(4);
     expect(TIMEOUT_BUSQUEDA_DIRECTA_MS).toBe(3200);
-    expect(TIMEOUT_VERIFICACION_URL_MS).toBe(5500);
+    expect(TIMEOUT_VERIFICACION_URL_MS).toBe(4800);
+    expect(TIMEOUT_REINTENTO_URL_FRIO_MS).toBe(3800);
     expect(TIMEOUT_MIN_VERIFICACION_SIN_RESULTADOS_MS).toBe(4500);
     expect(segmentarHostnameComercioCr('')).toBe('Comercio CR');
-    expect(tiempoRestanteMs(Date.now() - 100)).toBeGreaterThanOrEqual(27000);
+    expect(tiempoRestanteMs(Date.now() - 100)).toBeGreaterThanOrEqual(21000);
     expect(tiempoRestanteMs(Date.now() - 2000, 14000)).toBeGreaterThanOrEqual(11500);
     expect(tiempoRestanteMs(Date.now() - 20000, 14000)).toBe(0);
 
@@ -2864,7 +2869,7 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
         CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
       },
     });
-    expect(spyVerificarCorte).toHaveBeenCalledTimes(5);
+    expect(spyVerificarCorte).toHaveBeenCalledTimes(6);
     expect(spyGroqCorte).not.toHaveBeenCalled();
     expect(resCorteTemprano.resultados).toHaveLength(4);
     expect(resCorteTemprano.resultados[0].comercio_nombre).toBe('Costa Rica Juegos Digitales');
@@ -3369,7 +3374,7 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
   });
 
   test('Serper Google Search CR (gl=cr, hl=es): 2 consultas paralelas, rich snippets, WAF 403 CR, rechazo SPA opaco y 0 llamadas a Groq', async () => {
-    expect(TIMEOUT_SERPER_MS).toBe(4500);
+    expect(TIMEOUT_SERPER_MS).toBe(4200);
     expect(esRedirectorGoogleGenerico('https://www.google.com/url?q=https://extremetechcr.com')).toBe(true);
     expect(esRedirectorGoogleGenerico('https://shopping.google.com/product/123')).toBe(true);
     expect(esRedirectorGoogleGenerico('https://extremetechcr.com/producto/gta-6')).toBe(false);
@@ -3680,6 +3685,318 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
     });
 
     spyWarn.mockRestore();
+    spyBit.mockRestore();
+  });
+
+  test('Bloque A integral: consultas progresivas, micro-reintento en frio, taxonomia nicho, precio HTML real, nombres limpios, ordenamiento equivalente y timeout Groq', async () => {
+    const spyInfo = jest.spyOn(console, 'info').mockImplementation(() => {});
+    const spyBit = jest.spyOn(BitacoraAgenteIa, 'create').mockResolvedValue({});
+
+    // 1. Sanitizacion y consultas progresivas en Karategi, Monitor MSI y Manga
+    expect(
+      sanitizarConsultaProducto('KARATEGI DE COMPETICIÓN KUMITE "LIGHT PRO" – 2 CHAQUETAS y 1 PANTALÓN')
+    ).toBe('KARATEGI DE COMPETICIÓN KUMITE LIGHT PRO 2 CHAQUETAS y 1 PANTALÓN');
+
+    const qKarate = construirConsultasBusquedaCr(
+      'KARATEGI DE COMPETICIÓN KUMITE "LIGHT PRO" – 2 CHAQUETAS y 1 PANTALÓN'
+    );
+    expect(qKarate.consultaPrecisa).not.toMatch(/["–]|chaquetas|pantal/i);
+    expect(qKarate.consultaNuclear).toBe('Karategi Kumite');
+    expect(qKarate.consultaAmpliacion).toBe('karategi karate Costa Rica');
+
+    const qMonitor = construirConsultasBusquedaCr(
+      'Monitor LED 27" MSI MAG 274CQPF X32 CURVO 0.5MS - 320HZ - 2560X1440'
+    );
+    expect(qMonitor.consultaNuclear).toContain('MSI');
+    expect(qMonitor.consultaNuclear).toContain('274CQPF');
+    expect(qMonitor.consultaPrecisa).not.toMatch(/2560X1440|0\.5MS|320HZ/i);
+
+    const qManga = construirConsultasBusquedaCr('The Promised Neverland, Vol. 10');
+    expect(qManga.consultaNuclear).toBe('The Promised Neverland Vol 10');
+    expect(qManga.consultaAmpliacion).toBe('The Promised Neverland manga Costa Rica');
+
+    // 2. Taxonomia de nicho: karategi -> deporte_fitness (nunca calzado_ropa); Vol. 10 -> libro_manga
+    expect(
+      detectarCategoriaProducto('KARATEGI DE COMPETICIÓN KUMITE "LIGHT PRO" – 2 CHAQUETAS y 1 PANTALÓN')
+    ).toBe('deporte_fitness');
+    expect(detectarCategoriaProducto('The Promised Neverland, Vol. 10')).toBe('libro_manga');
+
+    const perfilKarate = extraerPerfilProducto(
+      'KARATEGI DE COMPETICIÓN KUMITE "LIGHT PRO" – 2 CHAQUETAS y 1 PANTALÓN'
+    );
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilKarate,
+        {
+          comercio_nombre: 'Dojo CR',
+          producto_encontrado: 'Karategi Kumite Competencia',
+          precio_contado: 105000,
+          moneda: 'CRC',
+          url_fuente: 'https://dojocr.com/producto/karategi-kumite',
+          origen: 'busqueda_web',
+        },
+        'Karategi Kumite Competencia',
+        { precioObjetivoCrc: 107000, evidenciaHtmlExtraida: true }
+      )
+    ).toMatchObject({ aceptado: true, nivel_coincidencia: 'modelo_exacto' });
+
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilKarate,
+        {
+          comercio_nombre: 'Dojo CR',
+          producto_encontrado: 'Uniforme de Karate tradicional blanco',
+          precio_contado: 75000,
+          moneda: 'CRC',
+          url_fuente: 'https://dojocr.com/producto/uniforme-karate-blanco',
+          origen: 'busqueda_web',
+        },
+        'Uniforme de Karate tradicional blanco',
+        { precioObjetivoCrc: 107000, evidenciaHtmlExtraida: true }
+      )
+    ).toMatchObject({ aceptado: true, nivel_coincidencia: 'similar' });
+
+    const perfilManga = extraerPerfilProducto('The Promised Neverland, Vol. 10');
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilManga,
+        {
+          comercio_nombre: 'Buscalibre Costa Rica',
+          producto_encontrado: 'Libro The Promised Neverland, Vol. 10 En Inglés De Shirai Kaiu Tapa Blanda',
+          precio_contado: 4728,
+          moneda: 'CRC',
+          url_fuente: 'https://www.buscalibre.co.cr/libro-the-promised-neverland-vol-10/p/123',
+          origen: 'busqueda_web',
+        },
+        'The Promised Neverland Vol. 10',
+        { precioObjetivoCrc: 10000, evidenciaHtmlExtraida: true }
+      )
+    ).toMatchObject({ aceptado: true, nivel_coincidencia: 'modelo_exacto' });
+
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilManga,
+        {
+          comercio_nombre: 'Buscalibre Costa Rica',
+          producto_encontrado: 'Libro The Promised Neverland, Vol. 9 En Inglés',
+          precio_contado: 4700,
+          moneda: 'CRC',
+          url_fuente: 'https://www.buscalibre.co.cr/libro-the-promised-neverland-vol-9/p/122',
+          origen: 'busqueda_web',
+        },
+        'The Promised Neverland Vol. 9',
+        { precioObjetivoCrc: 10000, evidenciaHtmlExtraida: true }
+      )
+    ).toMatchObject({ aceptado: true, nivel_coincidencia: 'similar' });
+
+    const perfilLibroSinVol = extraerPerfilProducto('El Principito Libro Tapa Blanda');
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilLibroSinVol,
+        {
+          comercio_nombre: 'Libreria Internacional',
+          producto_encontrado: 'Libro El Principito',
+          precio_contado: 6500,
+          moneda: 'CRC',
+          url_fuente: 'https://www.libreriainternacional.com/producto/el-principito',
+          origen: 'busqueda_web',
+        },
+        'Libro El Principito Tapa Blanda',
+        { precioObjetivoCrc: 7000, evidenciaHtmlExtraida: true }
+      )
+    ).toMatchObject({ aceptado: true, nivel_coincidencia: 'modelo_exacto' });
+
+    const qTaekwondo = construirConsultasBusquedaCr('Dobok Taekwondo WT');
+    expect(qTaekwondo.consultaAmpliacion).toBe('Dobok Taekwondo Costa Rica');
+
+    expect(
+      ordenarComparacionesPorPrecioEquivalente(
+        [
+          { comercio_nombre: 'C50k', precio_contado: 50000, moneda: 'CRC', nivel_coincidencia: 'modelo_exacto' },
+          { comercio_nombre: 'U50', precio_contado: 50, moneda: 'USD', nivel_coincidencia: 'modelo_exacto' },
+        ],
+        'USD',
+        { venta_usd: 510, compra_usd: 500 }
+      ).map((c) => c.comercio_nombre)
+    ).toEqual(['U50', 'C50k']);
+    expect(ordenarComparacionesPorPrecioEquivalente(null, 'CRC', 510)).toEqual([]);
+
+    // 3. Nombres comerciales limpios
+    expect(
+      resolverNombreComercioLimpio({
+        ogSiteName: 'IGAMING | Tienda de hardware y gaming',
+        urlFinal: 'https://igamingcr.com/p/monitor',
+      })
+    ).toBe('iGaming');
+    expect(
+      resolverNombreComercioLimpio({
+        ogSiteName: 'BrothersTechcr',
+        urlFinal: 'https://brotherstechcr.com/p/monitor',
+      })
+    ).toBe('Brothers Tech CR');
+    expect(
+      resolverNombreComercioLimpio({
+        ogSiteName: 'Innovacellcr',
+        urlFinal: 'https://innovacellcr.com/p/monitor',
+      })
+    ).toBe('Innovacell CR');
+    expect(
+      resolverNombreComercioLimpio({
+        ogSiteName: 'Soporteconsolascr',
+        urlFinal: 'https://soporteconsolascr.com/p/ps5',
+      })
+    ).toBe('Soporte Consolas CR');
+
+    // 4. Micro-reintento en frio + Ronda 2 automatica + prioridad precio HTML real (4728 sobre snippet 4955)
+    limpiarCacheComparador();
+    let intentosTimeout = 0;
+    let rondaBuscador = 0;
+    const spyGroqNoLlamar = jest.fn();
+    const resRonda2YReintento = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'The Promised Neverland, Vol. 10',
+      precioContado: 10000,
+      moneda: 'CRC',
+      buscarWebDirectaImpl: async () => {
+        rondaBuscador += 1;
+        if (rondaBuscador === 1) {
+          const arr = [
+            {
+              comercio_nombre: 'Buscalibre Costa Rica',
+              precio_contado: 4955,
+              moneda: 'CRC',
+              url_fuente: 'https://www.buscalibre.co.cr/libro-the-promised-neverland-vol-10/p/123',
+              producto_encontrado: 'The Promised Neverland, Vol. 10',
+              snippet_rescate: '₡4,955 Costa Rica',
+              origen: 'busqueda_web',
+              origen_capa1: true,
+              proveedor_capa1: 'serper',
+            },
+          ];
+          Object.defineProperty(arr, 'proveedor', { value: 'serper', enumerable: false });
+          return arr;
+        }
+        const arr2 = [
+          {
+            comercio_nombre: 'Libreria Internacional',
+            precio_contado: 6200,
+            moneda: 'CRC',
+            url_fuente: 'https://www.libreriainternacional.com/producto/the-promised-neverland-vol-10',
+            producto_encontrado: 'The Promised Neverland Vol. 10',
+            snippet_rescate: '₡6,200',
+            origen: 'busqueda_web',
+            origen_capa1: true,
+            proveedor_capa1: 'serper',
+          },
+        ];
+        Object.defineProperty(arr2, 'proveedor', { value: 'serper', enumerable: false });
+        return arr2;
+      },
+      verificarUrlImpl: async (url) => {
+        if (url.includes('buscalibre.co.cr')) {
+          intentosTimeout += 1;
+          if (intentosTimeout === 1) {
+            return { valida: false, status: 0, urlFinal: url, motivo: 'red_o_timeout' };
+          }
+          return {
+            valida: true,
+            status: 200,
+            urlFinal: url,
+            tituloHtml: 'The Promised Neverland, Vol. 10',
+            precioHtml: 4728,
+            monedaHtml: 'CRC',
+            disponibilidadOkHtml: true,
+            evidenciaHtmlExtraida: true,
+          };
+        }
+        return {
+          valida: true,
+          status: 200,
+          urlFinal: url,
+          tituloHtml: 'The Promised Neverland, Vol. 10',
+          precioHtml: 5900,
+          monedaHtml: 'CRC',
+          disponibilidadOkHtml: true,
+          evidenciaHtmlExtraida: true,
+        };
+      },
+      modelos: {
+        ejecutarAgenteBusqueda: spyGroqNoLlamar,
+        CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
+      },
+    });
+
+    expect(intentosTimeout).toBe(2);
+    expect(rondaBuscador).toBe(2);
+    expect(spyGroqNoLlamar).not.toHaveBeenCalled();
+    expect(resRonda2YReintento.resultados.map((r) => [r.comercio_nombre, r.precio_contado, r.nivel_coincidencia])).toEqual([
+      ['Buscalibre Costa Rica', 4728, 'modelo_exacto'],
+      ['Libreria Internacional', 5900, 'modelo_exacto'],
+    ]);
+
+    // 5. Ordenamiento estricto por precio equivalente BCCR
+    const ordenMon = ordenarComparacionesPorPrecioEquivalente(
+      [
+        { comercio_nombre: 'Intelec', precio_contado: 131000, moneda: 'CRC', nivel_coincidencia: 'modelo_exacto' },
+        { comercio_nombre: 'Jimenez & Tanzi', precio_contado: 130300, moneda: 'CRC', nivel_coincidencia: 'modelo_exacto' },
+      ],
+      'CRC',
+      510
+    );
+    expect(ordenMon.map((c) => c.comercio_nombre)).toEqual(['Jimenez & Tanzi', 'Intelec']);
+
+    const ordenMulti = ordenarComparacionesPorPrecioEquivalente(
+      [
+        { comercio_nombre: 'D99', precio_contado: 99.99, moneda: 'USD', nivel_coincidencia: 'modelo_exacto' },
+        { comercio_nombre: 'C43', precio_contado: 43000, moneda: 'CRC', nivel_coincidencia: 'modelo_exacto' },
+        { comercio_nombre: 'Sim', precio_contado: 20, moneda: 'USD', nivel_coincidencia: 'similar' },
+        { comercio_nombre: 'B425', precio_contado: 42500, moneda: 'CRC', nivel_coincidencia: 'modelo_exacto' },
+        { comercio_nombre: 'A42', precio_contado: 42, moneda: 'USD', nivel_coincidencia: 'modelo_exacto' },
+      ],
+      'CRC',
+      510
+    );
+    expect(ordenMulti.map((c) => c.comercio_nombre)).toEqual(['A42', 'B425', 'C43', 'D99', 'Sim']);
+
+    // 6. groqClient.ejecutarAgenteBusqueda con timeoutMs y deadlineMs agotado detiene ejecucion cleanly
+    const mockCreateConOpts = jest.fn(async (_payload, opts) => {
+      expect(opts.signal).toBeDefined();
+      expect(opts.timeout).toBeGreaterThanOrEqual(3500);
+      expect(opts.timeout).toBeLessThanOrEqual(9500);
+      return {
+        choices: [{ message: { content: '{"resultados":[]}', executed_tools: [] } }],
+        usage: { prompt_tokens: 10, completion_tokens: 5 },
+      };
+    });
+    const resConTimeout = await groqClient.ejecutarAgenteBusqueda({
+      usuarioId: 1,
+      codigoAgente: 'AGENTE_3_COMPARADOR',
+      modelo: 'openai/gpt-oss-120b',
+      systemPrompt: 'Devuelve JSON',
+      datosEntrada: { nombre_producto: 'Monitor MSI' },
+      schemaSalida: require('../../src/services/ia/comparadorComerciosAgent').schemaComparacionWeb,
+      clienteGroq: { chat: { completions: { create: mockCreateConOpts } } },
+      timeoutMs: 6000,
+      deadlineMs: Date.now() + 15000,
+    });
+    expect(resConTimeout.ok).toBe(true);
+
+    const mockNoLlamado = jest.fn();
+    const resDeadlineAgotado = await groqClient.ejecutarAgenteBusqueda({
+      usuarioId: 1,
+      codigoAgente: 'AGENTE_3_COMPARADOR',
+      modelo: 'openai/gpt-oss-120b',
+      systemPrompt: 'Devuelve JSON',
+      datosEntrada: { nombre_producto: 'Monitor MSI' },
+      schemaSalida: require('../../src/services/ia/comparadorComerciosAgent').schemaComparacionWeb,
+      clienteGroq: { chat: { completions: { create: mockNoLlamado } } },
+      deadlineMs: Date.now() + 1000,
+    });
+    expect(mockNoLlamado).not.toHaveBeenCalled();
+    expect(resDeadlineAgotado.ok).toBe(false);
+    expect(resDeadlineAgotado.status).toBe(504);
+
+    spyInfo.mockRestore();
     spyBit.mockRestore();
   });
 });

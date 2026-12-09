@@ -389,6 +389,8 @@ async function ejecutarAgenteBusqueda({
   temperature = 0.1,
   nombreUsuario,
   clienteGroq = null,
+  timeoutMs = null,
+  deadlineMs = null,
 }) {
   const env = getEnv();
   const modeloPrincipal = resolverModeloGroqActivo(modelo || env.GROQ_MODEL_SEARCH, 'busqueda');
@@ -408,6 +410,16 @@ async function ejecutarAgenteBusqueda({
     const cadenaModelos = construirCadenaFailoverBusqueda(modeloPrincipal);
 
     for (let i = 0; i < cadenaModelos.length; i += 1) {
+      if (deadlineMs !== null && deadlineMs - Date.now() < 3000) {
+        if (huboRateLimitPrevio) {
+          throw Object.assign(new Error('Presupuesto agotado tras 429'), { status: 429 });
+        }
+        throw Object.assign(new Error('Presupuesto agotado antes de intentar busqueda'), {
+          name: 'AbortError',
+          status: 504,
+        });
+      }
+
       const modeloActual = cadenaModelos[i];
       modeloEfectivo = modeloActual;
       const payloadIntento = construirPayloadBusqueda(modeloActual, {
@@ -417,8 +429,32 @@ async function ejecutarAgenteBusqueda({
         temperature,
       });
 
+      const limiteRestante = deadlineMs !== null ? deadlineMs - Date.now() : null;
+      const timeoutObjetivo =
+        timeoutMs !== null || limiteRestante !== null
+          ? Math.min(
+              9500,
+              Math.max(
+                3500,
+                limiteRestante !== null && timeoutMs !== null
+                  ? Math.min(Number(timeoutMs), limiteRestante)
+                  : Number(timeoutMs ?? limiteRestante)
+              )
+            )
+          : null;
+
+      let timerIntento = null;
       try {
-        completion = await cliente.chat.completions.create(payloadIntento);
+        if (timeoutObjetivo !== null && Number.isFinite(timeoutObjetivo)) {
+          const controller = new AbortController();
+          timerIntento = setTimeout(() => controller.abort(), timeoutObjetivo);
+          completion = await cliente.chat.completions.create(payloadIntento, {
+            signal: controller.signal,
+            timeout: timeoutObjetivo,
+          });
+        } else {
+          completion = await cliente.chat.completions.create(payloadIntento);
+        }
         break;
       } catch (errorIntento) {
         const statusIntento = Number(errorIntento?.status ?? errorIntento?.statusCode) || 503;
@@ -435,7 +471,7 @@ async function ejecutarAgenteBusqueda({
               detalle: sanearDetalleErrorGroq(errorIntento),
             })
           );
-          if (i < cadenaModelos.length - 1) {
+          if (i < cadenaModelos.length - 1 && (deadlineMs === null || deadlineMs - Date.now() >= 3000)) {
             continue;
           }
           throw errorIntento;
@@ -447,6 +483,10 @@ async function ejecutarAgenteBusqueda({
           throw errorIntento;
         }
         throw errorIntento;
+      } finally {
+        if (timerIntento) {
+          clearTimeout(timerIntento);
+        }
       }
     }
 

@@ -131,27 +131,15 @@ function serializarComparacion(comp, analisis, tipoCambio = null) {
 }
 
 function ordenarYSerializarComparaciones(comparaciones, analisis, tipoCambio = null) {
-  const entradas = (Array.isArray(comparaciones) ? comparaciones : [])
+  const serializadas = (Array.isArray(comparaciones) ? comparaciones : [])
     .filter(Boolean)
-    .map((comp) => {
-      const serializada = serializarComparacion(comp, analisis, tipoCambio);
-      const precioEquivalente = calcularPrecioEquivalenteAnalisis(serializada, analisis, tipoCambio);
-      return { serializada, precioEquivalente };
-    });
+    .map((comp) => serializarComparacion(comp, analisis, tipoCambio));
 
-  entradas.sort((a, b) => {
-    const pesoA = a.serializada.nivel_coincidencia === 'modelo_exacto' ? 0 : 1;
-    const pesoB = b.serializada.nivel_coincidencia === 'modelo_exacto' ? 0 : 1;
-    if (pesoA !== pesoB) return pesoA - pesoB;
-
-    const eqA = Number.isFinite(a.precioEquivalente) ? a.precioEquivalente : Number.POSITIVE_INFINITY;
-    const eqB = Number.isFinite(b.precioEquivalente) ? b.precioEquivalente : Number.POSITIVE_INFINITY;
-    if (eqA !== eqB) return eqA - eqB;
-
-    return Number(a.serializada.precio_contado) - Number(b.serializada.precio_contado);
-  });
-
-  return entradas.map((entrada) => entrada.serializada);
+  return comparadorComerciosAgent.ordenarComparacionesPorPrecioEquivalente(
+    serializadas,
+    analisis?.moneda || 'CRC',
+    tipoCambio || 510
+  );
 }
 
 function serializarSimulacion(sim) {
