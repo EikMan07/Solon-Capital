@@ -174,11 +174,13 @@ describe('DtiBadge y FormularioConfirmacionEscaneo', () => {
 
     const vistaPrevia = await screen.findByRole('status');
     expect(vistaPrevia).toHaveTextContent('Vista previa de la oferta');
+    expect(vistaPrevia).toHaveTextContent('Costo muy alto');
     expect(vistaPrevia).toHaveTextContent('₡889,900.00');
+    expect(vistaPrevia).toHaveTextContent('₡510,100.00');
     expect(vistaPrevia).toHaveTextContent('₡1,450,000.00');
-    expect(vistaPrevia).toHaveTextContent(
-      'Costo financiero muy alto; compare el precio de contado y considere reducir el plazo antes de firmar.'
-    );
+    expect(vistaPrevia).toHaveTextContent('20 meses');
+    expect(vistaPrevia).toHaveTextContent('Qué puede hacer');
+    expect(vistaPrevia).toHaveTextContent('₡44,495.00');
 
     await user.clear(inputPlazo);
     await user.type(inputPlazo, '10');
@@ -303,9 +305,14 @@ describe('DtiBadge y FormularioConfirmacionEscaneo', () => {
 
     const vistaCero = await screen.findByRole('status');
     expect(vistaCero).toHaveAttribute('data-nivel', 'sin_recargo');
+    expect(vistaCero).toHaveTextContent('Sin recargo');
     expect(vistaCero).toHaveTextContent('0.00%');
+    expect(vistaCero).toHaveTextContent('₡0.00');
     expect(vistaCero).toHaveTextContent(
-      'Sin recargo financiero aparente; verifique si existen comisiones administrativas.'
+      'No pagará intereses adicionales; la suma de la prima y las cuotas coincide con el precio de contado.'
+    );
+    expect(vistaCero).toHaveTextContent(
+      'Confirme únicamente que la cuota de ₡30,000.00 se ajuste cómodamente a su presupuesto mensual y revise las condiciones antes de firmar.'
     );
     expect(vistaCero).toHaveTextContent('₡300,000.00');
 
@@ -379,5 +386,51 @@ describe('DtiBadge y FormularioConfirmacionEscaneo', () => {
       expect(inputCuota).toHaveValue('22,000');
       expect(screen.queryByRole('alert')).toBeNull();
     });
+  });
+
+  test('Vista previa accionable reproduce caso captura Karategi (107k, prima 30k, cuota 25k, 4 meses) con intereses 23k y cuota sin intereses 19,250', async () => {
+    render(
+      <PreferencesProvider>
+        <FormularioConfirmacionEscaneo
+          datosIniciales={{
+            nombre_producto: 'KARATEGI DE COMPETICIÓN KUMITE "LIGHT PRO"',
+            moneda: 'CRC',
+            precio_contado: 107000,
+            prima: 30000,
+            cuota: 25000,
+            periodicidad: 'mensual',
+            plazo_meses: 4,
+            es_tasa_implicita: true,
+          }}
+          versionExtraccion={21}
+          onCalcular={vi.fn()}
+        />
+      </PreferencesProvider>
+    );
+
+    const vistaPrevia = await screen.findByRole('status');
+    expect(vistaPrevia).toHaveAttribute('data-nivel', 'muy_alto');
+    expect(vistaPrevia).toHaveTextContent('Vista previa de la oferta');
+    expect(vistaPrevia).toHaveTextContent('Costo muy alto');
+    expect(vistaPrevia).toHaveTextContent('Monto a financiar');
+    expect(vistaPrevia).toHaveTextContent('₡77,000.00');
+    expect(vistaPrevia).toHaveTextContent('Intereses estimados');
+    expect(vistaPrevia).toHaveTextContent('₡23,000.00');
+    expect(vistaPrevia).toHaveTextContent('Costo total estimado');
+    expect(vistaPrevia).toHaveTextContent('₡130,000.00');
+    expect(vistaPrevia).toHaveTextContent('136.09%');
+    expect(vistaPrevia).toHaveTextContent(
+      'Con estas condiciones pagará ₡23,000.00 adicionales en intereses sobre el precio de contado en 4 meses, un costo financiero muy alto para un crédito de este monto.'
+    );
+    expect(vistaPrevia).toHaveTextContent('Qué puede hacer');
+    expect(vistaPrevia).toHaveTextContent(
+      'Verifique si el comercio realmente cobra ₡25,000.00 por 4 meses. Sin intereses en ese mismo plazo, cada cuota sería de ₡19,250.00.'
+    );
+    expect(vistaPrevia).toHaveTextContent(
+      'Si aumenta la prima inicial o ahorra los ₡77,000.00 para comprar de contado, evita pagar ₡23,000.00 en intereses.'
+    );
+    expect(vistaPrevia).toHaveTextContent(
+      'Confirme la oferta para evaluar si esta cuota se ajusta a su presupuesto mensual y comparar precios de contado en otras tiendas de Costa Rica.'
+    );
   });
 });

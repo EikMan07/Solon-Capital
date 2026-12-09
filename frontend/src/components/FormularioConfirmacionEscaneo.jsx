@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Info, RefreshCw } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Info, RefreshCw, ShieldAlert } from 'lucide-react';
 import DatoPorValidarBadge from './DatoPorValidarBadge';
 import MontoInput from './MontoInput';
 import { usePreferencesOpcional } from '../hooks/usePreferences';
@@ -278,6 +278,11 @@ export default function FormularioConfirmacionEscaneo({
     const capitalFinanciado = Number((contadoNum - primaNum).toFixed(2));
     const numeroCuotas = calcularNumeroCuotas(plazoNum, periodicidad);
     const costoTotalEstimado = Number((primaNum + cuotaNum * numeroCuotas).toFixed(2));
+    const interesesEstimados = Math.max(0, Math.round((costoTotalEstimado - contadoNum) * 100) / 100);
+    const porcentajeSobreFinanciado =
+      capitalFinanciado > 0 ? Math.round((interesesEstimados / capitalFinanciado) * 10000) / 100 : 0;
+    const cuotaSinInteres =
+      numeroCuotas > 0 ? Math.round((capitalFinanciado / numeroCuotas) * 100) / 100 : null;
     const tasaExplicita = parsearTasaExplicita(tasaAnualNominal);
 
     let tasaAproximada = null;
@@ -310,8 +315,16 @@ export default function FormularioConfirmacionEscaneo({
 
     return {
       capitalFinanciado,
+      interesesEstimados,
+      porcentajeSobreFinanciado,
       costoTotalEstimado,
       tasaAproximada,
+      numeroCuotas,
+      cuotaSinInteres,
+      cuotaActual: cuotaNum,
+      plazoMesesNum: plazoNum,
+      esPlazoCorto: plazoNum <= 6,
+      plazoFueAutocalculado: campoAutocalculado === 'plazo',
       nivelConsejo,
       moneda: normalizarMoneda(moneda),
     };
@@ -325,6 +338,7 @@ export default function FormularioConfirmacionEscaneo({
     periodicidad,
     tasaAnualNominal,
     moneda,
+    campoAutocalculado,
   ]);
 
   const sincronizarReferenciaManual = ({
@@ -1284,39 +1298,137 @@ export default function FormularioConfirmacionEscaneo({
           role="status"
           aria-live="polite"
         >
-          <div className="recalculo-cuota-head">
-            <Info size={16} aria-hidden="true" style={{ color: 'var(--ac)', flexShrink: 0 }} />
-            <strong>{t('escaner.vistaPrevia.titulo')}</strong>
+          <div className="resumen-previo-head">
+            <div className="recalculo-cuota-head">
+              {vistaPreviaOferta.nivelConsejo === 'sin_recargo' ? (
+                <CheckCircle2 size={17} aria-hidden="true" className="resumen-previo-icono" />
+              ) : vistaPreviaOferta.nivelConsejo === 'moderado' ? (
+                <Info size={17} aria-hidden="true" className="resumen-previo-icono" />
+              ) : vistaPreviaOferta.nivelConsejo === 'elevado' ? (
+                <AlertTriangle size={17} aria-hidden="true" className="resumen-previo-icono" />
+              ) : (
+                <ShieldAlert size={17} aria-hidden="true" className="resumen-previo-icono" />
+              )}
+              <strong>{t('escaner.vistaPrevia.titulo')}</strong>
+            </div>
+            <span className="resumen-previo-badge" data-nivel={vistaPreviaOferta.nivelConsejo}>
+              {vistaPreviaOferta.nivelConsejo === 'sin_recargo'
+                ? t('escaner.vistaPrevia.badgeSinRecargo')
+                : vistaPreviaOferta.nivelConsejo === 'moderado'
+                  ? t('escaner.vistaPrevia.badgeModerado')
+                  : vistaPreviaOferta.nivelConsejo === 'elevado'
+                    ? t('escaner.vistaPrevia.badgeElevado')
+                    : t('escaner.vistaPrevia.badgeMuyAlto')}
+            </span>
           </div>
           <div className="resumen-previo-grid">
             <div className="resumen-previo-item">
               <span className="field-help">{t('escaner.vistaPrevia.montoFinanciar')}</span>
-              <span className="font-mono tabular-nums" style={{ fontWeight: 700 }}>
+              <span className="font-mono tabular-nums resumen-previo-cifra">
                 {formatearMoneda(vistaPreviaOferta.capitalFinanciado, vistaPreviaOferta.moneda)}
               </span>
             </div>
             <div className="resumen-previo-item">
+              <span className="field-help">{t('escaner.vistaPrevia.interesesEstimados')}</span>
+              <span
+                className={
+                  vistaPreviaOferta.interesesEstimados > 0
+                    ? 'font-mono tabular-nums resumen-previo-cifra resumen-previo-valor-interes'
+                    : 'font-mono tabular-nums resumen-previo-cifra'
+                }
+              >
+                {formatearMoneda(
+                  vistaPreviaOferta.interesesEstimados !== undefined &&
+                    vistaPreviaOferta.interesesEstimados !== null
+                    ? vistaPreviaOferta.interesesEstimados
+                    : 0,
+                  vistaPreviaOferta.moneda
+                )}
+              </span>
+            </div>
+            <div className="resumen-previo-item">
               <span className="field-help">{t('escaner.vistaPrevia.costoTotal')}</span>
-              <span className="font-mono tabular-nums" style={{ fontWeight: 700 }}>
+              <span className="font-mono tabular-nums resumen-previo-cifra">
                 {formatearMoneda(vistaPreviaOferta.costoTotalEstimado, vistaPreviaOferta.moneda)}
               </span>
             </div>
             <div className="resumen-previo-item">
               <span className="field-help">{t('escaner.vistaPrevia.tasaAproximada')}</span>
-              <span className="font-mono tabular-nums" style={{ fontWeight: 700 }}>
+              <span className="font-mono tabular-nums resumen-previo-cifra">
                 {formatearPorcentaje(vistaPreviaOferta.tasaAproximada)}
               </span>
             </div>
           </div>
           <p className="resumen-previo-consejo">
-            {vistaPreviaOferta.nivelConsejo === 'sin_recargo'
+            {(vistaPreviaOferta.nivelConsejo === 'sin_recargo'
               ? t('escaner.vistaPrevia.consejoSinRecargo')
               : vistaPreviaOferta.nivelConsejo === 'moderado'
                 ? t('escaner.vistaPrevia.consejoModerado')
                 : vistaPreviaOferta.nivelConsejo === 'elevado'
                   ? t('escaner.vistaPrevia.consejoElevado')
-                  : t('escaner.vistaPrevia.consejoMuyAlto')}
+                  : t('escaner.vistaPrevia.consejoMuyAlto')
+            )
+              .replace(
+                '{intereses}',
+                formatearMoneda(vistaPreviaOferta.interesesEstimados, vistaPreviaOferta.moneda)
+              )
+              .replace('{plazo}', String(vistaPreviaOferta.plazoMesesNum))}
           </p>
+          <div className="resumen-previo-acciones">
+            <strong className="resumen-previo-acciones-titulo">
+              {t('escaner.vistaPrevia.accionesTitulo')}
+            </strong>
+            <ul className="resumen-previo-lista">
+              {vistaPreviaOferta.nivelConsejo === 'muy_alto' ||
+              vistaPreviaOferta.nivelConsejo === 'elevado' ? (
+                <>
+                  {vistaPreviaOferta.cuotaSinInteres !== null && (
+                    <li>
+                      {t('escaner.vistaPrevia.accionVerificarCuota')
+                        .replace(
+                          '{cuota}',
+                          formatearMoneda(vistaPreviaOferta.cuotaActual, vistaPreviaOferta.moneda)
+                        )
+                        .replace('{plazo}', String(vistaPreviaOferta.plazoMesesNum))
+                        .replace(
+                          '{cuotaSinInteres}',
+                          formatearMoneda(vistaPreviaOferta.cuotaSinInteres, vistaPreviaOferta.moneda)
+                        )}
+                    </li>
+                  )}
+                  <li>
+                    {t('escaner.vistaPrevia.accionAlternativaContado')
+                      .replace(
+                        '{montoFinanciar}',
+                        formatearMoneda(vistaPreviaOferta.capitalFinanciado, vistaPreviaOferta.moneda)
+                      )
+                      .replace(
+                        '{intereses}',
+                        formatearMoneda(vistaPreviaOferta.interesesEstimados, vistaPreviaOferta.moneda)
+                      )}
+                  </li>
+                  <li>{t('escaner.vistaPrevia.accionConfirmarComparar')}</li>
+                </>
+              ) : vistaPreviaOferta.nivelConsejo === 'moderado' ? (
+                <>
+                  <li>
+                    {t('escaner.vistaPrevia.accionModeradoPrima').replace(
+                      '{intereses}',
+                      formatearMoneda(vistaPreviaOferta.interesesEstimados, vistaPreviaOferta.moneda)
+                    )}
+                  </li>
+                  <li>{t('escaner.vistaPrevia.accionModeradoComparar')}</li>
+                </>
+              ) : (
+                <li>
+                  {t('escaner.vistaPrevia.accionSinRecargoPresupuesto').replace(
+                    '{cuota}',
+                    formatearMoneda(vistaPreviaOferta.cuotaActual, vistaPreviaOferta.moneda)
+                  )}
+                </li>
+              )}
+            </ul>
+          </div>
         </div>
       )}
 

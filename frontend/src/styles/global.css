@@ -2164,22 +2164,194 @@ html:not([data-daltonismo="ninguno"]) .resumen-previo-oferta {
   border-left-width: 4px;
 }
 
+.resumen-previo-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+}
+
+.resumen-previo-icono {
+  flex-shrink: 0;
+  color: #1B5E8A;
+}
+
+:root[data-theme="dark"] .resumen-previo-icono {
+  color: #38BDF8;
+}
+
+.resumen-previo-oferta[data-nivel="sin_recargo"] .resumen-previo-icono {
+  color: #9A721E;
+}
+
+:root[data-theme="dark"] .resumen-previo-oferta[data-nivel="sin_recargo"] .resumen-previo-icono {
+  color: #E0B44E;
+}
+
+.resumen-previo-oferta[data-nivel="elevado"] .resumen-previo-icono {
+  color: #C2410C;
+}
+
+:root[data-theme="dark"] .resumen-previo-oferta[data-nivel="elevado"] .resumen-previo-icono {
+  color: #F97316;
+}
+
+.resumen-previo-oferta[data-nivel="muy_alto"] .resumen-previo-icono {
+  color: #9F1239;
+}
+
+:root[data-theme="dark"] .resumen-previo-oferta[data-nivel="muy_alto"] .resumen-previo-icono {
+  color: #FB7185;
+}
+
+.resumen-previo-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.22rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  border: 1px solid #1B5E8A;
+  background-color: #DCEAF7;
+  color: #0F2942;
+}
+
+:root[data-theme="dark"] .resumen-previo-badge {
+  border-color: #38BDF8;
+  background-color: #153456;
+  color: #E2F1FC;
+}
+
+.resumen-previo-badge[data-nivel="sin_recargo"] {
+  border-color: #B68B2E;
+  background-color: #F7EAC8;
+  color: #5C430C;
+}
+
+:root[data-theme="dark"] .resumen-previo-badge[data-nivel="sin_recargo"] {
+  border-color: #E0B44E;
+  background-color: #2E2716;
+  color: #F9E5AF;
+}
+
+.resumen-previo-badge[data-nivel="elevado"] {
+  border-color: #C2410C;
+  background-color: #FFE4D2;
+  color: #7C2D12;
+}
+
+:root[data-theme="dark"] .resumen-previo-badge[data-nivel="elevado"] {
+  border-color: #F97316;
+  background-color: #3B2014;
+  color: #FED7AA;
+}
+
+.resumen-previo-badge[data-nivel="muy_alto"] {
+  border-color: #9F1239;
+  background-color: #FAD4DF;
+  color: #4C0519;
+}
+
+:root[data-theme="dark"] .resumen-previo-badge[data-nivel="muy_alto"] {
+  border-color: #FB7185;
+  background-color: #3D1727;
+  color: #FFE4EC;
+}
+
+html:not([data-daltonismo="ninguno"]) .resumen-previo-badge {
+  border-width: 2px;
+  border-style: double;
+}
+
 .resumen-previo-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 0.65rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+@media (max-width: 760px) {
+  .resumen-previo-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 400px) {
+  .resumen-previo-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .resumen-previo-item {
   display: flex;
   flex-direction: column;
-  gap: 0.15rem;
+  gap: 0.18rem;
+  min-width: 0;
+}
+
+.resumen-previo-cifra {
+  font-weight: 700;
+  font-size: 0.96rem;
+  word-break: break-word;
+}
+
+.resumen-previo-valor-interes {
+  color: #9F1239;
+}
+
+.resumen-previo-oferta[data-nivel="moderado"] .resumen-previo-valor-interes {
+  color: #0F2942;
+}
+
+.resumen-previo-oferta[data-nivel="elevado"] .resumen-previo-valor-interes {
+  color: #9A3412;
+}
+
+:root[data-theme="dark"] .resumen-previo-valor-interes {
+  color: #FDA4AF;
+}
+
+:root[data-theme="dark"] .resumen-previo-oferta[data-nivel="moderado"] .resumen-previo-valor-interes {
+  color: #BAE6FD;
+}
+
+:root[data-theme="dark"] .resumen-previo-oferta[data-nivel="elevado"] .resumen-previo-valor-interes {
+  color: #FDBA74;
 }
 
 .resumen-previo-consejo {
   margin: 0;
-  font-size: 0.86rem;
+  font-size: 0.88rem;
   line-height: 1.5;
+  font-weight: 600;
+}
+
+.resumen-previo-acciones {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid rgba(15, 41, 66, 0.16);
+}
+
+:root[data-theme="dark"] .resumen-previo-acciones {
+  border-top-color: rgba(226, 241, 252, 0.18);
+}
+
+.resumen-previo-acciones-titulo {
+  font-size: 0.84rem;
+  letter-spacing: 0.01em;
+}
+
+.resumen-previo-lista {
+  margin: 0;
+  padding-left: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  line-height: 1.48;
 }
 
 /* =========================================================================
