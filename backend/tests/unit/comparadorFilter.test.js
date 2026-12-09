@@ -23,7 +23,12 @@ const {
   decodificarUrlBuscador,
   buscarEnWebDirectaCostaRica,
   mapearConConcurrencia,
+  segmentarHostnameComercioCr,
   resolverNombreComercioLimpio,
+  tiempoRestanteMs,
+  PRESUPUESTO_TOTAL_BUSQUEDA_MS,
+  LIMITE_RESULTADOS_CORTE_TEMPRANO,
+  TIMEOUT_VERIFICACION_URL_MS,
   extraerPrecioContadoSinCuotas,
   extraerDatosProductoDesdeHtml,
   extraerMetadatosHtml,
@@ -2134,7 +2139,7 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
       },
     });
     expect(resConRescateHtml.resultados).toHaveLength(1);
-    expect(resConRescateHtml.resultados[0].comercio_nombre).toBe('Videojuegoshaven');
+    expect(resConRescateHtml.resultados[0].comercio_nombre).toBe('Haven Costa Rica');
     expect(resConRescateHtml.resultados[0].precio_contado).toBe(43000);
 
     // 6. Bloquea paginas de categoria/archivo (/consolas/playstation-5/, "Categoría:") y tiendas USD extranjeras sin senal CR
@@ -2706,5 +2711,159 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
 
     spyWarn.mockRestore();
     spyBit2.mockRestore();
+  });
+
+  test('resolverNombreComercioLimpio y presupuesto estricto <= 14s con corte temprano >= 4', async () => {
+    expect(PRESUPUESTO_TOTAL_BUSQUEDA_MS).toBe(14000);
+    expect(LIMITE_RESULTADOS_CORTE_TEMPRANO).toBe(4);
+    expect(TIMEOUT_VERIFICACION_URL_MS).toBe(3800);
+    expect(segmentarHostnameComercioCr('')).toBe('Comercio CR');
+    expect(tiempoRestanteMs(Date.now() - 100)).toBeGreaterThanOrEqual(13000);
+    expect(tiempoRestanteMs(Date.now() - 2000, 14000)).toBeGreaterThanOrEqual(11500);
+    expect(tiempoRestanteMs(Date.now() - 20000, 14000)).toBe(0);
+
+    // Prioridad 1: og:site_name y seller/publisher limpios sobre hostname; descarta textos largos o equivalentes al producto
+    expect(
+      resolverNombreComercioLimpio({
+        ogSiteName: 'Videojuegos Haven - Costa Rica',
+        urlFinal: 'https://videojuegoshaven.com/producto/gta-vi/',
+        productoNombre: 'Grand Theft Auto VI',
+      })
+    ).toBe('Videojuegos Haven');
+    expect(
+      resolverNombreComercioLimpio({
+        ogSiteName: 'Mi Tienda | Inicio',
+        urlFinal: 'https://mitienda.cr/p',
+      })
+    ).toBe('Mi Tienda');
+    expect(
+      resolverNombreComercioLimpio({
+        ogSiteName: 'Grand Theft Auto VI PS5 Preventa Edicion Estandar Exclusiva CR',
+        publisherName: 'Distribuidora Juegos CR Store Online',
+        urlFinal: 'https://juegosdemo.cr/gta-vi',
+        productoNombre: 'Grand Theft Auto VI',
+      })
+    ).toBe('Distribuidora Juegos CR');
+
+    // Prioridad 2: sufijo de marca en <title> cuando og:site_name coincide con producto
+    expect(
+      resolverNombreComercioLimpio({
+        ogSiteName: 'Grand Theft Auto VI',
+        tituloHtml: 'Grand Theft Auto VI PS5 | Videojuegos Outlet',
+        urlFinal: 'https://videojuegosoutlet.com/products/gta-vi',
+        productoNombre: 'Grand Theft Auto VI',
+      })
+    ).toBe('Videojuegos Outlet');
+
+    // Prioridad 3: segmentacion determinista de hostnames compuestos sin espacios
+    expect(segmentarHostnameComercioCr('costaricajuegosdigitales.com')).toBe('Costa Rica Juegos Digitales');
+    expect(segmentarHostnameComercioCr('soporteconsolascr.com')).toBe('Soporte Consolas CR');
+    expect(segmentarHostnameComercioCr('videojuegosoutlet.com')).toBe('Videojuegos Outlet');
+    expect(segmentarHostnameComercioCr('tiendavicortech.com')).toBe('Tienda Vicortech');
+    expect(
+      resolverNombreComercioLimpio({
+        urlFinal: 'https://costaricajuegosdigitales.com/producto/gta-vi',
+        comercioSugerido: 'Costaricajuegosdigitales',
+      })
+    ).toBe('Costa Rica Juegos Digitales');
+    expect(
+      resolverNombreComercioLimpio({
+        urlFinal: 'https://soporteconsolascr.com/producto/ps5-slim',
+        comercioSugerido: 'Soporteconsolascr',
+      })
+    ).toBe('Soporte Consolas CR');
+    expect(
+      resolverNombreComercioLimpio({
+        urlFinal: 'https://tiendavicortech.com/products/zelda',
+      })
+    ).toBe('Tienda Vicortech');
+
+    // Preserva nombres oficiales conocidos de comercios
+    for (const oficial of [
+      ['Walmart Costa Rica', 'https://www.walmart.co.cr/tv'],
+      ['Samsung Costa Rica', 'https://shop.samsung.com/latin/cac/cr/tv'],
+      ['Unimart Costa Rica', 'https://www.unimart.com/tv'],
+      ['Intelec Costa Rica', 'https://www.intelec.co.cr/tv'],
+      ['Gollo', 'https://www.gollo.com/tv'],
+      ['Tienda Monge', 'https://www.tiendamonge.com/tv'],
+    ]) {
+      expect(
+        resolverNombreComercioLimpio({
+          urlFinal: oficial[1],
+          comercioSugerido: oficial[0],
+        })
+      ).toBe(oficial[0]);
+    }
+
+    // Corte temprano >= 4 en primer lote: 7 candidatos -> verifica solo lote 1 (4) y nunca llama Groq (0 llamadas)
+    const urlsLote = [
+      ['https://costaricajuegosdigitales.com/gta-vi', 41000],
+      ['https://soporteconsolascr.com/gta-vi', 42500],
+      ['https://videojuegosoutlet.com/gta-vi', 43900],
+      ['https://tiendavicortech.com/products/gta-vi', 44500],
+      ['https://extremetechcr.com/producto/gta-vi', 45000],
+      ['https://intekcr.com/product/gta-vi/', 45500],
+      ['https://videojuegoshaven.com/producto/gta-vi/', 46000],
+    ];
+    const spyVerificarCorte = jest.fn(async (url) => {
+      const par = urlsLote.find(([u]) => u === url);
+      return {
+        valida: true,
+        status: 200,
+        urlFinal: url,
+        tituloHtml: 'Grand Theft Auto VI PS5',
+        precioHtml: par ? par[1] : 45000,
+        monedaHtml: 'CRC',
+        disponibilidadOkHtml: true,
+        evidenciaHtmlExtraida: true,
+      };
+    });
+    const spyGroqCorte = jest.fn();
+    const resCorteTemprano = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'Grand Theft Auto VI',
+      precioContado: 50000,
+      moneda: 'CRC',
+      presupuestoMs: 14000,
+      buscarWebDirectaImpl: async () =>
+        urlsLote.map(([url, precio]) => ({
+          comercio_nombre: resolverNombreComercioLimpio({ urlFinal: url }),
+          precio_contado: precio,
+          moneda: 'CRC',
+          url_fuente: url,
+          producto_encontrado: 'Grand Theft Auto VI PS5',
+          origen: 'busqueda_web',
+          origen_capa1: true,
+        })),
+      verificarUrlImpl: spyVerificarCorte,
+      modelos: {
+        ejecutarAgenteBusqueda: spyGroqCorte,
+        CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    expect(spyVerificarCorte).toHaveBeenCalledTimes(4);
+    expect(spyGroqCorte).not.toHaveBeenCalled();
+    expect(resCorteTemprano.resultados).toHaveLength(4);
+    expect(resCorteTemprano.resultados[0].comercio_nombre).toBe('Costa Rica Juegos Digitales');
+    expect(resCorteTemprano.resultados[1].comercio_nombre).toBe('Soporte Consolas CR');
+    expect(resCorteTemprano.resultados[2].comercio_nombre).toBe('Videojuegos Outlet');
+    expect(resCorteTemprano.resultados[3].comercio_nombre).toBe('Tienda Vicortech');
+
+    // Presupuesto reducido (< 4500 ms restantes) omite Capa 2 Groq ordenadamente
+    const spyGroqPresupuestoAgotado = jest.fn();
+    const resSinPresupuestoGroq = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'Grand Theft Auto VI',
+      precioContado: 50000,
+      moneda: 'CRC',
+      presupuestoMs: 2500,
+      buscarWebDirectaImpl: async () => [],
+      modelos: {
+        ejecutarAgenteBusqueda: spyGroqPresupuestoAgotado,
+        CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    expect(spyGroqPresupuestoAgotado).not.toHaveBeenCalled();
+    expect(resSinPresupuestoGroq.fuente).toBe('sin_resultados');
   });
 });

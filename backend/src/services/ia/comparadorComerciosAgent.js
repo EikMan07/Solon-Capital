@@ -13,18 +13,26 @@ const MS_POR_DIA = 24 * 60 * 60 * 1000;
 const URL_HTTPS_REGEX = /https:\/\/[^\s"'<>\]\)]+/gi;
 const MAX_BYTES_VERIFICACION = 98304;
 const MAX_BYTES_BUSCADOR_DIRECTO = 196608;
+const MAX_CANDIDATOS_PRIMERA_PASADA = 8;
 const MAX_CANDIDATOS_VERIFICAR = 12;
 const MAX_RESULTADOS_FINALES = 8;
 const MIN_COMERCIOS_SIN_COMPLEMENTO = 3;
+const LIMITE_RESULTADOS_CORTE_TEMPRANO = 4;
 const CONCURRENCIA_VERIFICACION_URL = 4;
+const PRESUPUESTO_TOTAL_BUSQUEDA_MS = 14000;
+const TIMEOUT_VERIFICACION_URL_MS = 3800;
 const RATIO_PRECIO_MIN_OBJETIVO = 0.15;
 const RATIO_PRECIO_MAX_OBJETIVO = 4.0;
-const PRESUPUESTO_TIEMPO_COMPARACION_MS = 16000;
+const PRESUPUESTO_TIEMPO_COMPARACION_MS = PRESUPUESTO_TOTAL_BUSQUEDA_MS;
+
+function tiempoRestanteMs(inicioMs, presupuestoMs = PRESUPUESTO_TOTAL_BUSQUEDA_MS) {
+  return Math.max(0, Number(presupuestoMs) - (Date.now() - Number(inicioMs)));
+}
 
 const MAPA_NOMBRES_COMERCIOS_CR = Object.freeze({
   'extremetechcr.com': 'ExtremeTech CR',
   'intekcr.com': 'Intek CR',
-  'tiendavicortech.com': 'Vicortech CR',
+  'tiendavicortech.com': 'Tienda Vicortech',
   'ticotek.com': 'Ticotek CR',
   'videojuegoshaven.com': 'Haven Costa Rica',
   'dokicr.com': 'Doki Costa Rica',
@@ -921,8 +929,171 @@ function limpiarEtiquetasTachadasHtml(htmlTexto) {
     .replace(/<[^>]+class=["'][^"']*(?:regular-price|old-price|price-old|tachado)[^"']*["'][^>]*>[\s\S]*?<\/[a-z0-9]+>/gi, ' ');
 }
 
-function resolverNombreComercioLimpio(urlFinal, ogSiteName = '', brandName = '') {
+const VOCABULARIO_DOMINIOS_CR = new Set([
+  'costa', 'rica', 'cr', 'ticos', 'tico', 'gam',
+  'tienda', 'tiendas', 'store', 'shop', 'outlet', 'bodega', 'almacen',
+  'importadora', 'distribuidora', 'express', 'directo', 'online', 'digital',
+  'digitales', 'virtual', 'avenida', 'mundo', 'casa', 'zona', 'club', 'plaza',
+  'centro', 'portal', 'mercado', 'super', 'mega',
+  'videojuegos', 'juegos', 'juego', 'gaming', 'gamer', 'games', 'game',
+  'consolas', 'consola', 'soporte', 'celulares', 'celular', 'tecnologica',
+  'tecnologia', 'tech', 'extreme', 'electrodomesticos', 'electro', 'hogar',
+  'ferreteria', 'ferretero', 'constructor', 'herramientas', 'motos',
+  'computadoras', 'compu', 'audio', 'video', 'vicortech', 'plus', 'pro', 'max',
+]);
+
+function capitalizarSegmentoComercio(token) {
+  const limpio = String(token || '').trim().toLowerCase();
+  if (!limpio) return '';
+  if (limpio === 'cr') return 'CR';
+  return limpio.charAt(0).toUpperCase() + limpio.slice(1);
+}
+
+function segmentarPalabraCompuestaCr(segmento) {
+  const limpio = String(segmento || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+  if (!limpio) return [];
+  const n = limpio.length;
+  const dp = new Array(n + 1).fill(null);
+  dp[0] = { score: 0, tokens: [] };
+
+  for (let i = 0; i < n; i += 1) {
+    if (!dp[i]) continue;
+    for (let j = i + 2; j <= n; j += 1) {
+      const sub = limpio.slice(i, j);
+      const enVocab = VOCABULARIO_DOMINIOS_CR.has(sub);
+      if (!enVocab && j < n && j - i < 3) continue;
+      if (enVocab && sub === 'cr' && j < n) continue;
+
+      const costo = enVocab ? Math.max(1, 10 - Math.min(8, sub.length)) : 28 + (j - i);
+      const nuevoScore = dp[i].score + costo;
+      if (!dp[j] || nuevoScore < dp[j].score) {
+        dp[j] = { score: nuevoScore, tokens: [...dp[i].tokens, sub] };
+      }
+    }
+  }
+
+  return dp[n]?.tokens?.length ? dp[n].tokens : [limpio];
+}
+
+function segmentarHostnameComercioCr(urlOrHost) {
+  const host = extraerHostNormalizado(urlOrHost);
+  if (!host) return 'Comercio CR';
+  const base = host
+    .replace(/\.(?:co\.cr|com\.cr|cr|com|net|store|shop|org|io)$/i, '')
+    .replace(/^shop\./i, '');
+  if (!base) return 'Comercio CR';
+
+  const partes = base.split(/[.-]+/).filter(Boolean);
+  const tokensFinales = [];
+  for (const parte of partes) {
+    tokensFinales.push(...segmentarPalabraCompuestaCr(parte));
+  }
+
+  const legible = tokensFinales.map(capitalizarSegmentoComercio).filter(Boolean).join(' ').trim();
+  return (legible || 'Comercio CR').slice(0, 60);
+}
+
+function limpiarEtiquetaComercio(raw) {
+  return String(raw || '')
+    .trim()
+    .replace(
+      /\s*(?:\||-|–|—)\s*(?:costa\s*rica|cr|inicio|home|tienda\s*(?:online|virtual)|store\s*online|e-?commerce|sitio\s*oficial)$/i,
+      ''
+    )
+    .replace(/\b(?:tienda\s*(?:online|virtual)|store\s*online)\b/gi, '')
+    .replace(/\.(?:co\.cr|com\.cr|cr|com|net|store|shop)\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function esEtiquetaComercioValida(candidato, productoNombre = '') {
+  if (!candidato || candidato.length < 2 || candidato.length > 48) return false;
+  if (/[₡$]|https?:\/\//i.test(candidato)) return false;
+  if (/^[a-z0-9-]+\.[a-z]{2,}(?:\.[a-z]{2,})?$/i.test(candidato)) return false;
+  if (/^(?:inicio|home|tienda|store|comprar|sin\s*nombre|comercio(?:\s*cr)?|venta|catalogo)$/i.test(candidato)) {
+    return false;
+  }
+  const candNorm = normalizarTextoComparable(candidato).trim();
+  const prodNorm = normalizarTextoComparable(productoNombre).trim();
+  if (prodNorm && candNorm === prodNorm) {
+    return false;
+  }
+  if (prodNorm && candNorm.length >= 12 && prodNorm.includes(candNorm) && candNorm.split(/\s+/).length >= 3) {
+    return false;
+  }
+  return true;
+}
+
+function resolverNombreComercioLimpio(entradaOUrl, ogSiteNameLegacy = '', brandNameLegacy = '') {
+  const opts =
+    entradaOUrl && typeof entradaOUrl === 'object'
+      ? entradaOUrl
+      : {
+          urlFinal: entradaOUrl,
+          ogSiteName: ogSiteNameLegacy,
+          sellerName: brandNameLegacy,
+        };
+
+  const {
+    ogSiteName = '',
+    sellerName = '',
+    publisherName = '',
+    organizationName = '',
+    tituloHtml = '',
+    urlFinal = '',
+    comercioSugerido = '',
+    productoNombre = '',
+  } = opts;
+
+  // Prioridad 1: og:site_name o JSON-LD offers.seller.name / publisher.name / Organization.name
+  for (const fuenteP1 of [ogSiteName, sellerName, publisherName, organizationName]) {
+    const limpio = limpiarEtiquetaComercio(fuenteP1);
+    if (esEtiquetaComercioValida(limpio, productoNombre)) {
+      return limpio;
+    }
+  }
+
+  // Prioridad 2: sufijo de marca tras | o - o — al final de <title>
+  const partesTitulo = String(tituloHtml || '').split(/\s+(?:\||-|–|—)\s+/).filter(Boolean);
+  if (partesTitulo.length >= 2) {
+    const sufijo = limpiarEtiquetaComercio(partesTitulo[partesTitulo.length - 1]);
+    if (
+      sufijo.length >= 3 &&
+      sufijo.length <= 40 &&
+      esEtiquetaComercioValida(sufijo, productoNombre) &&
+      !/\b(?:comprar|env[ií]o|precio|cuotas|preventa|edici[oó]n|disponible|colones)\b/i.test(sufijo)
+    ) {
+      return sufijo;
+    }
+  }
+
+  // Prioridad 3: comercio oficial sugerido / mapa CR / segmentacion determinista de hostname
+  const sugeridoLimpio = limpiarEtiquetaComercio(comercioSugerido);
   const host = normalizarDominioBase(urlFinal);
+  const baseSinTld = host
+    .replace(/\.(?:co\.cr|com\.cr|cr|com|net|store|shop|org|io)$/i, '')
+    .replace(/^shop\./i, '')
+    .replace(/[.-]/g, '')
+    .toLowerCase();
+
+  const esSugeridoPegadoAlDominio = Boolean(
+    sugeridoLimpio &&
+      !sugeridoLimpio.includes(' ') &&
+      baseSinTld &&
+      normalizarTextoComparable(sugeridoLimpio).replace(/[^a-z0-9]/g, '') === baseSinTld
+  );
+
+  if (
+    sugeridoLimpio &&
+    esEtiquetaComercioValida(sugeridoLimpio, productoNombre) &&
+    !esSugeridoPegadoAlDominio &&
+    sugeridoLimpio.includes(' ')
+  ) {
+    return sugeridoLimpio;
+  }
+
   if (host) {
     const mapeado = Object.entries(MAPA_NOMBRES_COMERCIOS_CR).find(
       ([dom]) => host === dom || host.endsWith(`.${dom}`)
@@ -932,19 +1103,11 @@ function resolverNombreComercioLimpio(urlFinal, ogSiteName = '', brandName = '')
     }
   }
 
-  const candidatos = [ogSiteName, brandName]
-    .map((v) => String(v || '').trim())
-    .filter(
-      (v) =>
-        v.length >= 2 &&
-        v.length <= 60 &&
-        !/[₡$]|\b(?:inicio|home|tienda\s*online|comprar)\b/i.test(v)
-    );
-  if (candidatos.length > 0) {
-    return candidatos[0];
+  if (sugeridoLimpio && esEtiquetaComercioValida(sugeridoLimpio, productoNombre) && !esSugeridoPegadoAlDominio) {
+    return sugeridoLimpio;
   }
 
-  return inferirComercioDesdeEntrada('', urlFinal);
+  return segmentarHostnameComercioCr(urlFinal);
 }
 
 function extraerPrecioContadoSinCuotas(texto) {
@@ -1144,11 +1307,19 @@ function extraerProductoDesdeJsonLd(htmlTexto) {
     typeof productoEncontrado.brand === 'string'
       ? productoEncontrado.brand
       : productoEncontrado.brand?.name || '';
+  const publisherRaw =
+    typeof productoEncontrado.publisher === 'string'
+      ? productoEncontrado.publisher
+      : productoEncontrado.publisher?.name || '';
+  const publisherJson = publisherRaw ? decodificarEntidadesHtml(publisherRaw, 80) : '';
 
   return {
     nombre: typeof productoEncontrado.name === 'string' ? decodificarEntidadesHtml(productoEncontrado.name, 220) : '',
     marca: marcaRaw ? decodificarEntidadesHtml(marcaRaw, 80) : '',
-    comercioJson: sellerJson || orgName || '',
+    sellerJson,
+    publisherJson,
+    orgName,
+    comercioJson: sellerJson || publisherJson || orgName || '',
     precio: precioJson,
     moneda: monedaJson || 'CRC',
     disponibilidadOk,
@@ -1254,17 +1425,24 @@ function extraerDatosProductoDesdeHtml(htmlTexto, urlFinal = '', snippetTexto = 
       .trim()
       .slice(0, 220) || '';
 
-  const comercioNombre = resolverNombreComercioLimpio(
-    urlFinal,
+  const comercioNombre = resolverNombreComercioLimpio({
     ogSiteName,
-    jsonLd?.comercioJson || ''
-  );
+    sellerName: jsonLd?.sellerJson || '',
+    publisherName: jsonLd?.publisherJson || '',
+    organizationName: jsonLd?.orgName || '',
+    tituloHtml,
+    urlFinal,
+    productoNombre: nombre,
+  });
 
   return {
     nombre,
     precio,
     moneda: moneda || null,
     comercioNombre,
+    sellerName: jsonLd?.sellerJson || '',
+    publisherName: jsonLd?.publisherJson || '',
+    organizationName: jsonLd?.orgName || '',
     fuenteExtraccion,
     disponibilidadOk,
     esProductoEstructurado: Boolean(jsonLd) || fuenteExtraccion === 'opengraph' || tieneEsquemaProducto,
@@ -1294,6 +1472,9 @@ function extraerMetadatosHtml(htmlTexto, urlFinal = '', snippetTexto = '') {
     precioHtml: datos.precio || null,
     monedaHtml: datos.moneda || null,
     comercioNombreHtml: datos.comercioNombre || null,
+    sellerNameHtml: datos.sellerName || null,
+    publisherNameHtml: datos.publisherName || null,
+    organizationNameHtml: datos.organizationName || null,
     nombreProductoHtml: datos.nombre || null,
     disponibilidadOkHtml: datos.disponibilidadOk,
     fuenteExtraccionHtml: datos.fuenteExtraccion,
@@ -2105,7 +2286,7 @@ async function resolverYValidarDns(hostname, lookupImpl) {
 async function verificarUrlEnVivo(
   urlStr,
   {
-    timeoutMs = 5000,
+    timeoutMs = TIMEOUT_VERIFICACION_URL_MS,
     maxSaltos = 3,
     fetchImpl = fetch,
     lookupImpl = dns.promises.lookup,
@@ -2267,6 +2448,9 @@ async function verificarUrlEnVivo(
       precioHtml: metadatos.precioHtml,
       monedaHtml: metadatos.monedaHtml,
       comercioNombreHtml: metadatos.comercioNombreHtml,
+      sellerNameHtml: metadatos.sellerNameHtml,
+      publisherNameHtml: metadatos.publisherNameHtml,
+      organizationNameHtml: metadatos.organizationNameHtml,
       nombreProductoHtml: metadatos.nombreProductoHtml,
       disponibilidadOkHtml: metadatos.disponibilidadOkHtml,
       fuenteExtraccionHtml: metadatos.fuenteExtraccionHtml,
@@ -2877,26 +3061,25 @@ async function buscarEnWebDirectaCostaRica(
       Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       'Accept-Language': 'es-CR,es;q=0.9,en;q=0.8',
     };
-    const [htmlDdg, liteDdg] = await Promise.all([
-      fetchBuscadorConTimeout(
-        `https://html.duckduckgo.com/html/?q=${encodeURIComponent(queryLimpia)}`,
-        { method: 'GET', headers: headersDdg },
-        fetchImpl,
-        timeoutMs
-      ),
-      fetchBuscadorConTimeout(
+    const htmlDdg = await fetchBuscadorConTimeout(
+      `https://html.duckduckgo.com/html/?q=${encodeURIComponent(queryLimpia)}`,
+      { method: 'GET', headers: headersDdg },
+      fetchImpl,
+      timeoutMs
+    );
+    const parsedHtmlDdg = htmlDdg ? parsearResultadosDuckDuckGoHtml(htmlDdg) : [];
+    crudos.push(...parsedHtmlDdg);
+
+    if (parsedHtmlDdg.length < 4) {
+      const liteDdg = await fetchBuscadorConTimeout(
         `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(queryLimpia)}`,
         { method: 'GET', headers: headersDdg },
         fetchImpl,
-        timeoutMs
-      ),
-    ]);
-
-    if (htmlDdg) {
-      crudos.push(...parsearResultadosDuckDuckGoHtml(htmlDdg));
-    }
-    if (liteDdg) {
-      crudos.push(...parsearResultadosDuckDuckGoLite(liteDdg));
+        Math.max(1500, Math.min(timeoutMs, 3000))
+      );
+      if (liteDdg) {
+        crudos.push(...parsearResultadosDuckDuckGoLite(liteDdg));
+      }
     }
   }
 
@@ -2919,7 +3102,7 @@ async function buscarEnWebDirectaCostaRica(
 
     const precioSnippet = extraerPrecioContadoSinCuotas(entrada.snippet);
     candidatos.push({
-      comercio_nombre: resolverNombreComercioLimpio(urlLimpia),
+      comercio_nombre: resolverNombreComercioLimpio({ urlFinal: urlLimpia }),
       precio_contado: precioSnippet?.precio || null,
       moneda: precioSnippet?.moneda || 'CRC',
       disponibilidad: 'Verificada en tienda',
@@ -2945,174 +3128,216 @@ async function verificarListaCandidatos(
   verificarUrlImpl,
   permitirWaf403,
   perfilObjetivo = null,
-  { precioObjetivoCrc = null, tipoCambioVenta = 510 } = {}
+  {
+    precioObjetivoCrc = null,
+    tipoCambioVenta = 510,
+    inicioMs = null,
+    presupuestoMs = PRESUPUESTO_TOTAL_BUSQUEDA_MS,
+    limiteCorteTemprano = LIMITE_RESULTADOS_CORTE_TEMPRANO,
+    acumuladosPrevios = 0,
+    maxCandidatos = MAX_CANDIDATOS_VERIFICAR,
+  } = {}
 ) {
-  const seleccionados = candidatos.slice(0, MAX_CANDIDATOS_VERIFICAR);
-  const evaluaciones = await mapearConConcurrencia(
-    seleccionados,
-    CONCURRENCIA_VERIFICACION_URL,
-    async (item) => {
-      if (esUrlListadoGenerico(item.url_fuente)) {
-        return {
-          item,
-          check: {
-            valida: false,
-            status: null,
-            urlFinal: item.url_fuente,
-            motivo: 'url_listado_generico',
-          },
-        };
-      }
-      return {
-        item,
-        check: await verificarUrlImpl(item.url_fuente, {
-          permitirWaf403,
-          desdeExecutedTools: item.origen === 'busqueda_web',
-          tieneSenalCostaRica: Boolean(
-            item.moneda === 'CRC' ||
-              esTextoSenalCostaRica(
-                [item.comercio_nombre, item.producto_encontrado, item.snippet_rescate, item.url_fuente].join(' ')
-              )
-          ),
-          perfilObjetivo,
-        }),
-      };
-    }
-  );
-
+  const tope = Math.max(1, Number(maxCandidatos) || MAX_CANDIDATOS_VERIFICAR);
+  const seleccionados = candidatos.slice(0, tope);
   const validos = [];
+  const clavesValidas = new Set();
   const urlsDescartadas = new Set();
   const dominiosDescartados = new Set();
   let descartados = 0;
   let descartadosCategoria = 0;
 
-  for (const res of evaluaciones) {
-    if (res.status === 'fulfilled' && res.value.check?.valida) {
-      const { item, check } = res.value;
-      const urlFinalSegura = esUrlPublicaHttpsValida(check.urlFinal) ? check.urlFinal : item.url_fuente;
-      if (esUrlListadoGenerico(urlFinalSegura) || esDominioNoComercialOExtranjero(urlFinalSegura)) {
-        descartados += 1;
-        urlsDescartadas.add(normalizarUrlComparacion(urlFinalSegura) || urlFinalSegura);
-        continue;
-      }
+  for (let offset = 0; offset < seleccionados.length; offset += CONCURRENCIA_VERIFICACION_URL) {
+    if (inicioMs !== null && tiempoRestanteMs(inicioMs, presupuestoMs) <= 1500) {
+      break;
+    }
+    if (acumuladosPrevios + clavesValidas.size >= limiteCorteTemprano) {
+      break;
+    }
 
-      if (check.disponibilidadOkHtml === false) {
-        descartados += 1;
-        urlsDescartadas.add(normalizarUrlComparacion(urlFinalSegura) || urlFinalSegura);
-        continue;
-      }
+    const lote = seleccionados.slice(offset, offset + CONCURRENCIA_VERIFICACION_URL);
+    const timeoutLote =
+      inicioMs !== null
+        ? Math.min(
+            TIMEOUT_VERIFICACION_URL_MS,
+            Math.max(1500, tiempoRestanteMs(inicioMs, presupuestoMs))
+          )
+        : TIMEOUT_VERIFICACION_URL_MS;
 
-      let precioFinal =
-        check.precioHtml && Number(check.precioHtml) > 0 && item.origen_capa1
-          ? Number(check.precioHtml)
-          : item.precio_contado && Number(item.precio_contado) > 0
-            ? Number(item.precio_contado)
-            : check.precioHtml && Number(check.precioHtml) > 0
-              ? Number(check.precioHtml)
-              : null;
-      let monedaFinal =
-        check.precioHtml && Number(check.precioHtml) > 0 && item.origen_capa1
-          ? check.monedaHtml || item.moneda || 'CRC'
-          : item.precio_contado && Number(item.precio_contado) > 0
-            ? item.moneda
-            : check.monedaHtml || item.moneda || 'CRC';
-
-      if ((!precioFinal || precioFinal <= 0) && item.snippet_rescate) {
-        const rescue = extraerPrecioContadoSinCuotas(item.snippet_rescate);
-        if (rescue) {
-          precioFinal = rescue.precio;
-          monedaFinal = rescue.moneda;
+    const evaluaciones = await mapearConConcurrencia(
+      lote,
+      CONCURRENCIA_VERIFICACION_URL,
+      async (item) => {
+        if (esUrlListadoGenerico(item.url_fuente)) {
+          return {
+            item,
+            check: {
+              valida: false,
+              status: null,
+              urlFinal: item.url_fuente,
+              motivo: 'url_listado_generico',
+            },
+          };
         }
+        return {
+          item,
+          check: await verificarUrlImpl(item.url_fuente, {
+            timeoutMs: timeoutLote,
+            permitirWaf403,
+            desdeExecutedTools: item.origen === 'busqueda_web',
+            tieneSenalCostaRica: Boolean(
+              item.moneda === 'CRC' ||
+                esTextoSenalCostaRica(
+                  [item.comercio_nombre, item.producto_encontrado, item.snippet_rescate, item.url_fuente].join(' ')
+                )
+            ),
+            perfilObjetivo,
+          }),
+        };
       }
+    );
 
-      if (!precioFinal || !Number.isFinite(precioFinal) || precioFinal <= 0) {
-        descartados += 1;
-        urlsDescartadas.add(normalizarUrlComparacion(urlFinalSegura) || urlFinalSegura);
-        continue;
-      }
-
-      const tituloHtml = typeof check.tituloHtml === 'string' ? check.tituloHtml : '';
-      const ogTitle = typeof check.ogTitle === 'string' ? check.ogTitle : '';
-      const h1Texto = typeof check.h1Texto === 'string' ? check.h1Texto : '';
-      const metaDescription = typeof check.metaDescription === 'string' ? check.metaDescription : '';
-      const textoVisibleHtml = typeof check.textoVisibleHtml === 'string' ? check.textoVisibleHtml : '';
-
-      if (item.origen === 'busqueda_web' && check.evidenciaHtmlExtraida === true && monedaFinal === 'USD') {
-        const esTiendaCrLocal =
-          esComercioDigitalCostaRica(
-            urlFinalSegura,
-            `${tituloHtml} ${ogTitle} ${metaDescription} ${textoVisibleHtml}`
-          ) || esTextoSenalCostaRica(`${item.comercio_nombre} ${item.snippet_rescate || ''}`);
-        if (!esTiendaCrLocal) {
+    for (const res of evaluaciones) {
+      if (res.status === 'fulfilled' && res.value.check?.valida) {
+        const { item, check } = res.value;
+        const urlFinalSegura = esUrlPublicaHttpsValida(check.urlFinal) ? check.urlFinal : item.url_fuente;
+        if (esUrlListadoGenerico(urlFinalSegura) || esDominioNoComercialOExtranjero(urlFinalSegura)) {
           descartados += 1;
           urlsDescartadas.add(normalizarUrlComparacion(urlFinalSegura) || urlFinalSegura);
           continue;
         }
-      }
-      const comercioFinal =
-        item.origen_capa1 && check.comercioNombreHtml
-          ? check.comercioNombreHtml
-          : item.comercio_nombre || check.comercioNombreHtml || resolverNombreComercioLimpio(urlFinalSegura);
 
-      const productoFinal =
-        (
-          (item.origen_capa1 ? check.nombreProductoHtml : null) ||
-          item.producto_encontrado ||
-          check.nombreProductoHtml ||
-          limpiarTituloProductoPrincipal(ogTitle) ||
-          h1Texto ||
-          limpiarTituloProductoPrincipal(tituloHtml) ||
-          ''
-        )
-          .trim()
-          .slice(0, 220) || null;
-      const evaluacion = evaluarCoincidenciaProducto(
-        perfilObjetivo,
-        {
-          ...item,
-          comercio_nombre: comercioFinal,
-          precio_contado: precioFinal,
-          moneda: monedaFinal,
-          url_fuente: urlFinalSegura,
-          producto_encontrado: productoFinal,
-        },
-        tituloHtml,
-        {
-          precioObjetivoCrc,
-          tipoCambioVenta,
-          ogTitle,
-          h1Texto,
-          metaDescription,
-          textoVisibleHtml,
-          esCascaronSpaVacio: Boolean(check.esCascaronSpaVacio),
-          evidenciaHtmlExtraida: Boolean(check.evidenciaHtmlExtraida),
+        if (check.disponibilidadOkHtml === false) {
+          descartados += 1;
+          urlsDescartadas.add(normalizarUrlComparacion(urlFinalSegura) || urlFinalSegura);
+          continue;
         }
-      );
 
-      if (!evaluacion.aceptado) {
-        descartadosCategoria += 1;
-        urlsDescartadas.add(normalizarUrlComparacion(urlFinalSegura) || urlFinalSegura);
-        continue;
-      }
+        let precioFinal =
+          check.precioHtml && Number(check.precioHtml) > 0 && item.origen_capa1
+            ? Number(check.precioHtml)
+            : item.precio_contado && Number(item.precio_contado) > 0
+              ? Number(item.precio_contado)
+              : check.precioHtml && Number(check.precioHtml) > 0
+                ? Number(check.precioHtml)
+                : null;
+        let monedaFinal =
+          check.precioHtml && Number(check.precioHtml) > 0 && item.origen_capa1
+            ? check.monedaHtml || item.moneda || 'CRC'
+            : item.precio_contado && Number(item.precio_contado) > 0
+              ? item.moneda
+              : check.monedaHtml || item.moneda || 'CRC';
 
-      const { requiere_precio_html, snippet_rescate, origen_capa1, ...itemLimpio } = item;
-      validos.push({
-        ...itemLimpio,
-        comercio_nombre: comercioFinal,
-        precio_contado: Number(precioFinal.toFixed(2)),
-        moneda: monedaFinal,
-        producto_encontrado: productoFinal,
-        nivel_coincidencia: evaluacion.nivel_coincidencia,
-        motivo_clasificacion: evaluacion.motivo_clasificacion,
-        url_fuente: urlFinalSegura,
-      });
-    } else {
-      descartados += 1;
-      if (res.status === 'fulfilled' && res.value?.item?.url_fuente) {
-        const u = res.value.item.url_fuente;
-        urlsDescartadas.add(normalizarUrlComparacion(u) || u);
-        const dom = normalizarDominioBase(u);
-        if (dom) dominiosDescartados.add(dom);
+        if ((!precioFinal || precioFinal <= 0) && item.snippet_rescate) {
+          const rescue = extraerPrecioContadoSinCuotas(item.snippet_rescate);
+          if (rescue) {
+            precioFinal = rescue.precio;
+            monedaFinal = rescue.moneda;
+          }
+        }
+
+        if (!precioFinal || !Number.isFinite(precioFinal) || precioFinal <= 0) {
+          descartados += 1;
+          urlsDescartadas.add(normalizarUrlComparacion(urlFinalSegura) || urlFinalSegura);
+          continue;
+        }
+
+        const tituloHtml = typeof check.tituloHtml === 'string' ? check.tituloHtml : '';
+        const ogTitle = typeof check.ogTitle === 'string' ? check.ogTitle : '';
+        const h1Texto = typeof check.h1Texto === 'string' ? check.h1Texto : '';
+        const metaDescription = typeof check.metaDescription === 'string' ? check.metaDescription : '';
+        const textoVisibleHtml = typeof check.textoVisibleHtml === 'string' ? check.textoVisibleHtml : '';
+
+        if (item.origen === 'busqueda_web' && check.evidenciaHtmlExtraida === true && monedaFinal === 'USD') {
+          const esTiendaCrLocal =
+            esComercioDigitalCostaRica(
+              urlFinalSegura,
+              `${tituloHtml} ${ogTitle} ${metaDescription} ${textoVisibleHtml}`
+            ) || esTextoSenalCostaRica(`${item.comercio_nombre} ${item.snippet_rescate || ''}`);
+          if (!esTiendaCrLocal) {
+            descartados += 1;
+            urlsDescartadas.add(normalizarUrlComparacion(urlFinalSegura) || urlFinalSegura);
+            continue;
+          }
+        }
+
+        const productoFinal =
+          (
+            (item.origen_capa1 ? check.nombreProductoHtml : null) ||
+            item.producto_encontrado ||
+            check.nombreProductoHtml ||
+            limpiarTituloProductoPrincipal(ogTitle) ||
+            h1Texto ||
+            limpiarTituloProductoPrincipal(tituloHtml) ||
+            ''
+          )
+            .trim()
+            .slice(0, 220) || null;
+
+        const comercioFinal =
+          item.origen === 'catalogo_sql'
+            ? item.comercio_nombre
+            : resolverNombreComercioLimpio({
+                ogSiteName: check.ogSiteName,
+                sellerName: check.sellerNameHtml,
+                publisherName: check.publisherNameHtml,
+                organizationName: check.organizationNameHtml,
+                tituloHtml,
+                urlFinal: urlFinalSegura,
+                comercioSugerido: item.comercio_nombre || check.comercioNombreHtml,
+                productoNombre: productoFinal,
+              });
+
+        const evaluacion = evaluarCoincidenciaProducto(
+          perfilObjetivo,
+          {
+            ...item,
+            comercio_nombre: comercioFinal,
+            precio_contado: precioFinal,
+            moneda: monedaFinal,
+            url_fuente: urlFinalSegura,
+            producto_encontrado: productoFinal,
+          },
+          tituloHtml,
+          {
+            precioObjetivoCrc,
+            tipoCambioVenta,
+            ogTitle,
+            h1Texto,
+            metaDescription,
+            textoVisibleHtml,
+            esCascaronSpaVacio: Boolean(check.esCascaronSpaVacio),
+            evidenciaHtmlExtraida: Boolean(check.evidenciaHtmlExtraida),
+          }
+        );
+
+        if (!evaluacion.aceptado) {
+          descartadosCategoria += 1;
+          urlsDescartadas.add(normalizarUrlComparacion(urlFinalSegura) || urlFinalSegura);
+          continue;
+        }
+
+        const { requiere_precio_html, snippet_rescate, origen_capa1, ...itemLimpio } = item;
+        const filaValida = {
+          ...itemLimpio,
+          comercio_nombre: comercioFinal,
+          precio_contado: Number(precioFinal.toFixed(2)),
+          moneda: monedaFinal,
+          producto_encontrado: productoFinal,
+          nivel_coincidencia: evaluacion.nivel_coincidencia,
+          motivo_clasificacion: evaluacion.motivo_clasificacion,
+          url_fuente: urlFinalSegura,
+        };
+        validos.push(filaValida);
+        clavesValidas.add(claveComercio(filaValida));
+      } else {
+        descartados += 1;
+        if (res.status === 'fulfilled' && res.value?.item?.url_fuente) {
+          const u = res.value.item.url_fuente;
+          urlsDescartadas.add(normalizarUrlComparacion(u) || u);
+          const dom = normalizarDominioBase(u);
+          if (dom) dominiosDescartados.add(dom);
+        }
       }
     }
   }
@@ -3158,6 +3383,7 @@ async function compararPreciosComercios({
   modelos,
   verificarUrlImpl = verificarUrlEnVivo,
   buscarWebDirectaImpl = null,
+  presupuestoMs = PRESUPUESTO_TOTAL_BUSQUEDA_MS,
 } = {}) {
   const inicioMs = Date.now();
   const env = getEnv();
@@ -3181,7 +3407,7 @@ async function compararPreciosComercios({
   const urlsDescartadas = new Set();
   const dominiosDescartados = new Set();
 
-  async function procesarLoteWeb(candidatosCrudos) {
+  async function procesarLoteWeb(candidatosCrudos, maxCandidatosLote = MAX_CANDIDATOS_VERIFICAR) {
     const clavesPresentes = new Set(verificadosWeb.map(claveComercio));
     const nuevosCrudos = candidatosCrudos.filter((c) => {
       const uNorm = normalizarUrlComparacion(c.url_fuente) || c.url_fuente;
@@ -3206,7 +3432,15 @@ async function compararPreciosComercios({
       verificarUrlImpl,
       true,
       perfilObjetivo,
-      { precioObjetivoCrc, tipoCambioVenta }
+      {
+        precioObjetivoCrc,
+        tipoCambioVenta,
+        inicioMs,
+        presupuestoMs,
+        limiteCorteTemprano: LIMITE_RESULTADOS_CORTE_TEMPRANO,
+        acumuladosPrevios: verificadosWeb.length,
+        maxCandidatos: maxCandidatosLote,
+      }
     );
     enlacesDescartados += verif.descartados;
     descartadosCategoria += verif.descartadosCategoria;
@@ -3218,18 +3452,22 @@ async function compararPreciosComercios({
   // Capa 1 (0 tokens Groq): Busqueda web directa + extraccion determinista JSON-LD/OpenGraph
   const consultaDirecta = `${construirConsultaPrincipal(perfilObjetivo, nombreProducto)} Costa Rica precio`;
   try {
-    const candidatosDirectos = await buscadorDirectoFn(consultaDirecta, { timeoutMs: 4500 });
+    const timeoutBuscador = Math.min(4000, Math.max(1500, tiempoRestanteMs(inicioMs, presupuestoMs) - 2000));
+    const candidatosDirectos = await buscadorDirectoFn(consultaDirecta, {
+      timeoutMs: timeoutBuscador,
+      maxCandidatos: MAX_CANDIDATOS_PRIMERA_PASADA,
+    });
     if (Array.isArray(candidatosDirectos) && candidatosDirectos.length > 0) {
-      await procesarLoteWeb(candidatosDirectos);
+      await procesarLoteWeb(candidatosDirectos, MAX_CANDIDATOS_PRIMERA_PASADA);
     }
   } catch {
     // Busqueda directa tolerante a fallos: continua a Capa 2 secuencial
   }
 
-  // Capa 2 (Respaldo secuencial anti-429): solo UNA consulta consolidada Groq si Capa 1 obtuvo < 3 tiendas
+  // Capa 2 (Respaldo secuencial anti-429): solo UNA consulta consolidada Groq si Capa 1 obtuvo < 3 tiendas y queda presupuesto (>= 4500 ms)
   if (
     verificadosWeb.length < MIN_COMERCIOS_SIN_COMPLEMENTO &&
-    Date.now() - inicioMs < PRESUPUESTO_TIEMPO_COMPARACION_MS
+    tiempoRestanteMs(inicioMs, presupuestoMs) >= 4500
   ) {
     groqConsultado = true;
     const estrategiaPrincipal = estrategias[0] || {
@@ -3271,7 +3509,7 @@ async function compararPreciosComercios({
           [{ status: 'fulfilled', value: resp }],
           perfilObjetivo
         );
-        await procesarLoteWeb(lote.candidatos);
+        await procesarLoteWeb(lote.candidatos, MAX_CANDIDATOS_PRIMERA_PASADA);
       }
     } catch {
       // Preserva lo encontrado en Capa 1 o continua a Capa 3 SQL
@@ -3378,6 +3616,11 @@ module.exports = {
   MAPA_NOMBRES_COMERCIOS_CR,
   MAX_RESULTADOS_FINALES,
   MIN_COMERCIOS_SIN_COMPLEMENTO,
+  LIMITE_RESULTADOS_CORTE_TEMPRANO,
+  PRESUPUESTO_TOTAL_BUSQUEDA_MS,
+  TIMEOUT_VERIFICACION_URL_MS,
+  tiempoRestanteMs,
+  segmentarHostnameComercioCr,
   esIpPrivadaOReservada,
   esUrlPublicaHttpsValida,
   esUrlPublicaSegura,
