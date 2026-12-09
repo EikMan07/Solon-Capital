@@ -5,6 +5,8 @@ const {
   esUrlPublicaHttpsValida,
   esUrlPublicaSegura,
   esDominioConocidoCr,
+  esComercioDigitalCostaRica,
+  normalizarTextoComparacion,
   normalizarUrlCanonica,
   detectarSoft404,
   esUrlListadoGenerico,
@@ -1222,11 +1224,17 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
     const perfilGuitarra = extraerPerfilProducto('Guitarra acustica Yamaha C40');
     expect(perfilGuitarra.categoria).toBe('instrumento_musical');
 
-    // Estrategias adaptativas: gaming evita electrodomesticos; herramienta/abierto evita sesgo de linea blanca
-    const estrategiasGaming = construirEstrategiasBusqueda(perfilGta);
-    expect(estrategiasGaming[0].comercios_sugeridos).toContain('Coqui Games');
+    // Estrategias abiertas para todo el comercio digital CR (sin listas cerradas)
+    const estrategiasGaming = construirEstrategiasBusqueda(perfilGta, 'Grand Theft Auto VI');
+    expect(estrategiasGaming).toHaveLength(3);
+    expect(estrategiasGaming[0].comercios_sugeridos).toContain('Costa Rica');
+    expect(estrategiasGaming[0].comercios_sugeridos).not.toContain('Coqui Games');
+    expect(estrategiasGaming[0].consulta_guia).toContain('precio Costa Rica');
+    expect(estrategiasGaming[1].consulta_guia).toContain('site:.cr OR site:.co.cr');
+    expect(estrategiasGaming[2].consulta_guia).toContain('GTA 6');
     const estrategiasHerramienta = construirEstrategiasBusqueda(perfilTaladro);
     expect(estrategiasHerramienta[0].comercios_sugeridos).not.toContain('Gollo');
+    expect(estrategiasHerramienta[0].consulta_guia).toContain('colones');
 
     // Rechazos estrictos frente a GTA 6 (₡49,000): lavadora, consola PS5 (₡320,000) y precio fuera de rango
     expect(
@@ -1380,5 +1388,163 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
     });
     expect(resTaladro.resultados).toHaveLength(1);
     expect(resTaladro.resultados[0].comercio_nombre).toBe('Ferreteria Demo CR');
+  });
+
+  test('buscador abierto CR: normalizarTextoComparacion, sinonimos, romanos, esComercioDigitalCostaRica, WAF y 48KB', async () => {
+    // 1. Numeros romanos aislados -> arabigos sin corromper iPhone ni 20V
+    expect(normalizarTextoComparacion('')).toBe('');
+    const normGtaVi = normalizarTextoComparacion('Grand Theft Auto VI - Edición Estándar');
+    expect(normGtaVi).toContain('grand theft auto 6');
+    expect(normGtaVi).toContain('gta');
+
+    const normTaladro = normalizarTextoComparacion('Taladro DeWalt 20V iPhone 16 Generación IV');
+    expect(normTaladro).toContain('20v');
+    expect(normTaladro).toContain('iphone 16');
+    expect(normTaladro).toContain('generacion 4');
+
+    expect(normalizarTextoComparacion('PlayStation 5 vs Nintendo Switch OLED')).toContain('ps5');
+    expect(normalizarTextoComparacion('Smart TV Samsung 55 pantalla')).toContain('televisor');
+    expect(normalizarTextoComparacion('Laptop Dell portatil')).toContain('laptop');
+    expect(normalizarTextoComparacion('Refrigeradora LG refri')).toContain('refrigerador');
+
+    // 2. Equivalencia Grand Theft Auto VI <-> GTA 6 PS5 - Edicion Estandar y rango 0.15x..4.0x
+    const perfilGtaVi = extraerPerfilProducto('Grand Theft Auto VI');
+    expect(perfilGtaVi.categoria).toBe('videojuego');
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilGtaVi,
+        {
+          producto_encontrado: 'GTA 6 PS5 - Edición Estándar',
+          precio_contado: 49900,
+          moneda: 'CRC',
+          url_fuente: 'https://www.tiendajuegos.co.cr/gta-6-ps5',
+        },
+        '',
+        { precioObjetivoCrc: 50000 }
+      ).aceptado
+    ).toBe(true);
+
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilGtaVi,
+        {
+          producto_encontrado: 'Grand Theft Auto 6',
+          precio_contado: 190000,
+          moneda: 'CRC',
+          url_fuente: 'https://www.tiendacr.cr/grand-theft-auto-6',
+        },
+        '',
+        { precioObjetivoCrc: 50000 }
+      ).aceptado
+    ).toBe(true);
+
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilGtaVi,
+        {
+          producto_encontrado: 'Grand Theft Auto 6',
+          precio_contado: 210000,
+          moneda: 'CRC',
+          url_fuente: 'https://www.tiendacr.cr/grand-theft-auto-6-edicion',
+        },
+        '',
+        { precioObjetivoCrc: 50000 }
+      ).motivo_clasificacion
+    ).toBe('precio_fuera_de_rango');
+
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilGtaVi,
+        {
+          producto_encontrado: 'Lavadora LG 19 kg',
+          precio_contado: 249000,
+          moneda: 'CRC',
+          url_fuente: 'https://www.gollo.com/lavadora-lg',
+        },
+        '',
+        { precioObjetivoCrc: 50000 }
+      ).motivo_clasificacion
+    ).toBe('categoria_cruzada');
+
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilGtaVi,
+        {
+          producto_encontrado: 'Consola PlayStation 5 Slim',
+          precio_contado: 315000,
+          moneda: 'CRC',
+          url_fuente: 'https://extremetechcr.com/consola-ps5-slim',
+        },
+        '',
+        { precioObjetivoCrc: 50000 }
+      ).motivo_clasificacion
+    ).toBe('categoria_cruzada');
+
+    // 3. construirEstrategiasBusqueda maneja fallback sin nombreProducto ni categoria
+    const estSinNombre = construirEstrategiasBusqueda({
+      marca: 'dewalt',
+      codigosModelo: ['dcd778'],
+      tokensDistintivos: ['taladro'],
+    });
+    expect(estSinNombre[0].consulta_guia).toContain('dewalt dcd778 taladro');
+    const estVacio = construirEstrategiasBusqueda({});
+    expect(estVacio[0].consulta_guia).toContain('producto');
+    const estSmartTv = construirEstrategiasBusqueda(
+      extraerPerfilProducto('Smart TV LG 55'),
+      'Smart TV LG 55'
+    );
+    expect(estSmartTv[2].consulta_guia).toContain('pantalla LG 55');
+
+    // 4. esComercioDigitalCostaRica: .cr, .co.cr, conocidos CR, .com con senales CR vs desconocidos/invalidos
+    expect(esComercioDigitalCostaRica('')).toBe(false);
+    expect(esComercioDigitalCostaRica('con espacios')).toBe(false);
+    expect(esComercioDigitalCostaRica('https://[invalida')).toBe(false);
+    expect(esComercioDigitalCostaRica('https://tienda-gamer.cr/gta-6')).toBe(true);
+    expect(esComercioDigitalCostaRica('https://ferreteria.co.cr/dewalt')).toBe(true);
+    expect(esComercioDigitalCostaRica('unimart.com')).toBe(true);
+    expect(esComercioDigitalCostaRica('https://tiendanueva.com/cr/producto/taladro')).toBe(true);
+    expect(
+      esComercioDigitalCostaRica(
+        'https://comerdiolocal.com/producto/gta',
+        '<html><body>Precio ₡49,900 colones envio Costa Rica SINPE</body></html>'
+      )
+    ).toBe(true);
+    expect(esComercioDigitalCostaRica('https://store.example.net/item', '<html>No signal</html>')).toBe(false);
+    expect(esComercioDigitalCostaRica('https://tiendaejemplo.xyz/item')).toBe(false);
+
+    // 5. verificarUrlEnVivo acepta WAF 403/429 para comercios CR o executed_tools y lee 48KB
+    const dnsPublico = jest.fn().mockResolvedValue([{ address: '104.21.10.2', family: 4 }]);
+    const fetch429 = jest.fn().mockResolvedValue({ status: 429, body: { cancel: jest.fn() } });
+    const resWafExecuted = await verificarUrlEnVivo('https://nuevatiendagamers.com/producto/gta-6', {
+      fetchImpl: fetch429,
+      lookupImpl: dnsPublico,
+      permitirWaf403: true,
+      desdeExecutedTools: true,
+    });
+    expect(resWafExecuted.valida).toBe(true);
+    expect(resWafExecuted.motivo).toBe('waf_comercio_cr');
+
+    // Mantiene rechazo si es URL de listado generico aunque responda 403
+    const fetch403Listado = jest.fn().mockResolvedValue({ status: 403, body: { cancel: jest.fn() } });
+    const resWafListado = await verificarUrlEnVivo('https://tienda.cr/search?q=gta', {
+      fetchImpl: fetch403Listado,
+      lookupImpl: dnsPublico,
+      permitirWaf403: true,
+      desdeExecutedTools: true,
+    });
+    expect(resWafListado.valida).toBe(false);
+    expect(resWafListado.motivo).toBe('url_listado_generico');
+
+    // Lectura de fragmento HTML hasta 48 KB (49152 bytes) con og:type product despues de 26 KB
+    const html40Kb = `${' '.repeat(28000)}<meta property="og:type" content="product"><title>GTA 6 PS5</title>`;
+    const res48Kb = await verificarUrlEnVivo('https://gaming.co.cr/producto/gta-6', {
+      fetchImpl: jest.fn().mockResolvedValue({
+        status: 200,
+        text: async () => html40Kb,
+      }),
+      lookupImpl: dnsPublico,
+    });
+    expect(res48Kb.valida).toBe(true);
+    expect(res48Kb.tituloHtml).toBe('GTA 6 PS5');
   });
 });
