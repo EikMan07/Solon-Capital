@@ -42,6 +42,22 @@ import {
   tieneValorNumerico,
 } from '../utils/formatters';
 
+const MEDIDAS_PRODUCTO_REGEX =
+  /^\d+(?:pies|pie|ft|in|pulg|pulgadas|l|lts|ml|kg|g|w|kw|v|hz|btu|gb|tb|mb|mah|mp|k|rpm)$/;
+
+function detectarCodigoModeloEnNombre(nombreProducto) {
+  const tokens = String(nombreProducto || '').toLowerCase().match(/[a-z0-9]+(?:-[a-z0-9]+)*/g) || [];
+  return tokens.some((raw) => {
+    const limpio = raw.replace(/-/g, '');
+    return (
+      /[a-z]/.test(limpio) &&
+      /\d/.test(limpio) &&
+      !MEDIDAS_PRODUCTO_REGEX.test(limpio) &&
+      (limpio.length >= 4 || /^[a-z]\d{2}$/.test(limpio))
+    );
+  });
+}
+
 function formatearResumenSaludVisible(texto, etiquetaValidacion) {
   const crudo = String(texto || '').trim();
   if (!crudo) return '';
@@ -110,6 +126,12 @@ export default function DetalleAnalisisPage() {
         setComparacionRes({
           analisis_id: registro.id,
           comparaciones: registro.comparaciones,
+          resumen_coincidencia: {
+            tiene_codigo_modelo:
+              typeof registro.tiene_codigo_modelo === 'boolean'
+                ? registro.tiene_codigo_modelo
+                : detectarCodigoModeloEnNombre(registro.nombre_producto),
+          },
           total_verificados: registro.comparaciones.length,
           busqueda_profunda: true,
         });
@@ -225,6 +247,12 @@ export default function DetalleAnalisisPage() {
         setComparacionRes({
           analisis_id: actualizado.id,
           comparaciones: actualizado.comparaciones,
+          resumen_coincidencia: {
+            tiene_codigo_modelo:
+              typeof actualizado.tiene_codigo_modelo === 'boolean'
+                ? actualizado.tiene_codigo_modelo
+                : detectarCodigoModeloEnNombre(actualizado.nombre_producto),
+          },
           total_verificados: actualizado.comparaciones.length,
           busqueda_profunda: true,
         });
@@ -301,6 +329,16 @@ export default function DetalleAnalisisPage() {
     () => listaComparaciones.filter((c) => c.nivel_coincidencia !== 'modelo_exacto'),
     [listaComparaciones]
   );
+
+  const tieneCodigoModelo = useMemo(() => {
+    if (typeof comparacionRes?.resumen_coincidencia?.tiene_codigo_modelo === 'boolean') {
+      return comparacionRes.resumen_coincidencia.tiene_codigo_modelo;
+    }
+    if (typeof analisis?.tiene_codigo_modelo === 'boolean') {
+      return analisis.tiene_codigo_modelo;
+    }
+    return detectarCodigoModeloEnNombre(analisis?.nombre_producto);
+  }, [comparacionRes, analisis]);
 
   const historialSimulaciones = useMemo(() => {
     const base = Array.isArray(analisis?.simulaciones) ? analisis.simulaciones : [];
@@ -766,14 +804,18 @@ export default function DetalleAnalisisPage() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
               {comparacionesExactas.length === 0 && comparacionesSimilares.length > 0 && (
                 <div className="alert alert-info" style={{ margin: 0 }}>
-                  {t('comparador.avisoSoloSimilares')}
+                  {tieneCodigoModelo
+                    ? t('comparador.avisoSoloSimilares')
+                    : t('comparador.sinProductoExacto')}
                 </div>
               )}
 
               {[
                 {
                   clave: 'exacto',
-                  titulo: t('comparador.grupoExactoTitulo'),
+                  titulo: tieneCodigoModelo
+                    ? t('comparador.grupoExactoTitulo')
+                    : t('comparador.grupoExactoProductoTitulo'),
                   filas: comparacionesExactas,
                   badgeClass: 'comparador-badge-exacto',
                 },
