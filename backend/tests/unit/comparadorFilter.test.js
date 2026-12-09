@@ -26,9 +26,13 @@ const {
   segmentarHostnameComercioCr,
   resolverNombreComercioLimpio,
   tiempoRestanteMs,
+  CONCURRENCIA_VERIFICACION,
   PRESUPUESTO_TOTAL_BUSQUEDA_MS,
+  PRESUPUESTO_CAPA2_MS,
   LIMITE_RESULTADOS_CORTE_TEMPRANO,
+  TIMEOUT_BUSQUEDA_DIRECTA_MS,
   TIMEOUT_VERIFICACION_URL_MS,
+  TIMEOUT_MIN_VERIFICACION_SIN_RESULTADOS_MS,
   extraerPrecioContadoSinCuotas,
   extraerDatosProductoDesdeHtml,
   extraerMetadatosHtml,
@@ -2713,12 +2717,16 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
     spyBit2.mockRestore();
   });
 
-  test('resolverNombreComercioLimpio y presupuesto estricto <= 14s con corte temprano >= 4', async () => {
-    expect(PRESUPUESTO_TOTAL_BUSQUEDA_MS).toBe(14000);
+  test('resolverNombreComercioLimpio, presupuesto realista 28s, fail-fast Capa 1 y garantia Capa 2 en Render', async () => {
+    expect(CONCURRENCIA_VERIFICACION).toBe(5);
+    expect(PRESUPUESTO_TOTAL_BUSQUEDA_MS).toBe(28000);
+    expect(PRESUPUESTO_CAPA2_MS).toBe(12000);
     expect(LIMITE_RESULTADOS_CORTE_TEMPRANO).toBe(4);
-    expect(TIMEOUT_VERIFICACION_URL_MS).toBe(3800);
+    expect(TIMEOUT_BUSQUEDA_DIRECTA_MS).toBe(3200);
+    expect(TIMEOUT_VERIFICACION_URL_MS).toBe(5500);
+    expect(TIMEOUT_MIN_VERIFICACION_SIN_RESULTADOS_MS).toBe(4500);
     expect(segmentarHostnameComercioCr('')).toBe('Comercio CR');
-    expect(tiempoRestanteMs(Date.now() - 100)).toBeGreaterThanOrEqual(13000);
+    expect(tiempoRestanteMs(Date.now() - 100)).toBeGreaterThanOrEqual(27000);
     expect(tiempoRestanteMs(Date.now() - 2000, 14000)).toBeGreaterThanOrEqual(11500);
     expect(tiempoRestanteMs(Date.now() - 20000, 14000)).toBe(0);
 
@@ -2795,7 +2803,7 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
       ).toBe(oficial[0]);
     }
 
-    // Corte temprano >= 4 en primer lote: 7 candidatos -> verifica solo lote 1 (4) y nunca llama Groq (0 llamadas)
+    // Corte temprano >= 4 en primer lote de 5: 7 candidatos -> verifica solo lote 1 (5) y nunca llama Groq (0 llamadas)
     const urlsLote = [
       ['https://costaricajuegosdigitales.com/gta-vi', 41000],
       ['https://soporteconsolascr.com/gta-vi', 42500],
@@ -2824,7 +2832,7 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
       nombreProducto: 'Grand Theft Auto VI',
       precioContado: 50000,
       moneda: 'CRC',
-      presupuestoMs: 14000,
+      presupuestoMs: 28000,
       buscarWebDirectaImpl: async () =>
         urlsLote.map(([url, precio]) => ({
           comercio_nombre: resolverNombreComercioLimpio({ urlFinal: url }),
@@ -2841,7 +2849,7 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
         CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
       },
     });
-    expect(spyVerificarCorte).toHaveBeenCalledTimes(4);
+    expect(spyVerificarCorte).toHaveBeenCalledTimes(5);
     expect(spyGroqCorte).not.toHaveBeenCalled();
     expect(resCorteTemprano.resultados).toHaveLength(4);
     expect(resCorteTemprano.resultados[0].comercio_nombre).toBe('Costa Rica Juegos Digitales');
@@ -2849,21 +2857,123 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
     expect(resCorteTemprano.resultados[2].comercio_nombre).toBe('Videojuegos Outlet');
     expect(resCorteTemprano.resultados[3].comercio_nombre).toBe('Tienda Vicortech');
 
-    // Presupuesto reducido (< 4500 ms restantes) omite Capa 2 Groq ordenadamente
-    const spyGroqPresupuestoAgotado = jest.fn();
-    const resSinPresupuestoGroq = await compararPreciosComercios({
+    // Escenario Render: Capa 1 fail-fast ante HTTP 202 o CAPTCHA (1 sola peticion, sin pasar a DDG Lite)
+    const fetchDdg202 = jest.fn().mockResolvedValue({ ok: true, status: 202, text: async () => '' });
+    expect(
+      await buscarEnWebDirectaCostaRica('Grand Theft Auto VI', { fetchImpl: fetchDdg202, timeoutMs: 3200 })
+    ).toEqual([]);
+    expect(fetchDdg202).toHaveBeenCalledTimes(1);
+
+    const fetchDdgCaptcha = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => '<html><body>anomaly-modal: please verify you are human</body></html>',
+    });
+    expect(
+      await buscarEnWebDirectaCostaRica('Grand Theft Auto VI', { fetchImpl: fetchDdgCaptcha })
+    ).toEqual([]);
+    expect(fetchDdgCaptcha).toHaveBeenCalledTimes(1);
+
+    // Escenario Render: Capa 1 bloqueada (0 resultados) + presupuesto global estrecho -> SIEMPRE ejecuta Capa 2 con timeout >= 4500ms y emite telemetria [ComparadorCR]
+    const spyInfo = jest.spyOn(console, 'info').mockImplementation(() => {});
+    const spyVerificarRender = jest.fn(async (url) => ({
+      valida: true,
+      status: 200,
+      urlFinal: url,
+      tituloHtml: url.includes('haven')
+        ? 'Grand Theft Auto VI PS5 - Haven Costa Rica'
+        : 'Grand Theft Auto VI PS5',
+      ogSiteName: url.includes('haven') ? 'Haven Costa Rica' : '',
+      precioHtml: url.includes('haven') ? 43000 : 41900,
+      monedaHtml: 'CRC',
+      disponibilidadOkHtml: true,
+      evidenciaHtmlExtraida: true,
+    }));
+    const spyGroqRender = jest.fn().mockResolvedValueOnce({
+      ok: true,
+      datos: {
+        resultados: [
+          {
+            comercio_nombre: 'Costaricajuegosdigitales',
+            producto_encontrado: 'Grand Theft Auto VI PS5',
+            precio_contado: 41900,
+            moneda: 'CRC',
+            url_fuente: 'https://costaricajuegosdigitales.com/producto/gta-vi',
+          },
+          {
+            comercio_nombre: 'Videojuegoshaven',
+            producto_encontrado: 'Grand Theft Auto VI PS5',
+            precio_contado: 43000,
+            moneda: 'CRC',
+            url_fuente: 'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/',
+          },
+        ],
+      },
+      executedTools: [
+        {
+          urls: [
+            'https://costaricajuegosdigitales.com/producto/gta-vi',
+            'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/',
+          ],
+        },
+      ],
+    });
+    const resRenderGarantizado = await compararPreciosComercios({
       usuarioId: 1,
       nombreProducto: 'Grand Theft Auto VI',
       precioContado: 50000,
       moneda: 'CRC',
       presupuestoMs: 2500,
       buscarWebDirectaImpl: async () => [],
+      verificarUrlImpl: spyVerificarRender,
       modelos: {
-        ejecutarAgenteBusqueda: spyGroqPresupuestoAgotado,
+        ejecutarAgenteBusqueda: spyGroqRender,
         CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
       },
     });
-    expect(spyGroqPresupuestoAgotado).not.toHaveBeenCalled();
-    expect(resSinPresupuestoGroq.fuente).toBe('sin_resultados');
+    expect(spyGroqRender).toHaveBeenCalledTimes(1);
+    expect(spyVerificarRender.mock.calls[0][1].timeoutMs).toBeGreaterThanOrEqual(4500);
+    expect(resRenderGarantizado.fuente).toBe('busqueda_web');
+    expect(resRenderGarantizado.resultados.map((r) => r.comercio_nombre)).toEqual([
+      'Costa Rica Juegos Digitales',
+      'Haven Costa Rica',
+    ]);
+    const telemetriaCall = spyInfo.mock.calls.find(([tag]) => tag === '[ComparadorCR]');
+    expect(telemetriaCall).toBeTruthy();
+    const telemetriaObj = JSON.parse(telemetriaCall[1]);
+    expect(telemetriaObj.capa1Candidatos).toBe(0);
+    expect(telemetriaObj.capa2Ejecutada).toBe(true);
+    expect(telemetriaObj.capa2Verificados).toBe(2);
+    expect(telemetriaObj.totalVerificados).toBe(2);
+    expect(String(telemetriaCall[1])).not.toMatch(/gsk_|@/);
+
+    // Si Capa 1 ya verifico >= 1 comercio y queda < 3000 ms de presupuesto, omite Capa 2 preservando Capa 1
+    const spyGroqOmitido = jest.fn();
+    const resPreservaCapa1 = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'Grand Theft Auto VI',
+      precioContado: 50000,
+      moneda: 'CRC',
+      presupuestoMs: 2500,
+      buscarWebDirectaImpl: async () => [
+        {
+          comercio_nombre: 'Haven Costa Rica',
+          precio_contado: 43000,
+          moneda: 'CRC',
+          url_fuente: 'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/',
+          producto_encontrado: 'Grand Theft Auto VI PS5',
+          origen: 'busqueda_web',
+          origen_capa1: true,
+        },
+      ],
+      verificarUrlImpl: spyVerificarRender,
+      modelos: {
+        ejecutarAgenteBusqueda: spyGroqOmitido,
+        CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    expect(spyGroqOmitido).not.toHaveBeenCalled();
+    expect(resPreservaCapa1.resultados).toHaveLength(1);
+    spyInfo.mockRestore();
   });
 });

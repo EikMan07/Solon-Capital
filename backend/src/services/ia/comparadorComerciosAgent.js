@@ -13,14 +13,18 @@ const MS_POR_DIA = 24 * 60 * 60 * 1000;
 const URL_HTTPS_REGEX = /https:\/\/[^\s"'<>\]\)]+/gi;
 const MAX_BYTES_VERIFICACION = 98304;
 const MAX_BYTES_BUSCADOR_DIRECTO = 196608;
-const MAX_CANDIDATOS_PRIMERA_PASADA = 8;
+const MAX_CANDIDATOS_PRIMERA_PASADA = 10;
 const MAX_CANDIDATOS_VERIFICAR = 12;
 const MAX_RESULTADOS_FINALES = 8;
 const MIN_COMERCIOS_SIN_COMPLEMENTO = 3;
 const LIMITE_RESULTADOS_CORTE_TEMPRANO = 4;
-const CONCURRENCIA_VERIFICACION_URL = 4;
-const PRESUPUESTO_TOTAL_BUSQUEDA_MS = 14000;
-const TIMEOUT_VERIFICACION_URL_MS = 3800;
+const CONCURRENCIA_VERIFICACION = 5;
+const CONCURRENCIA_VERIFICACION_URL = CONCURRENCIA_VERIFICACION;
+const PRESUPUESTO_TOTAL_BUSQUEDA_MS = 28000;
+const PRESUPUESTO_CAPA2_MS = 12000;
+const TIMEOUT_BUSQUEDA_DIRECTA_MS = 3200;
+const TIMEOUT_VERIFICACION_URL_MS = 5500;
+const TIMEOUT_MIN_VERIFICACION_SIN_RESULTADOS_MS = 4500;
 const RATIO_PRECIO_MIN_OBJETIVO = 0.15;
 const RATIO_PRECIO_MAX_OBJETIVO = 4.0;
 const PRESUPUESTO_TIEMPO_COMPARACION_MS = PRESUPUESTO_TOTAL_BUSQUEDA_MS;
@@ -2967,6 +2971,9 @@ function parsearResultadosDuckDuckGoLite(htmlTexto) {
   return encontrados;
 }
 
+const PATRON_CAPTCHA_BUSCADOR =
+  /(?:captcha|anomaly-modal|verify\s+you\s+are\s+human|are\s+you\s+a\s+robot|unusual\s+traffic|challenge-platform)/i;
+
 async function fetchBuscadorConTimeout(url, opcionesFetch, fetchImpl, timeoutMs, leerComoJson = false) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -2975,14 +2982,19 @@ async function fetchBuscadorConTimeout(url, opcionesFetch, fetchImpl, timeoutMs,
       ...opcionesFetch,
       signal: controller.signal,
     });
-    if (!res?.ok) {
+    const status = Number(res?.status || 0);
+    if (status === 202 || status === 403 || status === 429 || !res?.ok) {
       await cancelarBody(res);
       return null;
     }
     if (leerComoJson) {
       return await res.json();
     }
-    return await leerFragmentoAcotado(res, MAX_BYTES_BUSCADOR_DIRECTO);
+    const html = await leerFragmentoAcotado(res, MAX_BYTES_BUSCADOR_DIRECTO);
+    if (!html || PATRON_CAPTCHA_BUSCADOR.test(html)) {
+      return null;
+    }
+    return html;
   } catch {
     return null;
   } finally {
@@ -2992,11 +3004,15 @@ async function fetchBuscadorConTimeout(url, opcionesFetch, fetchImpl, timeoutMs,
 
 async function buscarEnWebDirectaCostaRica(
   consulta,
-  { fetchImpl = fetch, timeoutMs = 4500, maxCandidatos = 10 } = {}
+  { fetchImpl = fetch, timeoutMs = TIMEOUT_BUSQUEDA_DIRECTA_MS, maxCandidatos = 10 } = {}
 ) {
   const queryLimpia = String(consulta || '').trim().slice(0, 180);
   if (!queryLimpia) return [];
 
+  const timeoutEfectivo = Math.min(
+    Number(timeoutMs) > 0 ? Number(timeoutMs) : TIMEOUT_BUSQUEDA_DIRECTA_MS,
+    TIMEOUT_BUSQUEDA_DIRECTA_MS
+  );
   const crudos = [];
   const serperKey = String(process.env.SERPER_API_KEY || '').trim();
   const tavilyKey = String(process.env.TAVILY_API_KEY || '').trim();
@@ -3010,7 +3026,7 @@ async function buscarEnWebDirectaCostaRica(
         body: JSON.stringify({ q: queryLimpia, gl: 'cr', hl: 'es', num: maxCandidatos }),
       },
       fetchImpl,
-      timeoutMs,
+      timeoutEfectivo,
       true
     );
     if (Array.isArray(dataSerper?.organic)) {
@@ -3038,7 +3054,7 @@ async function buscarEnWebDirectaCostaRica(
         }),
       },
       fetchImpl,
-      timeoutMs,
+      timeoutEfectivo,
       true
     );
     if (Array.isArray(dataTavily?.results)) {
@@ -3065,20 +3081,22 @@ async function buscarEnWebDirectaCostaRica(
       `https://html.duckduckgo.com/html/?q=${encodeURIComponent(queryLimpia)}`,
       { method: 'GET', headers: headersDdg },
       fetchImpl,
-      timeoutMs
+      timeoutEfectivo
     );
-    const parsedHtmlDdg = htmlDdg ? parsearResultadosDuckDuckGoHtml(htmlDdg) : [];
-    crudos.push(...parsedHtmlDdg);
+    if (htmlDdg !== null) {
+      const parsedHtmlDdg = parsearResultadosDuckDuckGoHtml(htmlDdg);
+      crudos.push(...parsedHtmlDdg);
 
-    if (parsedHtmlDdg.length < 4) {
-      const liteDdg = await fetchBuscadorConTimeout(
-        `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(queryLimpia)}`,
-        { method: 'GET', headers: headersDdg },
-        fetchImpl,
-        Math.max(1500, Math.min(timeoutMs, 3000))
-      );
-      if (liteDdg) {
-        crudos.push(...parsearResultadosDuckDuckGoLite(liteDdg));
+      if (parsedHtmlDdg.length < 4) {
+        const liteDdg = await fetchBuscadorConTimeout(
+          `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(queryLimpia)}`,
+          { method: 'GET', headers: headersDdg },
+          fetchImpl,
+          timeoutEfectivo
+        );
+        if (liteDdg) {
+          crudos.push(...parsearResultadosDuckDuckGoLite(liteDdg));
+        }
       }
     }
   }
@@ -3147,26 +3165,24 @@ async function verificarListaCandidatos(
   let descartados = 0;
   let descartadosCategoria = 0;
 
-  for (let offset = 0; offset < seleccionados.length; offset += CONCURRENCIA_VERIFICACION_URL) {
-    if (inicioMs !== null && tiempoRestanteMs(inicioMs, presupuestoMs) <= 1500) {
+  for (let offset = 0; offset < seleccionados.length; offset += CONCURRENCIA_VERIFICACION) {
+    const totalConfirmados = acumuladosPrevios + clavesValidas.size;
+    if (totalConfirmados >= limiteCorteTemprano) {
       break;
     }
-    if (acumuladosPrevios + clavesValidas.size >= limiteCorteTemprano) {
+    if (inicioMs !== null && totalConfirmados > 0 && tiempoRestanteMs(inicioMs, presupuestoMs) <= 1500) {
       break;
     }
 
-    const lote = seleccionados.slice(offset, offset + CONCURRENCIA_VERIFICACION_URL);
-    const timeoutLote =
-      inicioMs !== null
-        ? Math.min(
-            TIMEOUT_VERIFICACION_URL_MS,
-            Math.max(1500, tiempoRestanteMs(inicioMs, presupuestoMs))
-          )
-        : TIMEOUT_VERIFICACION_URL_MS;
+    const lote = seleccionados.slice(offset, offset + CONCURRENCIA_VERIFICACION);
+    const margenRestante =
+      inicioMs !== null ? tiempoRestanteMs(inicioMs, presupuestoMs) : TIMEOUT_VERIFICACION_URL_MS;
+    const pisoTimeout = totalConfirmados === 0 ? TIMEOUT_MIN_VERIFICACION_SIN_RESULTADOS_MS : 2500;
+    const timeoutLote = Math.min(TIMEOUT_VERIFICACION_URL_MS, Math.max(pisoTimeout, margenRestante));
 
     const evaluaciones = await mapearConConcurrencia(
       lote,
-      CONCURRENCIA_VERIFICACION_URL,
+      CONCURRENCIA_VERIFICACION,
       async (item) => {
         if (esUrlListadoGenerico(item.url_fuente)) {
           return {
@@ -3404,10 +3420,22 @@ async function compararPreciosComercios({
   let groqExitoso = false;
   let enlacesDescartados = 0;
   let descartadosCategoria = 0;
+  let capa1Candidatos = 0;
+  let capa1Verificados = 0;
+  let capa1Ms = 0;
+  let capa2Candidatos = 0;
+  let capa2Verificados = 0;
   const urlsDescartadas = new Set();
   const dominiosDescartados = new Set();
 
-  async function procesarLoteWeb(candidatosCrudos, maxCandidatosLote = MAX_CANDIDATOS_VERIFICAR) {
+  async function procesarLoteWeb(
+    candidatosCrudos,
+    {
+      maxCandidatosLote = MAX_CANDIDATOS_VERIFICAR,
+      inicioPresupuestoMs = inicioMs,
+      presupuestoLoteMs = presupuestoMs,
+    } = {}
+  ) {
     const clavesPresentes = new Set(verificadosWeb.map(claveComercio));
     const nuevosCrudos = candidatosCrudos.filter((c) => {
       const uNorm = normalizarUrlComparacion(c.url_fuente) || c.url_fuente;
@@ -3418,14 +3446,14 @@ async function compararPreciosComercios({
       );
     });
 
-    if (nuevosCrudos.length === 0) return;
+    if (nuevosCrudos.length === 0) return 0;
 
     const gen = particionarPorUrlListadoGenerico(nuevosCrudos);
     enlacesDescartados += gen.descartadosGenericos;
     const cat = particionarPorCategoriaPrevia(gen.limpios, perfilObjetivo, false);
     descartadosCategoria += cat.descartadosCategoria;
 
-    if (cat.limpios.length === 0) return;
+    if (cat.limpios.length === 0) return 0;
 
     const verif = await verificarListaCandidatos(
       deduplicarPorComercioYUrl(cat.limpios),
@@ -3435,8 +3463,8 @@ async function compararPreciosComercios({
       {
         precioObjetivoCrc,
         tipoCambioVenta,
-        inicioMs,
-        presupuestoMs,
+        inicioMs: inicioPresupuestoMs,
+        presupuestoMs: presupuestoLoteMs,
         limiteCorteTemprano: LIMITE_RESULTADOS_CORTE_TEMPRANO,
         acumuladosPrevios: verificadosWeb.length,
         maxCandidatos: maxCandidatosLote,
@@ -3446,30 +3474,44 @@ async function compararPreciosComercios({
     descartadosCategoria += verif.descartadosCategoria;
     verif.urlsDescartadas.forEach((u) => urlsDescartadas.add(u));
     verif.dominiosDescartados.forEach((d) => dominiosDescartados.add(d));
+    const antes = verificadosWeb.length;
     verificadosWeb = deduplicarPorComercioYUrl([...verificadosWeb, ...verif.validos]);
+    return Math.max(0, verificadosWeb.length - antes);
   }
 
-  // Capa 1 (0 tokens Groq): Busqueda web directa + extraccion determinista JSON-LD/OpenGraph
+  // Capa 1 (0 tokens Groq, fail-fast <= 3.2s): Busqueda web directa + extraccion determinista JSON-LD/OpenGraph
+  const capa1InicioMs = Date.now();
   const consultaDirecta = `${construirConsultaPrincipal(perfilObjetivo, nombreProducto)} Costa Rica precio`;
   try {
-    const timeoutBuscador = Math.min(4000, Math.max(1500, tiempoRestanteMs(inicioMs, presupuestoMs) - 2000));
     const candidatosDirectos = await buscadorDirectoFn(consultaDirecta, {
-      timeoutMs: timeoutBuscador,
+      timeoutMs: TIMEOUT_BUSQUEDA_DIRECTA_MS,
       maxCandidatos: MAX_CANDIDATOS_PRIMERA_PASADA,
     });
     if (Array.isArray(candidatosDirectos) && candidatosDirectos.length > 0) {
-      await procesarLoteWeb(candidatosDirectos, MAX_CANDIDATOS_PRIMERA_PASADA);
+      capa1Candidatos = candidatosDirectos.length;
+      capa1Verificados = await procesarLoteWeb(candidatosDirectos, {
+        maxCandidatosLote: MAX_CANDIDATOS_PRIMERA_PASADA,
+        inicioPresupuestoMs: inicioMs,
+        presupuestoLoteMs: presupuestoMs,
+      });
     }
   } catch {
-    // Busqueda directa tolerante a fallos: continua a Capa 2 secuencial
+    // Fail-fast: ante fallo en Capa 1 continua siempre a Capa 2 secuencial
+  } finally {
+    capa1Ms = Date.now() - capa1InicioMs;
   }
 
-  // Capa 2 (Respaldo secuencial anti-429): solo UNA consulta consolidada Groq si Capa 1 obtuvo < 3 tiendas y queda presupuesto (>= 4500 ms)
+  // Capa 2 (Respaldo secuencial anti-429 con presupuesto propio): nunca se omite si hay 0 resultados verificados
   if (
     verificadosWeb.length < MIN_COMERCIOS_SIN_COMPLEMENTO &&
-    tiempoRestanteMs(inicioMs, presupuestoMs) >= 4500
+    (verificadosWeb.length === 0 || tiempoRestanteMs(inicioMs, presupuestoMs) >= 3000)
   ) {
     groqConsultado = true;
+    const capa2InicioMs = Date.now();
+    const presupuestoCapa2 = Math.max(
+      PRESUPUESTO_CAPA2_MS,
+      tiempoRestanteMs(inicioMs, presupuestoMs)
+    );
     const estrategiaPrincipal = estrategias[0] || {
       enfoque: 'busqueda_consolidada_costa_rica',
       comercios_sugeridos: 'comercios digitales activos en Costa Rica',
@@ -3509,7 +3551,12 @@ async function compararPreciosComercios({
           [{ status: 'fulfilled', value: resp }],
           perfilObjetivo
         );
-        await procesarLoteWeb(lote.candidatos, MAX_CANDIDATOS_PRIMERA_PASADA);
+        capa2Candidatos = lote.candidatos.length;
+        capa2Verificados = await procesarLoteWeb(lote.candidatos, {
+          maxCandidatosLote: MAX_CANDIDATOS_PRIMERA_PASADA,
+          inicioPresupuestoMs: capa2InicioMs,
+          presupuestoLoteMs: presupuestoCapa2,
+        });
       }
     } catch {
       // Preserva lo encontrado en Capa 1 o continua a Capa 3 SQL
@@ -3597,6 +3644,22 @@ async function compararPreciosComercios({
     });
   }
 
+  console.info(
+    '[ComparadorCR]',
+    JSON.stringify({
+      capa1Candidatos,
+      capa1Verificados,
+      capa1Ms,
+      capa2Ejecutada: groqConsultado,
+      capa2Candidatos,
+      capa2Verificados,
+      totalVerificados: resultadosFinales.length,
+      descartadosEnlace: enlacesDescartados,
+      descartadosCategoria,
+      totalMs: Date.now() - inicioMs,
+    })
+  );
+
   return {
     resultados: resultadosFinales,
     fuente,
@@ -3617,8 +3680,12 @@ module.exports = {
   MAX_RESULTADOS_FINALES,
   MIN_COMERCIOS_SIN_COMPLEMENTO,
   LIMITE_RESULTADOS_CORTE_TEMPRANO,
+  CONCURRENCIA_VERIFICACION,
   PRESUPUESTO_TOTAL_BUSQUEDA_MS,
+  PRESUPUESTO_CAPA2_MS,
+  TIMEOUT_BUSQUEDA_DIRECTA_MS,
   TIMEOUT_VERIFICACION_URL_MS,
+  TIMEOUT_MIN_VERIFICACION_SIN_RESULTADOS_MS,
   tiempoRestanteMs,
   segmentarHostnameComercioCr,
   esIpPrivadaOReservada,
