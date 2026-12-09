@@ -23,6 +23,8 @@ const CONCURRENCIA_VERIFICACION_URL = CONCURRENCIA_VERIFICACION;
 const PRESUPUESTO_TOTAL_BUSQUEDA_MS = 28000;
 const PRESUPUESTO_CAPA2_MS = 12000;
 const TIMEOUT_BUSQUEDA_DIRECTA_MS = 3200;
+const TIMEOUT_SERPER_MS = 4500;
+const MAX_CANDIDATOS_CAPA1_API = 12;
 const TIMEOUT_VERIFICACION_URL_MS = 5500;
 const TIMEOUT_MIN_VERIFICACION_SIN_RESULTADOS_MS = 4500;
 const RATIO_PRECIO_MIN_OBJETIVO = 0.15;
@@ -3088,45 +3090,221 @@ async function fetchBuscadorConTimeout(url, opcionesFetch, fetchImpl, timeoutMs,
   }
 }
 
+function esRedirectorGoogleGenerico(urlStr) {
+  try {
+    const parsed = new URL(String(urlStr || '').trim());
+    const host = parsed.hostname.toLowerCase();
+    const pathname = parsed.pathname.toLowerCase();
+    if (!/(?:^|\.)google\.[a-z.]{2,}$/.test(host)) {
+      return false;
+    }
+    return host.startsWith('shopping.') || /^\/(?:url|shopping|search|aclk)\b/.test(pathname);
+  } catch {
+    return false;
+  }
+}
+
+function extraerPrecioRichSnippetSerper(item = {}) {
+  const monedaRaw = String(item?.currency || '').trim();
+  const monedaEsUsd = /^(?:usd|\$|us\$)$/i.test(monedaRaw) || /usd/i.test(monedaRaw);
+
+  if (typeof item?.price === 'number' && Number.isFinite(item.price) && item.price > 0) {
+    return {
+      precio: item.price,
+      moneda: monedaEsUsd ? 'USD' : 'CRC',
+    };
+  }
+
+  for (const campo of [item?.price, item?.priceRange]) {
+    if (typeof campo !== 'string' || !campo.trim()) continue;
+    const bruto = campo.trim();
+    const directo = extraerPrecioContadoSinCuotas(bruto);
+    if (directo) return directo;
+    if (!/[₡$]|\b(?:crc|usd|colones)\b/i.test(bruto)) {
+      const prefijo = monedaEsUsd ? '$' : '₡';
+      const conMoneda = extraerPrecioContadoSinCuotas(`${prefijo}${bruto}`);
+      if (conMoneda) return conMoneda;
+    }
+  }
+
+  return extraerPrecioContadoSinCuotas(item?.snippet || '');
+}
+
+function puntuarPrioridadCostaRica(entrada) {
+  const url = String(entrada?.url || '');
+  const texto = `${entrada?.titulo || ''} ${entrada?.snippet || ''}`;
+  if (
+    esComercioDigitalCostaRica(url) ||
+    /\/(?:es-cr|cr)\//i.test(url) ||
+    esTextoSenalCostaRica(texto) ||
+    entrada?.monedaSnippet === 'CRC'
+  ) {
+    return 1;
+  }
+  return 0;
+}
+
+function normalizarCandidatosCapa1(
+  crudos,
+  { maxCandidatos = 10, proveedor = 'web_directa', priorizarCr = false } = {}
+) {
+  const entradasOrdenadas = priorizarCr
+    ? [...crudos].sort((a, b) => puntuarPrioridadCostaRica(b) - puntuarPrioridadCostaRica(a))
+    : crudos;
+
+  const urlsVistas = new Set();
+  const dominiosVistos = new Set();
+  const candidatos = [];
+
+  for (const entrada of entradasOrdenadas) {
+    const urlLimpia = decodificarUrlBuscador(entrada.url) || String(entrada.url || '').trim();
+    if (!esUrlPublicaHttpsValida(urlLimpia) || esRedirectorGoogleGenerico(urlLimpia)) continue;
+    if (esDominioNoComercialOExtranjero(urlLimpia) || esUrlListadoGenerico(urlLimpia)) continue;
+
+    const urlNorm = normalizarUrlComparacion(urlLimpia) || urlLimpia;
+    const dom = normalizarDominioBase(urlLimpia);
+    if (urlsVistas.has(urlNorm)) continue;
+    if (!priorizarCr && dom && dominiosVistos.has(dom) && candidatos.length >= 4) continue;
+
+    urlsVistas.add(urlNorm);
+    if (dom) dominiosVistos.add(dom);
+
+    const precioDetectado =
+      entrada.precioSnippet > 0
+        ? { precio: Number(entrada.precioSnippet), moneda: entrada.monedaSnippet || 'CRC' }
+        : extraerPrecioContadoSinCuotas(entrada.snippet);
+
+    candidatos.push({
+      comercio_nombre: resolverNombreComercioLimpio({ urlFinal: urlLimpia }),
+      precio_contado: precioDetectado?.precio || null,
+      moneda: precioDetectado?.moneda || 'CRC',
+      disponibilidad: 'Verificada en tienda',
+      url_fuente: urlLimpia,
+      categoria_catalogo: null,
+      producto_encontrado: limpiarTituloProductoPrincipal(entrada.titulo) || entrada.titulo || null,
+      snippet_rescate: entrada.snippet || '',
+      origen: 'busqueda_web',
+      requiere_precio_html: !precioDetectado,
+      origen_capa1: true,
+      proveedor_capa1: proveedor,
+    });
+
+    if (candidatos.length >= maxCandidatos) {
+      break;
+    }
+  }
+
+  Object.defineProperty(candidatos, 'proveedor', { value: proveedor, enumerable: false });
+  return candidatos;
+}
+
+async function buscarConSerperCostaRica(
+  consultas,
+  {
+    apiKey = process.env.SERPER_API_KEY,
+    fetchImpl = fetch,
+    timeoutMs = TIMEOUT_SERPER_MS,
+    maxCandidatos = MAX_CANDIDATOS_CAPA1_API,
+  } = {}
+) {
+  const keyLimpia = String(apiKey || '').trim();
+  const listaConsultas = Array.from(
+    new Set(
+      (Array.isArray(consultas) ? consultas : [consultas])
+        .map((q) => String(q || '').trim().slice(0, 180))
+        .filter(Boolean)
+    )
+  ).slice(0, 2);
+
+  if (!keyLimpia || listaConsultas.length === 0) {
+    return [];
+  }
+
+  const timeoutEfectivo = Math.min(
+    Number(timeoutMs) > 0 ? Number(timeoutMs) : TIMEOUT_SERPER_MS,
+    TIMEOUT_SERPER_MS
+  );
+
+  const respuestas = await Promise.allSettled(
+    listaConsultas.map((q) =>
+      fetchBuscadorConTimeout(
+        'https://google.serper.dev/search',
+        {
+          method: 'POST',
+          headers: { 'X-API-KEY': keyLimpia, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ q, gl: 'cr', hl: 'es', num: 10 }),
+        },
+        fetchImpl,
+        timeoutEfectivo,
+        true
+      )
+    )
+  );
+
+  const crudos = [];
+  for (const res of respuestas) {
+    if (res.status !== 'fulfilled' || !res.value) continue;
+    const data = res.value;
+    for (const item of Array.isArray(data.organic) ? data.organic : []) {
+      if (!item?.link) continue;
+      const precioInfo = extraerPrecioRichSnippetSerper(item);
+      crudos.push({
+        url: String(item.link).trim(),
+        titulo: String(item.title || '').trim(),
+        snippet: String(item.snippet || '').trim(),
+        precioSnippet: precioInfo?.precio || null,
+        monedaSnippet: precioInfo?.moneda || null,
+      });
+    }
+    for (const item of Array.isArray(data.shopping) ? data.shopping : []) {
+      if (!item?.link || esRedirectorGoogleGenerico(item.link)) continue;
+      const precioInfo = extraerPrecioRichSnippetSerper(item);
+      crudos.push({
+        url: String(item.link).trim(),
+        titulo: String(item.title || '').trim(),
+        snippet: String(item.snippet || item.source || '').trim(),
+        precioSnippet: precioInfo?.precio || null,
+        monedaSnippet: precioInfo?.moneda || null,
+      });
+    }
+  }
+
+  return normalizarCandidatosCapa1(crudos, {
+    maxCandidatos,
+    proveedor: 'serper',
+    priorizarCr: true,
+  });
+}
+
 async function buscarEnWebDirectaCostaRica(
   consulta,
-  { fetchImpl = fetch, timeoutMs = TIMEOUT_BUSQUEDA_DIRECTA_MS, maxCandidatos = 10 } = {}
+  { fetchImpl = fetch, timeoutMs = TIMEOUT_BUSQUEDA_DIRECTA_MS, maxCandidatos = 10, consultas = null } = {}
 ) {
   const queryLimpia = String(consulta || '').trim().slice(0, 180);
   if (!queryLimpia) return [];
 
-  const timeoutEfectivo = Math.min(
-    Number(timeoutMs) > 0 ? Number(timeoutMs) : TIMEOUT_BUSQUEDA_DIRECTA_MS,
-    TIMEOUT_BUSQUEDA_DIRECTA_MS
-  );
-  const crudos = [];
   const serperKey = String(process.env.SERPER_API_KEY || '').trim();
   const tavilyKey = String(process.env.TAVILY_API_KEY || '').trim();
 
   if (serperKey) {
-    const dataSerper = await fetchBuscadorConTimeout(
-      'https://google.serper.dev/search',
-      {
-        method: 'POST',
-        headers: { 'X-API-KEY': serperKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ q: queryLimpia, gl: 'cr', hl: 'es', num: maxCandidatos }),
-      },
+    const listaConsultas =
+      Array.isArray(consultas) && consultas.length > 0
+        ? consultas
+        : [queryLimpia, `${queryLimpia} comprar Costa Rica`];
+    return buscarConSerperCostaRica(listaConsultas, {
+      apiKey: serperKey,
       fetchImpl,
-      timeoutEfectivo,
-      true
+      timeoutMs: Math.min(Number(timeoutMs) > 0 ? Number(timeoutMs) : TIMEOUT_SERPER_MS, TIMEOUT_SERPER_MS),
+      maxCandidatos,
+    });
+  }
+
+  const crudos = [];
+  if (tavilyKey) {
+    const timeoutTavily = Math.min(
+      Number(timeoutMs) > 0 ? Number(timeoutMs) : TIMEOUT_SERPER_MS,
+      TIMEOUT_SERPER_MS
     );
-    if (Array.isArray(dataSerper?.organic)) {
-      dataSerper.organic.forEach((item) => {
-        if (item?.link) {
-          crudos.push({
-            url: String(item.link).trim(),
-            titulo: String(item.title || '').trim(),
-            snippet: String(item.snippet || '').trim(),
-          });
-        }
-      });
-    }
-  } else if (tavilyKey) {
     const dataTavily = await fetchBuscadorConTimeout(
       'https://api.tavily.com/search',
       {
@@ -3140,7 +3318,7 @@ async function buscarEnWebDirectaCostaRica(
         }),
       },
       fetchImpl,
-      timeoutEfectivo,
+      timeoutTavily,
       true
     );
     if (Array.isArray(dataTavily?.results)) {
@@ -3154,77 +3332,51 @@ async function buscarEnWebDirectaCostaRica(
         }
       });
     }
+    return normalizarCandidatosCapa1(crudos, {
+      maxCandidatos,
+      proveedor: 'tavily',
+      priorizarCr: true,
+    });
   }
 
-  if (crudos.length < 4) {
-    const headersDdg = {
-      'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      'Accept-Language': 'es-CR,es;q=0.9,en;q=0.8',
-    };
-    const htmlDdg = await fetchBuscadorConTimeout(
-      `https://html.duckduckgo.com/html/?q=${encodeURIComponent(queryLimpia)}`,
-      { method: 'GET', headers: headersDdg },
-      fetchImpl,
-      timeoutEfectivo
-    );
-    if (htmlDdg !== null) {
-      const parsedHtmlDdg = parsearResultadosDuckDuckGoHtml(htmlDdg);
-      crudos.push(...parsedHtmlDdg);
+  const timeoutDirecto = Math.min(
+    Number(timeoutMs) > 0 ? Number(timeoutMs) : TIMEOUT_BUSQUEDA_DIRECTA_MS,
+    TIMEOUT_BUSQUEDA_DIRECTA_MS
+  );
+  const headersDdg = {
+    'User-Agent':
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'es-CR,es;q=0.9,en;q=0.8',
+  };
+  const htmlDdg = await fetchBuscadorConTimeout(
+    `https://html.duckduckgo.com/html/?q=${encodeURIComponent(queryLimpia)}`,
+    { method: 'GET', headers: headersDdg },
+    fetchImpl,
+    timeoutDirecto
+  );
+  if (htmlDdg !== null) {
+    const parsedHtmlDdg = parsearResultadosDuckDuckGoHtml(htmlDdg);
+    crudos.push(...parsedHtmlDdg);
 
-      if (parsedHtmlDdg.length < 4) {
-        const liteDdg = await fetchBuscadorConTimeout(
-          `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(queryLimpia)}`,
-          { method: 'GET', headers: headersDdg },
-          fetchImpl,
-          timeoutEfectivo
-        );
-        if (liteDdg) {
-          crudos.push(...parsearResultadosDuckDuckGoLite(liteDdg));
-        }
+    if (parsedHtmlDdg.length < 4) {
+      const liteDdg = await fetchBuscadorConTimeout(
+        `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(queryLimpia)}`,
+        { method: 'GET', headers: headersDdg },
+        fetchImpl,
+        timeoutDirecto
+      );
+      if (liteDdg) {
+        crudos.push(...parsearResultadosDuckDuckGoLite(liteDdg));
       }
     }
   }
 
-  const urlsVistas = new Set();
-  const dominiosVistos = new Set();
-  const candidatos = [];
-
-  for (const entrada of crudos) {
-    const urlLimpia = decodificarUrlBuscador(entrada.url) || String(entrada.url || '').trim();
-    if (!esUrlPublicaHttpsValida(urlLimpia)) continue;
-    if (esDominioNoComercialOExtranjero(urlLimpia) || esUrlListadoGenerico(urlLimpia)) continue;
-
-    const urlNorm = normalizarUrlComparacion(urlLimpia) || urlLimpia;
-    const dom = normalizarDominioBase(urlLimpia);
-    if (urlsVistas.has(urlNorm)) continue;
-    if (dom && dominiosVistos.has(dom) && candidatos.length >= 4) continue;
-
-    urlsVistas.add(urlNorm);
-    if (dom) dominiosVistos.add(dom);
-
-    const precioSnippet = extraerPrecioContadoSinCuotas(entrada.snippet);
-    candidatos.push({
-      comercio_nombre: resolverNombreComercioLimpio({ urlFinal: urlLimpia }),
-      precio_contado: precioSnippet?.precio || null,
-      moneda: precioSnippet?.moneda || 'CRC',
-      disponibilidad: 'Verificada en tienda',
-      url_fuente: urlLimpia,
-      categoria_catalogo: null,
-      producto_encontrado: limpiarTituloProductoPrincipal(entrada.titulo) || entrada.titulo || null,
-      snippet_rescate: entrada.snippet || '',
-      origen: 'busqueda_web',
-      requiere_precio_html: !precioSnippet,
-      origen_capa1: true,
-    });
-
-    if (candidatos.length >= maxCandidatos) {
-      break;
-    }
-  }
-
-  return candidatos;
+  return normalizarCandidatosCapa1(crudos, {
+    maxCandidatos,
+    proveedor: 'web_directa',
+    priorizarCr: false,
+  });
 }
 
 async function verificarListaCandidatos(
@@ -3295,7 +3447,7 @@ async function verificarListaCandidatos(
             permitirWaf403,
             desdeExecutedTools: item.origen === 'busqueda_web',
             tieneSenalCostaRica: Boolean(
-              item.moneda === 'CRC' ||
+              (item.moneda === 'CRC' && Number(item.precio_contado) > 0) ||
                 esTextoSenalCostaRica(
                   [item.comercio_nombre, item.producto_encontrado, item.snippet_rescate, item.url_fuente].join(' ')
                 )
@@ -3431,7 +3583,7 @@ async function verificarListaCandidatos(
           continue;
         }
 
-        const { requiere_precio_html, snippet_rescate, origen_capa1, ...itemLimpio } = item;
+        const { requiere_precio_html, snippet_rescate, origen_capa1, proveedor_capa1, ...itemLimpio } = item;
         const filaValida = {
           ...itemLimpio,
           comercio_nombre: comercioFinal,
@@ -3532,6 +3684,9 @@ async function compararPreciosComercios({
   let capa1Verificados = 0;
   let capa1Ms = 0;
   let capa1Motivo = 'sin_candidatos';
+  const serperConfigurada = Boolean(String(process.env.SERPER_API_KEY || '').trim());
+  const tavilyConfigurada = Boolean(String(process.env.TAVILY_API_KEY || '').trim());
+  let capa1Proveedor = serperConfigurada ? 'serper' : tavilyConfigurada ? 'tavily' : 'web_directa';
   let capa2Candidatos = 0;
   let capa2Verificados = 0;
   let capa2Modelo = null;
@@ -3600,18 +3755,29 @@ async function compararPreciosComercios({
     return Math.max(0, verificadosWeb.length - antes);
   }
 
-  // Capa 1 (0 tokens Groq, fail-fast <= 3.2s): Busqueda web directa + extraccion determinista JSON-LD/OpenGraph
+  // Capa 1 (0 tokens Groq, fail-fast <= 4.5s con Serper/Tavily o <= 3.2s directo): Busqueda web + JSON-LD/OpenGraph
   const capa1InicioMs = Date.now();
-  const consultaDirecta = `${construirConsultaPrincipal(perfilObjetivo, nombreProducto)} Costa Rica precio`;
+  const consultaPrincipal = construirConsultaPrincipal(perfilObjetivo, nombreProducto);
+  const consultaVariante = construirConsultaVariante(consultaPrincipal, perfilObjetivo);
+  const consultaDirecta = `${consultaPrincipal} Costa Rica precio`;
+  const consultasCapa1 = [
+    `${consultaPrincipal} precio Costa Rica`,
+    `${consultaVariante} comprar Costa Rica`,
+  ];
+  const tieneApiCapa1 = serperConfigurada || tavilyConfigurada;
   try {
     const candidatosDirectos = await buscadorDirectoFn(consultaDirecta, {
-      timeoutMs: TIMEOUT_BUSQUEDA_DIRECTA_MS,
-      maxCandidatos: MAX_CANDIDATOS_PRIMERA_PASADA,
+      timeoutMs: tieneApiCapa1 ? TIMEOUT_SERPER_MS : TIMEOUT_BUSQUEDA_DIRECTA_MS,
+      maxCandidatos: tieneApiCapa1 ? MAX_CANDIDATOS_CAPA1_API : MAX_CANDIDATOS_PRIMERA_PASADA,
+      consultas: consultasCapa1,
     });
+    if (candidatosDirectos?.proveedor) {
+      capa1Proveedor = candidatosDirectos.proveedor;
+    }
     if (Array.isArray(candidatosDirectos) && candidatosDirectos.length > 0) {
       capa1Candidatos = candidatosDirectos.length;
       capa1Verificados = await procesarLoteWeb(candidatosDirectos, {
-        maxCandidatosLote: MAX_CANDIDATOS_PRIMERA_PASADA,
+        maxCandidatosLote: tieneApiCapa1 ? MAX_CANDIDATOS_CAPA1_API : MAX_CANDIDATOS_PRIMERA_PASADA,
         inicioPresupuestoMs: inicioMs,
         presupuestoLoteMs: presupuestoMs,
       });
@@ -3818,10 +3984,16 @@ async function compararPreciosComercios({
   const resumenCoincidencia = construirResumenCoincidencia(resultadosFinales);
 
   if (!groqConsultado || !groqExitoso) {
+    const modeloCapa1Log =
+      capa1Proveedor === 'serper'
+        ? 'serper_google_cr'
+        : capa1Proveedor === 'tavily'
+          ? 'tavily_search_cr'
+          : 'busqueda_directa_html';
     await registrarBitacoraIa({
       usuarioId,
       codigoAgente: CODIGO_AGENTE,
-      modeloGroq: !groqConsultado ? 'busqueda_directa_html' : env.GROQ_MODEL_SEARCH,
+      modeloGroq: !groqConsultado ? modeloCapa1Log : env.GROQ_MODEL_SEARCH,
       latenciaMs: Date.now() - inicioMs,
       estado: resultadosFinales.length > 0 ? 'exito' : 'degradado',
       resumenSinPii: `Comparador resuelto con origen=${fuenteFinal} (total=${resultadosFinales.length})`,
@@ -3831,6 +4003,7 @@ async function compararPreciosComercios({
   console.info(
     '[ComparadorCR]',
     JSON.stringify({
+      capa1Proveedor,
       capa1Candidatos,
       capa1Verificados,
       capa1Ms,
@@ -3875,6 +4048,8 @@ module.exports = {
   PRESUPUESTO_TOTAL_BUSQUEDA_MS,
   PRESUPUESTO_CAPA2_MS,
   TIMEOUT_BUSQUEDA_DIRECTA_MS,
+  TIMEOUT_SERPER_MS,
+  MAX_CANDIDATOS_CAPA1_API,
   TIMEOUT_VERIFICACION_URL_MS,
   TIMEOUT_MIN_VERIFICACION_SIN_RESULTADOS_MS,
   convertirPrecioACrc,
@@ -3893,7 +4068,10 @@ module.exports = {
   esUrlListadoGenerico,
   detectarHtmlListadoGenerico,
   esUrlProductoParametricaOpaca,
+  esRedirectorGoogleGenerico,
+  extraerPrecioRichSnippetSerper,
   decodificarUrlBuscador,
+  buscarConSerperCostaRica,
   buscarEnWebDirectaCostaRica,
   mapearConConcurrencia,
   resolverNombreComercioLimpio,

@@ -42,6 +42,8 @@ const envSchema = z.object({
   GROQ_MODEL_VISION: z.string().min(1).default('qwen/qwen3.8-27b'),
   GROQ_MODEL_TEXT: z.string().min(1).default('openai/gpt-oss-120b'),
   GROQ_MODEL_SEARCH: z.string().min(1).default('openai/gpt-oss-120b'),
+  SERPER_API_KEY: z.string().trim().optional().default(''),
+  TAVILY_API_KEY: z.string().trim().optional().default(''),
   BCCR_TOKEN: z.string().min(1, 'BCCR_TOKEN es obligatorio'),
   BCCR_EMAIL: z.string().email('BCCR_EMAIL debe ser un correo valido'),
   N8N_WEBHOOK_SECRET: z.string().min(16, 'N8N_WEBHOOK_SECRET debe tener al menos 16 caracteres'),

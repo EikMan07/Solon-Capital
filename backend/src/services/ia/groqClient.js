@@ -8,6 +8,7 @@ const { ExternalServiceError, ValidationError } = require('../../utils/errors');
 
 const MAX_REINTENTO_429_MS = 1500;
 const MODELO_RESPALDO_BUSQUEDA_429 = 'openai/gpt-oss-20b';
+const MODELO_RESPALDO_BUSQUEDA_TERCIARIO_429 = 'groq/compound-mini';
 let clienteGroqSingleton = null;
 
 const MODELOS_ACTIVOS_DEFECTO = Object.freeze({
@@ -33,6 +34,10 @@ function resolverModeloGroqActivo(modeloSolicitado, tipo = 'texto') {
 
 function esModeloRazonamientoGptOss(modelo) {
   return typeof modelo === 'string' && modelo.startsWith('openai/gpt-oss');
+}
+
+function esModeloCompoundGroq(modelo) {
+  return typeof modelo === 'string' && modelo.startsWith('groq/compound');
 }
 
 function clasificarErrorGroqSinPii(err) {
@@ -312,17 +317,41 @@ async function ejecutarAgenteVision({
   }
 }
 
-function extraerRemainingTokens(err) {
+function extraerHeaderError(err, nombreHeader) {
   try {
     const headers = err?.headers;
     if (!headers) return null;
     if (typeof headers.get === 'function') {
-      return headers.get('x-ratelimit-remaining-tokens') || null;
+      return headers.get(nombreHeader) || null;
     }
-    return headers['x-ratelimit-remaining-tokens'] || null;
+    return headers[nombreHeader] || null;
   } catch {
     return null;
   }
+}
+
+function extraerRemainingTokens(err) {
+  return extraerHeaderError(err, 'x-ratelimit-remaining-tokens');
+}
+
+function sanearDetalleErrorGroq(err) {
+  const bruto =
+    err?.error?.error?.message ||
+    err?.error?.message ||
+    err?.body?.error?.message ||
+    err?.message ||
+    '';
+  const sinSecretos = String(bruto)
+    .replace(/(?:gsk|sk|tvly)_[A-Za-z0-9_-]{6,}/gi, '[CLAVE_OCULTA]')
+    .replace(/Bearer\s+\S+/gi, 'Bearer [OCULTO]')
+    .replace(/X-API-KEY[:=\s]+\S+/gi, 'X-API-KEY=[OCULTO]');
+  return enmascararPii(sinSecretos).replace(/\s+/g, ' ').trim().slice(0, 160);
+}
+
+function construirCadenaFailoverBusqueda(modeloPrincipal) {
+  return Array.from(
+    new Set([modeloPrincipal, MODELO_RESPALDO_BUSQUEDA_429, MODELO_RESPALDO_BUSQUEDA_TERCIARIO_429])
+  );
 }
 
 function construirPayloadBusqueda(modelo, { systemPromptJson, mensajeUsuario, maxTokens, temperature }) {
@@ -339,6 +368,8 @@ function construirPayloadBusqueda(modelo, { systemPromptJson, mensajeUsuario, ma
     payload.tools = [{ type: 'browser_search' }];
     payload.reasoning_effort = modelo === MODELO_RESPALDO_BUSQUEDA_429 ? 'medium' : 'low';
     payload.max_completion_tokens = Math.max(maxTokens * 3, 2400);
+  } else if (esModeloCompoundGroq(modelo)) {
+    payload.max_tokens = Math.max(maxTokens, 1200);
   } else {
     payload.max_tokens = Math.max(maxTokens, 1000);
     payload.response_format = { type: 'json_object' };
@@ -371,43 +402,51 @@ async function ejecutarAgenteBusqueda({
     : `${systemPrompt}\nResponde exclusivamente en formato JSON valido.`;
   const mensajeUsuario = `OBLIGATORIO: ejecuta primero la herramienta browser_search en tiendas reales de Costa Rica y luego responde en formato JSON estricto.\n${envolverDatosNoConfiables(datosEnmascarados)}`;
 
-  const payloadPrincipal = construirPayloadBusqueda(modeloPrincipal, {
-    systemPromptJson,
-    mensajeUsuario,
-    maxTokens,
-    temperature,
-  });
-
   try {
     let completion;
-    try {
-      completion = await cliente.chat.completions.create(payloadPrincipal);
-    } catch (errorInicial) {
-      const statusInicial = errorInicial?.status ?? errorInicial?.statusCode;
-      if (statusInicial === 429) {
-        console.warn('[GroqClient]', JSON.stringify({
-          codigoAgente: String(codigoAgente || 'desconocido'),
-          modelo: modeloPrincipal,
-          status: statusInicial,
-          remainingTokens: extraerRemainingTokens(errorInicial),
-        }));
-      }
-      if (statusInicial === 429 && modeloPrincipal !== MODELO_RESPALDO_BUSQUEDA_429) {
-        modeloEfectivo = MODELO_RESPALDO_BUSQUEDA_429;
-        const payloadRespaldo = construirPayloadBusqueda(MODELO_RESPALDO_BUSQUEDA_429, {
-          systemPromptJson,
-          mensajeUsuario,
-          maxTokens,
-          temperature,
-        });
-        completion = await invocarConReintento429(() =>
-          cliente.chat.completions.create(payloadRespaldo)
-        );
-      } else if (statusInicial === 429) {
-        await esperar(MAX_REINTENTO_429_MS);
-        completion = await cliente.chat.completions.create(payloadPrincipal);
-      } else {
-        throw errorInicial;
+    let huboRateLimitPrevio = false;
+    const cadenaModelos = construirCadenaFailoverBusqueda(modeloPrincipal);
+
+    for (let i = 0; i < cadenaModelos.length; i += 1) {
+      const modeloActual = cadenaModelos[i];
+      modeloEfectivo = modeloActual;
+      const payloadIntento = construirPayloadBusqueda(modeloActual, {
+        systemPromptJson,
+        mensajeUsuario,
+        maxTokens,
+        temperature,
+      });
+
+      try {
+        completion = await cliente.chat.completions.create(payloadIntento);
+        break;
+      } catch (errorIntento) {
+        const statusIntento = Number(errorIntento?.status ?? errorIntento?.statusCode) || 503;
+        if (statusIntento === 429) {
+          huboRateLimitPrevio = true;
+          console.warn(
+            '[GroqBusqueda:429]',
+            JSON.stringify({
+              codigoAgente: String(codigoAgente || 'desconocido'),
+              modelo: modeloActual,
+              status: 429,
+              remainingTokens: extraerRemainingTokens(errorIntento),
+              retryAfter: extraerHeaderError(errorIntento, 'retry-after'),
+              detalle: sanearDetalleErrorGroq(errorIntento),
+            })
+          );
+          if (i < cadenaModelos.length - 1) {
+            continue;
+          }
+          throw errorIntento;
+        }
+        if (esModeloCompoundGroq(modeloActual) && (statusIntento === 400 || statusIntento === 404)) {
+          if (huboRateLimitPrevio) {
+            errorIntento.status = 429;
+          }
+          throw errorIntento;
+        }
+        throw errorIntento;
       }
     }
 
@@ -499,5 +538,6 @@ module.exports = {
   MODELOS_ACTIVOS_DEFECTO,
   MODELOS_DEPRECADOS_GROQ,
   MODELO_RESPALDO_BUSQUEDA_429,
+  MODELO_RESPALDO_BUSQUEDA_TERCIARIO_429,
   MAX_REINTENTO_429_MS,
 };

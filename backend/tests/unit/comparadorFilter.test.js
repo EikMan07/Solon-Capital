@@ -20,8 +20,12 @@ const {
   extraerPerfilProducto,
   productoTieneCodigoModelo,
   esUrlProductoParametricaOpaca,
+  esRedirectorGoogleGenerico,
+  extraerPrecioRichSnippetSerper,
   decodificarUrlBuscador,
+  buscarConSerperCostaRica,
   buscarEnWebDirectaCostaRica,
+  TIMEOUT_SERPER_MS,
   mapearConConcurrencia,
   segmentarHostnameComercioCr,
   resolverNombreComercioLimpio,
@@ -2507,7 +2511,7 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
     });
     expect(respDoble429).toEqual({
       ok: false,
-      modelo: 'openai/gpt-oss-20b',
+      modelo: 'groq/compound-mini',
       motivo: 'GROQ_RATE_LIMIT',
       status: 429,
       datos: { resultados: [] },
@@ -3341,5 +3345,341 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
     });
     expect(resFifoUltimoVigente.desde_cache_reciente).toBe(true);
     expect(resFifoUltimoVigente.resultados).toHaveLength(1);
+  });
+
+  test('env.js valida SERPER_API_KEY y TAVILY_API_KEY como opcionales sin exigirlos en local o pruebas', () => {
+    const { validarEntorno } = require('../../src/config/env');
+    const baseEnv = { ...process.env };
+    delete baseEnv.SERPER_API_KEY;
+    delete baseEnv.TAVILY_API_KEY;
+
+    const sinLlaves = validarEntorno(baseEnv);
+    expect(sinLlaves.SERPER_API_KEY).toBe('');
+    expect(sinLlaves.TAVILY_API_KEY).toBe('');
+
+    const conLlaves = validarEntorno({
+      ...baseEnv,
+      SERPER_API_KEY: '  serper-clave-demo  ',
+      TAVILY_API_KEY: '  tvly-clave-demo  ',
+    });
+    expect(conLlaves.SERPER_API_KEY).toBe('serper-clave-demo');
+    expect(conLlaves.TAVILY_API_KEY).toBe('tvly-clave-demo');
+    // Restaura singleton cachedEnv para evitar efectos laterales con el entorno activo
+    validarEntorno(process.env);
+  });
+
+  test('Serper Google Search CR (gl=cr, hl=es): 2 consultas paralelas, rich snippets, WAF 403 CR, rechazo SPA opaco y 0 llamadas a Groq', async () => {
+    expect(TIMEOUT_SERPER_MS).toBe(4500);
+    expect(esRedirectorGoogleGenerico('https://www.google.com/url?q=https://extremetechcr.com')).toBe(true);
+    expect(esRedirectorGoogleGenerico('https://shopping.google.com/product/123')).toBe(true);
+    expect(esRedirectorGoogleGenerico('https://extremetechcr.com/producto/gta-6')).toBe(false);
+    expect(esRedirectorGoogleGenerico('no-url')).toBe(false);
+
+    expect(extraerPrecioRichSnippetSerper({ price: 43000, currency: 'CRC' })).toEqual({
+      precio: 43000,
+      moneda: 'CRC',
+    });
+    expect(extraerPrecioRichSnippetSerper({ price: 69.99, currency: 'USD' })).toEqual({
+      precio: 69.99,
+      moneda: 'USD',
+    });
+    expect(extraerPrecioRichSnippetSerper({ price: '44,900', currency: 'CRC' })).toEqual({
+      precio: 44900,
+      moneda: 'CRC',
+    });
+    expect(extraerPrecioRichSnippetSerper({ price: '79.99', currency: 'USD' })).toEqual({
+      precio: 79.99,
+      moneda: 'USD',
+    });
+    expect(
+      extraerPrecioRichSnippetSerper({
+        priceRange: '₡42,500 - ₡49,000',
+        snippet: 'Desde 12 cuotas de ₡4,200 mensual',
+      })
+    ).toEqual({ precio: 42500, moneda: 'CRC' });
+
+    const callsSerper = [];
+    const mockFetchSerper = jest.fn(async (url, opts) => {
+      callsSerper.push({ url, opts });
+      if (url === 'https://google.serper.dev/search') {
+        const body = JSON.parse(opts.body);
+        if (body.q.includes('GTA 6')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              organic: [
+                {
+                  link: 'https://www.tiendavertigo.com/product?referenceCode=GTA6-PS5',
+                  title: 'GTA 6 PS5',
+                  snippet: 'Costa Rica ₡45,000',
+                },
+                {
+                  link: 'https://extremetechcr.com/tienda/grand-theft-auto-vi-ps5',
+                  title: 'Grand Theft Auto VI PS5',
+                  snippet: 'Disponible en Costa Rica Contado ₡44,900',
+                },
+                {
+                  link: 'https://www.amazon.com/dp/B099999999',
+                  title: 'Grand Theft Auto VI PS5',
+                  snippet: '$69.99',
+                },
+                {
+                  link: 'https://www.ign.com/games/grand-theft-auto-6',
+                  title: 'GTA 6 Preview',
+                  snippet: 'Release news',
+                },
+              ],
+              shopping: [
+                {
+                  link: 'https://www.google.com/shopping/product/12345',
+                  title: 'Redirect Google',
+                  price: '₡41,000',
+                },
+                {
+                  link: 'https://intekcr.com/product/grand-theft-auto-vi-ps5/',
+                  title: 'Grand Theft Auto VI PS5',
+                  price: 42400,
+                  currency: 'CRC',
+                },
+              ],
+            }),
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            organic: [
+              {
+                link: 'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/',
+                title: 'Grand Theft Auto VI PS5 - Haven Costa Rica',
+                priceRange: '₡43,000',
+                snippet: 'Preventa Costa Rica ₡43,000 entrega GAM',
+              },
+              {
+                link: 'https://extremetechcr.com/collections/juegos-ps5',
+                title: 'Catalogo juegos PS5',
+                snippet: '₡44,900',
+              },
+            ],
+          }),
+        };
+      }
+      // DuckDuckGo nunca debe ser llamado cuando SERPER_API_KEY esta configurado
+      if (String(url).includes('duckduckgo.com')) {
+        throw new Error('NO_DEBE_LLAMAR_DDG');
+      }
+      return { ok: false, status: 404, body: { cancel: jest.fn() } };
+    });
+
+    const resSerperDirecto = await buscarConSerperCostaRica(
+      ['Grand Theft Auto VI precio Costa Rica', 'GTA 6 comprar Costa Rica'],
+      { apiKey: 'serper-test-key', fetchImpl: mockFetchSerper }
+    );
+    expect(callsSerper).toHaveLength(2);
+    callsSerper.forEach(({ url, opts }) => {
+      expect(url).toBe('https://google.serper.dev/search');
+      expect(opts.method).toBe('POST');
+      expect(opts.headers['X-API-KEY']).toBe('serper-test-key');
+      const parsedBody = JSON.parse(opts.body);
+      expect(parsedBody.gl).toBe('cr');
+      expect(parsedBody.hl).toBe('es');
+      expect(parsedBody.num).toBe(10);
+    });
+    const urlsDirectas = resSerperDirecto.map((c) => c.url_fuente);
+    expect(urlsDirectas).toContain('https://extremetechcr.com/tienda/grand-theft-auto-vi-ps5');
+    expect(urlsDirectas).toContain('https://intekcr.com/product/grand-theft-auto-vi-ps5/');
+    expect(urlsDirectas).toContain('https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/');
+    expect(urlsDirectas.some((u) => u.includes('amazon.com') || u.includes('ign.com') || u.includes('google.com'))).toBe(
+      false
+    );
+    expect(urlsDirectas.some((u) => u.includes('/collections/'))).toBe(false);
+
+    // Flujo completo compararPreciosComercios usando Serper via buscarEnWebDirectaCostaRica:
+    // - Acepta WAF 403 en videojuegoshaven.com (slug valido + precio CR snippet)
+    // - Rechaza WAF 403 en tiendavertigo.com/product?referenceCode=... (URL opaca)
+    // - Verifica HTML JSON-LD en extremetechcr.com e intekcr.com -> 3 comercios -> 0 llamadas a Groq
+    const origFetch = global.fetch;
+    const origSerperKey = process.env.SERPER_API_KEY;
+    const spyInfo = jest.spyOn(console, 'info').mockImplementation(() => {});
+    const spyGroq = jest.fn();
+
+    try {
+      process.env.SERPER_API_KEY = 'serper-live-mock-key';
+      global.fetch = jest.fn(async (url, opts) => {
+        if (url === 'https://google.serper.dev/search') {
+          return mockFetchSerper(url, opts);
+        }
+        if (String(url).includes('duckduckgo.com')) {
+          throw new Error('NO_DEBE_LLAMAR_DDG');
+        }
+        if (String(url).includes('videojuegoshaven.com')) {
+          return { ok: false, status: 403, body: { cancel: jest.fn() } };
+        }
+        if (String(url).includes('tiendavertigo.com')) {
+          return { ok: false, status: 403, body: { cancel: jest.fn() } };
+        }
+        if (String(url).includes('intekcr.com')) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              '<html><head><script type="application/ld+json">{"@type":"Product","name":"Grand Theft Auto VI PS5","offers":{"@type":"Offer","price":42400,"priceCurrency":"CRC","availability":"https://schema.org/InStock"}}</script></head><body><h1>Grand Theft Auto VI PS5</h1></body></html>',
+          };
+        }
+        if (String(url).includes('extremetechcr.com')) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              '<html><head><title>Grand Theft Auto VI PS5 | ExtremeTech CR</title></head><body><h1>Grand Theft Auto VI PS5</h1><span>Contado ₡44,900</span></body></html>',
+          };
+        }
+        return { ok: false, status: 404, body: { cancel: jest.fn() } };
+      });
+
+      const resIntegradoSerper = await compararPreciosComercios({
+        usuarioId: 1,
+        nombreProducto: 'Grand Theft Auto VI',
+        precioContado: 50000,
+        moneda: 'CRC',
+        buscarWebDirectaImpl: buscarEnWebDirectaCostaRica,
+        verificarUrlImpl: (url, opciones) =>
+          verificarUrlEnVivo(url, {
+            ...opciones,
+            lookupImpl: async () => [{ address: '172.67.150.10', family: 4 }],
+          }),
+        modelos: {
+          ejecutarAgenteBusqueda: spyGroq,
+          CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
+        },
+      });
+
+      expect(spyGroq).not.toHaveBeenCalled();
+      expect(resIntegradoSerper.fuente).toBe('busqueda_web');
+      expect(resIntegradoSerper.degradado).toBe(false);
+      expect(resIntegradoSerper.resultados).toHaveLength(3);
+      expect(resIntegradoSerper.resultados.map((r) => r.comercio_nombre)).toEqual([
+        'Intek CR',
+        'Haven Costa Rica',
+        'ExtremeTech CR',
+      ]);
+      expect(resIntegradoSerper.resultados.some((r) => r.url_fuente.includes('tiendavertigo.com'))).toBe(false);
+
+      const logComparador = JSON.parse(spyInfo.mock.calls.find(([t]) => t === '[ComparadorCR]')[1]);
+      expect(logComparador.capa1Proveedor).toBe('serper');
+      expect(logComparador.capa2Ejecutada).toBe(false);
+    } finally {
+      global.fetch = origFetch;
+      spyInfo.mockRestore();
+      if (origSerperKey === undefined) delete process.env.SERPER_API_KEY;
+      else process.env.SERPER_API_KEY = origSerperKey;
+    }
+  });
+
+  test('groqClient.ejecutarAgenteBusqueda aplica failover 120b -> 20b -> groq/compound-mini sin exponer claves ni PII y maneja 404 controlado', async () => {
+    const spyWarn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const spyBit = jest.spyOn(BitacoraAgenteIa, 'create').mockResolvedValue({});
+
+    const err429ConPiiYKey = Object.assign(new Error('HTTP Error'), {
+      status: 429,
+      headers: {
+        get: (name) =>
+          name === 'x-ratelimit-remaining-tokens' ? '120' : name === 'retry-after' ? '14' : null,
+      },
+      error: {
+        error: {
+          message:
+            'Rate limit reached for key gsk_supersecreto123456 on account persona@solon.test please retry after 14s with detailed quota metrics exceeded'.repeat(
+              2
+            ),
+        },
+      },
+    });
+
+    const mockChatFailover3 = jest
+      .fn()
+      .mockRejectedValueOnce(err429ConPiiYKey)
+      .mockRejectedValueOnce(err429ConPiiYKey)
+      .mockResolvedValueOnce({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                resultados: [
+                  {
+                    comercio_nombre: 'Haven Costa Rica',
+                    producto_encontrado: 'Grand Theft Auto VI PS5',
+                    precio_contado: 43000,
+                    moneda: 'CRC',
+                    url_fuente: 'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/',
+                  },
+                ],
+              }),
+              executed_tools: [
+                { url: 'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/' },
+              ],
+            },
+          },
+        ],
+        usage: { prompt_tokens: 90, completion_tokens: 40 },
+      });
+
+    const resCompound = await groqClient.ejecutarAgenteBusqueda({
+      usuarioId: 1,
+      codigoAgente: 'AGENTE_3_COMPARADOR',
+      modelo: 'openai/gpt-oss-120b',
+      systemPrompt: 'Devuelve JSON',
+      datosEntrada: { nombre_producto: 'Grand Theft Auto VI' },
+      schemaSalida: require('../../src/services/ia/comparadorComerciosAgent').schemaComparacionWeb,
+      clienteGroq: { chat: { completions: { create: mockChatFailover3 } } },
+    });
+
+    expect(mockChatFailover3).toHaveBeenCalledTimes(3);
+    expect(mockChatFailover3.mock.calls[0][0].model).toBe('openai/gpt-oss-120b');
+    expect(mockChatFailover3.mock.calls[1][0].model).toBe('openai/gpt-oss-20b');
+    expect(mockChatFailover3.mock.calls[2][0].model).toBe('groq/compound-mini');
+    expect(mockChatFailover3.mock.calls[2][0].tools).toBeUndefined();
+    expect(mockChatFailover3.mock.calls[2][0].response_format).toBeUndefined();
+    expect(resCompound.ok).toBe(true);
+    expect(resCompound.modelo).toBe('groq/compound-mini');
+    expect(resCompound.executedTools).toHaveLength(1);
+
+    const warn429Calls = spyWarn.mock.calls.filter(([tag]) => tag === '[GroqBusqueda:429]');
+    expect(warn429Calls.length).toBe(2);
+    const payloadWarn = JSON.parse(warn429Calls[0][1]);
+    expect(payloadWarn.retryAfter).toBe('14');
+    expect(payloadWarn.remainingTokens).toBe('120');
+    expect(payloadWarn.detalle.length).toBeLessThanOrEqual(160);
+    expect(payloadWarn.detalle).not.toMatch(/gsk_supersecreto|persona@solon\.test/);
+
+    // Si groq/compound-mini retorna 404 despues de 429 previos, retorna fallo controlado sin excepcion
+    const err404 = Object.assign(new Error('Model not found'), { status: 404 });
+    const mock429Luego404 = jest
+      .fn()
+      .mockRejectedValueOnce(err429ConPiiYKey)
+      .mockRejectedValueOnce(err429ConPiiYKey)
+      .mockRejectedValueOnce(err404);
+    const res404Controlado = await groqClient.ejecutarAgenteBusqueda({
+      usuarioId: 1,
+      codigoAgente: 'AGENTE_3_COMPARADOR',
+      modelo: 'openai/gpt-oss-120b',
+      systemPrompt: 'Devuelve JSON',
+      datosEntrada: { nombre_producto: 'Grand Theft Auto VI' },
+      schemaSalida: require('../../src/services/ia/comparadorComerciosAgent').schemaComparacionWeb,
+      clienteGroq: { chat: { completions: { create: mock429Luego404 } } },
+    });
+    expect(res404Controlado).toEqual({
+      ok: false,
+      modelo: 'groq/compound-mini',
+      motivo: 'GROQ_RATE_LIMIT',
+      status: 429,
+      datos: { resultados: [] },
+      executedTools: [],
+    });
+
+    spyWarn.mockRestore();
+    spyBit.mockRestore();
   });
 });
