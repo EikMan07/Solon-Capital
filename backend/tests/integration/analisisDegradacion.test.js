@@ -388,6 +388,138 @@ describeDb('Integracion Analisis, Degradacion BCCR/Hacienda/Groq y RAG 2 pasos +
       expect(resReemplazo.body.comparaciones[0].url_fuente).toBe(
         'https://www.unimart.com/products/refri-samsung-rt38d'
       );
+
+      // 6. Ordenamiento multimoneda (CRC/USD) por precio equivalente real BCCR dentro de cada nivel
+      spyComparador.mockResolvedValueOnce({
+        resultados: [
+          {
+            comercio_nombre: 'Tienda D USD Alta',
+            producto_encontrado: 'Refrigeradora Samsung RT38D 14 pies',
+            precio_contado: 99.99,
+            moneda: 'USD',
+            url_fuente: 'https://www.tiendad.cr/products/refri-d',
+            origen: 'busqueda_web',
+            dato_por_validar: false,
+            nivel_coincidencia: 'modelo_exacto',
+            motivo_clasificacion: 'Coincidencia directa de serie de modelo',
+          },
+          {
+            comercio_nombre: 'Tienda C CRC Media',
+            producto_encontrado: 'Refrigeradora Samsung RT38D 14 pies',
+            precio_contado: 43000,
+            moneda: 'CRC',
+            url_fuente: 'https://www.tiendac.cr/products/refri-c',
+            origen: 'busqueda_web',
+            dato_por_validar: false,
+            nivel_coincidencia: 'modelo_exacto',
+            motivo_clasificacion: 'Coincidencia directa de serie de modelo',
+          },
+          {
+            comercio_nombre: 'Tienda Similar Barata',
+            producto_encontrado: 'Refrigeradora Samsung 14 pies Similar',
+            precio_contado: 20,
+            moneda: 'USD',
+            url_fuente: 'https://www.tiendasimilar.cr/products/refri-sim',
+            origen: 'busqueda_web',
+            dato_por_validar: false,
+            nivel_coincidencia: 'similar',
+            motivo_clasificacion: 'Misma marca y capacidad',
+          },
+          {
+            comercio_nombre: 'Tienda B CRC Baja',
+            producto_encontrado: 'Refrigeradora Samsung RT38D 14 pies',
+            precio_contado: 42500,
+            moneda: 'CRC',
+            url_fuente: 'https://www.tiendab.cr/products/refri-b',
+            origen: 'busqueda_web',
+            dato_por_validar: false,
+            nivel_coincidencia: 'modelo_exacto',
+            motivo_clasificacion: 'Coincidencia directa de serie de modelo',
+          },
+          {
+            comercio_nombre: 'Tienda A USD Baja',
+            producto_encontrado: 'Refrigeradora Samsung RT38D 14 pies',
+            precio_contado: 42,
+            moneda: 'USD',
+            url_fuente: 'https://www.tiendaa.cr/products/refri-a',
+            origen: 'busqueda_web',
+            dato_por_validar: false,
+            nivel_coincidencia: 'modelo_exacto',
+            motivo_clasificacion: 'Coincidencia directa de serie de modelo',
+          },
+        ],
+        fuente: 'busqueda_web',
+        degradado: false,
+        desde_cache_reciente: false,
+        total_verificados: 5,
+        enlaces_descartados: 0,
+        resumen_coincidencia: {
+          exactos: 4,
+          similares: 1,
+          descartados_categoria: 0,
+          descartados_enlace: 0,
+          tiene_codigo_modelo: true,
+        },
+        busqueda_profunda: true,
+      });
+
+      const ordenEsperado = [
+        'Tienda A USD Baja',
+        'Tienda B CRC Baja',
+        'Tienda C CRC Media',
+        'Tienda D USD Alta',
+        'Tienda Similar Barata',
+      ];
+
+      const resPostMultimoneda = await request(app)
+        .post(`/api/analisis/${analisisId}/comparar-precios`)
+        .set('Cookie', [`sid=${jwtUser}`])
+        .set('X-CSRF-Token', csrfUser)
+        .send({});
+      expect(resPostMultimoneda.status).toBe(200);
+      expect(resPostMultimoneda.body.comparaciones.map((c) => c.comercio_nombre)).toEqual(ordenEsperado);
+      const exactosPost = resPostMultimoneda.body.comparaciones.filter(
+        (c) => c.nivel_coincidencia === 'modelo_exacto'
+      );
+      expect(exactosPost[0].ahorro_vs_contado).toBeGreaterThan(exactosPost[1].ahorro_vs_contado);
+      expect(exactosPost[1].ahorro_vs_contado).toBeGreaterThan(exactosPost[2].ahorro_vs_contado);
+      expect(exactosPost[2].ahorro_vs_contado).toBeGreaterThan(exactosPost[3].ahorro_vs_contado);
+
+      const resGetMultimoneda = await request(app)
+        .get(`/api/analisis/${analisisId}`)
+        .set('Cookie', [`sid=${jwtUser}`]);
+      expect(resGetMultimoneda.status).toBe(200);
+      expect(resGetMultimoneda.body.analisis.comparaciones.map((c) => c.comercio_nombre)).toEqual(
+        ordenEsperado
+      );
+
+      // Tambien conserva el orden multimoneda equivalente cuando se preserva el lote anterior
+      spyComparador.mockResolvedValueOnce({
+        resultados: [],
+        fuente: 'sin_resultados',
+        degradado: true,
+        desde_cache_reciente: false,
+        total_verificados: 0,
+        enlaces_descartados: 0,
+        resumen_coincidencia: {
+          exactos: 0,
+          similares: 0,
+          descartados_categoria: 0,
+          descartados_enlace: 0,
+          tiene_codigo_modelo: true,
+        },
+        busqueda_profunda: true,
+      });
+      const resConservadoMultimoneda = await request(app)
+        .post(`/api/analisis/${analisisId}/comparar-precios`)
+        .set('Cookie', [`sid=${jwtUser}`])
+        .set('X-CSRF-Token', csrfUser)
+        .send({});
+      expect(resConservadoMultimoneda.status).toBe(200);
+      expect(resConservadoMultimoneda.body.conservado_anterior).toBe(true);
+      expect(resConservadoMultimoneda.body.comparaciones.map((c) => c.comercio_nombre)).toEqual(
+        ordenEsperado
+      );
     } finally {
       spyComparador.mockRestore();
     }

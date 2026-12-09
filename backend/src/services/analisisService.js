@@ -84,29 +84,31 @@ function calcularProyeccionEscalonadaAnalisis(analisis) {
   };
 }
 
+function calcularPrecioEquivalenteAnalisis(plano, analisis, tipoCambio = null) {
+  const precioComp = Number(plano?.precio_contado);
+  if (!Number.isFinite(precioComp)) return null;
+  const monedaAnalisis = analisis?.moneda || plano?.moneda;
+  if (plano?.moneda === monedaAnalisis) {
+    return precioComp;
+  }
+  if (!tipoCambio) return null;
+  try {
+    return motorFinancieroService.convertirMoneda(
+      precioComp,
+      plano.moneda,
+      monedaAnalisis,
+      tipoCambio
+    );
+  } catch {
+    return null;
+  }
+}
+
 function serializarComparacion(comp, analisis, tipoCambio = null) {
   if (!comp) return null;
   const plano = typeof comp.toJSON === 'function' ? comp.toJSON() : { ...comp };
   const precioComp = Number(plano.precio_contado);
-  const monedaAnalisis = analisis?.moneda || plano.moneda;
-
-  let precioEquivalente = null;
-  if (Number.isFinite(precioComp)) {
-    if (plano.moneda === monedaAnalisis) {
-      precioEquivalente = precioComp;
-    } else if (tipoCambio) {
-      try {
-        precioEquivalente = motorFinancieroService.convertirMoneda(
-          precioComp,
-          plano.moneda,
-          monedaAnalisis,
-          tipoCambio
-        );
-      } catch {
-        precioEquivalente = null;
-      }
-    }
-  }
+  const precioEquivalente = calcularPrecioEquivalenteAnalisis(plano, analisis, tipoCambio);
 
   const precioContadoAnalisis = Number(analisis?.precio_contado);
   const costoTotalRealAnalisis = Number(analisis?.costo_total_real);
@@ -126,6 +128,30 @@ function serializarComparacion(comp, analisis, tipoCambio = null) {
     ahorro_vs_contado: ahorroVsContado,
     ahorro_vs_credito_total: ahorroVsCreditoTotal,
   };
+}
+
+function ordenarYSerializarComparaciones(comparaciones, analisis, tipoCambio = null) {
+  const entradas = (Array.isArray(comparaciones) ? comparaciones : [])
+    .filter(Boolean)
+    .map((comp) => {
+      const serializada = serializarComparacion(comp, analisis, tipoCambio);
+      const precioEquivalente = calcularPrecioEquivalenteAnalisis(serializada, analisis, tipoCambio);
+      return { serializada, precioEquivalente };
+    });
+
+  entradas.sort((a, b) => {
+    const pesoA = a.serializada.nivel_coincidencia === 'modelo_exacto' ? 0 : 1;
+    const pesoB = b.serializada.nivel_coincidencia === 'modelo_exacto' ? 0 : 1;
+    if (pesoA !== pesoB) return pesoA - pesoB;
+
+    const eqA = Number.isFinite(a.precioEquivalente) ? a.precioEquivalente : Number.POSITIVE_INFINITY;
+    const eqB = Number.isFinite(b.precioEquivalente) ? b.precioEquivalente : Number.POSITIVE_INFINITY;
+    if (eqA !== eqB) return eqA - eqB;
+
+    return Number(a.serializada.precio_contado) - Number(b.serializada.precio_contado);
+  });
+
+  return entradas.map((entrada) => entrada.serializada);
 }
 
 function serializarSimulacion(sim) {
@@ -177,13 +203,7 @@ function serializarAnalisisConProyeccion(analisis, monedaPerfil = null) {
   delete salida.usuario;
 
   if (Array.isArray(plano.comparaciones)) {
-    const ordenadas = [...plano.comparaciones].sort((a, b) => {
-      const pesoA = a.nivel_coincidencia === 'modelo_exacto' ? 0 : 1;
-      const pesoB = b.nivel_coincidencia === 'modelo_exacto' ? 0 : 1;
-      if (pesoA !== pesoB) return pesoA - pesoB;
-      return Number(a.precio_contado) - Number(b.precio_contado);
-    });
-    salida.comparaciones = ordenadas.map((c) => serializarComparacion(c, plano, tipoCambio));
+    salida.comparaciones = ordenarYSerializarComparaciones(plano.comparaciones, plano, tipoCambio);
   }
 
   if (Array.isArray(plano.simulaciones)) {
@@ -731,8 +751,10 @@ async function compararPreciosAnalisis(usuario, analisisId) {
   const tieneCodigoModelo = comparadorComerciosAgent.productoTieneCodigoModelo(analisis.nombre_producto);
 
   if (filasValidas.length === 0 && comparacionesPrevias.length > 0) {
-    const comparacionesSerializadas = comparacionesPrevias.map((c) =>
-      serializarComparacion(c, analisis, tipoCambio)
+    const comparacionesSerializadas = ordenarYSerializarComparaciones(
+      comparacionesPrevias,
+      analisis,
+      tipoCambio
     );
     const tieneWebPrevia = comparacionesPrevias.some((c) => c.origen === 'busqueda_web');
     const tieneCatalogoPrevio = comparacionesPrevias.some((c) => c.origen === 'catalogo_sql');
@@ -796,7 +818,7 @@ async function compararPreciosAnalisis(usuario, analisisId) {
     );
   });
 
-  const comparacionesSerializadas = persistidas.map((c) => serializarComparacion(c, analisis, tipoCambio));
+  const comparacionesSerializadas = ordenarYSerializarComparaciones(persistidas, analisis, tipoCambio);
   const resumenCoincidencia = comparacion.resumen_coincidencia
     ? {
         ...comparacion.resumen_coincidencia,
