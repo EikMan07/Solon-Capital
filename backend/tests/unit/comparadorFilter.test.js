@@ -25,6 +25,7 @@ const {
   mapearConConcurrencia,
   segmentarHostnameComercioCr,
   resolverNombreComercioLimpio,
+  convertirPrecioACrc,
   tiempoRestanteMs,
   CONCURRENCIA_VERIFICACION,
   PRESUPUESTO_TOTAL_BUSQUEDA_MS,
@@ -2498,6 +2499,7 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
     });
     expect(respDoble429).toEqual({
       ok: false,
+      modelo: 'openai/gpt-oss-20b',
       motivo: 'GROQ_RATE_LIMIT',
       status: 429,
       datos: { resultados: [] },
@@ -2942,9 +2944,13 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
     expect(telemetriaCall).toBeTruthy();
     const telemetriaObj = JSON.parse(telemetriaCall[1]);
     expect(telemetriaObj.capa1Candidatos).toBe(0);
+    expect(telemetriaObj.capa1Motivo).toBe('sin_candidatos');
     expect(telemetriaObj.capa2Ejecutada).toBe(true);
+    expect(telemetriaObj.capa2Status).toBe(200);
+    expect(telemetriaObj.capa2Motivo).toBe('ok');
     expect(telemetriaObj.capa2Verificados).toBe(2);
     expect(telemetriaObj.totalVerificados).toBe(2);
+    expect(Array.isArray(telemetriaObj.muestraDescartes)).toBe(true);
     expect(String(telemetriaCall[1])).not.toMatch(/gsk_|@/);
 
     // Si Capa 1 ya verifico >= 1 comercio y queda < 3000 ms de presupuesto, omite Capa 2 preservando Capa 1
@@ -2975,5 +2981,173 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
     expect(spyGroqOmitido).not.toHaveBeenCalled();
     expect(resPreservaCapa1.resultados).toHaveLength(1);
     spyInfo.mockRestore();
+  });
+
+  test('regresion null < number en deduplicacion/ordenamiento, USD $42 vs ₡50,000, recuperacion Capa 2 y cero catch silenciosos', async () => {
+    // 1. Causa raiz exacta: candidatos rescatados con precio_contado: null no deben sobrescribir ni desplazar tiendas con precio real
+    const listaMezclada = [
+      { comercio_nombre: 'Haven Rescate', url_fuente: 'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/', precio_contado: null, moneda: 'CRC', origen: 'busqueda_web' },
+      { comercio_nombre: 'Relleno 1', url_fuente: 'https://uno.cr/p/gta-vi', precio_contado: null, moneda: 'CRC', origen: 'busqueda_web' },
+      { comercio_nombre: 'Relleno 2', url_fuente: 'https://dos.cr/p/gta-vi', precio_contado: null, moneda: 'CRC', origen: 'busqueda_web' },
+      { comercio_nombre: 'Relleno 3', url_fuente: 'https://tres.cr/p/gta-vi', precio_contado: null, moneda: 'CRC', origen: 'busqueda_web' },
+      { comercio_nombre: 'Relleno 4', url_fuente: 'https://cuatro.cr/p/gta-vi', precio_contado: null, moneda: 'CRC', origen: 'busqueda_web' },
+      { comercio_nombre: 'Relleno 5', url_fuente: 'https://cinco.cr/p/gta-vi', precio_contado: null, moneda: 'CRC', origen: 'busqueda_web' },
+      { comercio_nombre: 'Relleno 6', url_fuente: 'https://seis.cr/p/gta-vi', precio_contado: null, moneda: 'CRC', origen: 'busqueda_web' },
+      { comercio_nombre: 'Relleno 7', url_fuente: 'https://siete.cr/p/gta-vi', precio_contado: null, moneda: 'CRC', origen: 'busqueda_web' },
+      { comercio_nombre: 'Costa Rica Juegos Digitales', url_fuente: 'https://costaricajuegosdigitales.com/producto/gta-vi-ps5', precio_contado: 42, moneda: 'USD', nivel_coincidencia: 'modelo_exacto', origen: 'busqueda_web' },
+      { comercio_nombre: 'Videojuegos Haven', url_fuente: 'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/', precio_contado: 43000, moneda: 'CRC', nivel_coincidencia: 'modelo_exacto', origen: 'busqueda_web' },
+      { comercio_nombre: 'Videojuegos Outlet', url_fuente: 'https://videojuegosoutlet.com/products/gta-vi', precio_contado: 45900, moneda: 'CRC', nivel_coincidencia: 'modelo_exacto', origen: 'busqueda_web' },
+    ];
+    const ordenadaSinDesplazar = deduplicarPorComercioYUrl(listaMezclada);
+    expect(ordenadaSinDesplazar.slice(0, 3).map((x) => x.precio_contado)).toEqual([42, 43000, 45900]);
+    const havenDeduplicado = ordenadaSinDesplazar.find((x) => x.url_fuente.includes('videojuegoshaven.com'));
+    expect(havenDeduplicado.precio_contado).toBe(43000);
+
+    // 2. Conversion USD -> CRC con respaldo 510 y guardia de proporcion para US$42 vs ₡50,000 (~₡21,420)
+    expect(convertirPrecioACrc(42, 'usd', null)).toBe(21420);
+    expect(convertirPrecioACrc(-5, 'USD')).toBeNull();
+    const perfilGta = extraerPerfilProducto('Grand Theft Auto VI');
+    const evalUsd42 = evaluarCoincidenciaProducto(
+      perfilGta,
+      {
+        comercio_nombre: 'Costa Rica Juegos Digitales',
+        producto_encontrado: 'Grand Theft Auto VI PS5',
+        precio_contado: 42,
+        moneda: 'USD',
+        url_fuente: 'https://costaricajuegosdigitales.com/producto/grand-theft-auto-vi-ps5/',
+        origen: 'busqueda_web',
+      },
+      'Grand Theft Auto VI PS5 - Costa Rica Juegos Digitales',
+      { precioObjetivoCrc: 50000, tipoCambioVenta: null, evidenciaHtmlExtraida: true }
+    );
+    expect(evalUsd42).toEqual({
+      aceptado: true,
+      nivel_coincidencia: 'modelo_exacto',
+      motivo_clasificacion: 'Mismo producto identificado',
+    });
+
+    // 3. Seguridad de tipos en resolverNombreComercioLimpio + logs en fetchBuscadorConTimeout / sin_herramienta_busqueda
+    expect(resolverNombreComercioLimpio(null)).toBe('Comercio CR');
+    expect(resolverNombreComercioLimpio({ ogSiteName: 123, urlFinal: null })).toBe('Comercio CR');
+
+    const spyWarn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const spyInfo = jest.spyOn(console, 'info').mockImplementation(() => {});
+    const spyBit = jest.spyOn(BitacoraAgenteIa, 'create').mockResolvedValue({});
+
+    // groqClient avisa cuando GPT-OSS no ejecuta browser_search ni retorna resultados
+    const resSinTool = await groqClient.ejecutarAgenteBusqueda({
+      usuarioId: 1,
+      codigoAgente: 'AGENTE_3_COMPARADOR',
+      modelo: 'openai/gpt-oss-20b',
+      systemPrompt: 'Devuelve JSON',
+      datosEntrada: { nombre_producto: 'Grand Theft Auto VI' },
+      schemaSalida: require('../../src/services/ia/comparadorComerciosAgent').schemaComparacionWeb,
+      clienteGroq: {
+        chat: {
+          completions: {
+            create: jest.fn().mockResolvedValue({
+              choices: [{ message: { content: '{"resultados":[]}', executed_tools: [] } }],
+              usage: { prompt_tokens: 10, completion_tokens: 5 },
+            }),
+          },
+        },
+      },
+    });
+    expect(resSinTool).toEqual({
+      ok: true,
+      modelo: 'openai/gpt-oss-20b',
+      status: 200,
+      datos: { resultados: [] },
+      executedTools: [],
+    });
+    expect(spyWarn.mock.calls.some(([t, m]) => t === '[GroqClient]' && m.includes('sin_herramienta_busqueda'))).toBe(true);
+
+    // Recuperacion secuencial cuando estrategia[0] devuelve executedTools vacio y estrategia[1] aporta tiendas verificadas
+    const mockGroqRecuperacion = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        modelo: 'openai/gpt-oss-20b',
+        status: 200,
+        datos: { resultados: [] },
+        executedTools: [],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        modelo: 'openai/gpt-oss-120b',
+        status: 200,
+        datos: {
+          resultados: [
+            {
+              comercio_nombre: 'Haven Costa Rica',
+              producto_encontrado: 'Grand Theft Auto VI PS5',
+              precio_contado: 43000,
+              moneda: 'CRC',
+              url_fuente: 'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/',
+            },
+          ],
+        },
+        executedTools: [{ url: 'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/' }],
+      });
+
+    const resRecuperado = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'Grand Theft Auto VI',
+      precioContado: 50000,
+      moneda: 'CRC',
+      buscarWebDirectaImpl: async () => [],
+      verificarUrlImpl: async (url) => ({
+        valida: true,
+        status: 200,
+        urlFinal: url,
+        tituloHtml: 'Grand Theft Auto VI PS5 - Haven Costa Rica',
+        ogSiteName: 'Haven Costa Rica',
+        precioHtml: 43000,
+        monedaHtml: 'CRC',
+        disponibilidadOkHtml: true,
+        evidenciaHtmlExtraida: true,
+      }),
+      modelos: {
+        ejecutarAgenteBusqueda: mockGroqRecuperacion,
+        CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    expect(mockGroqRecuperacion).toHaveBeenCalledTimes(2);
+    expect(resRecuperado.fuente).toBe('busqueda_web');
+    expect(resRecuperado.resultados[0].comercio_nombre).toBe('Haven Costa Rica');
+    const telRecup = JSON.parse(spyInfo.mock.calls.find(([t]) => t === '[ComparadorCR]')[1]);
+    expect(telRecup.capa2Motivo).toBe('ok_recuperacion');
+    expect(telRecup.capa2Modelo).toBe('openai/gpt-oss-120b');
+
+    // Cobertura adicional: empate de precios y recuperacion Capa 2 que responde ok: false
+    const empates = deduplicarPorComercioYUrl([
+      { comercio_nombre: 'A', url_fuente: 'https://a.cr/1', precio_contado: 45000, moneda: 'CRC', nivel_coincidencia: 'similar' },
+      { comercio_nombre: 'Dup', url_fuente: 'https://dup.cr/1', precio_contado: 42000, moneda: 'CRC', nivel_coincidencia: 'similar' },
+      { comercio_nombre: 'Dup Exacto', url_fuente: 'https://dup.cr/1', precio_contado: 46000, moneda: 'CRC', nivel_coincidencia: 'modelo_exacto' },
+      { comercio_nombre: 'Dup Peor', url_fuente: 'https://dup.cr/2', precio_contado: 49000, moneda: 'CRC', nivel_coincidencia: 'similar' },
+      { comercio_nombre: 'Dup Dominio Exacto', url_fuente: 'https://dup.cr/3', precio_contado: 48000, moneda: 'CRC', nivel_coincidencia: 'modelo_exacto' },
+      { comercio_nombre: 'B', url_fuente: 'https://b.cr/1', precio_contado: 45000, moneda: 'CRC', nivel_coincidencia: 'modelo_exacto' },
+      { comercio_nombre: 'B2', url_fuente: 'https://b.cr/2', precio_contado: 45000, moneda: 'CRC', nivel_coincidencia: 'modelo_exacto' },
+    ]);
+    expect(empates.map((x) => x.comercio_nombre)).toEqual(['B', 'Dup Exacto', 'A']);
+
+    const mockRecup429 = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: true, modelo: 'openai/gpt-oss-20b', status: 200, datos: { resultados: [] }, executedTools: [] })
+      .mockResolvedValueOnce({ ok: false, modelo: 'openai/gpt-oss-20b', status: 429, motivo: 'GROQ_RATE_LIMIT', datos: { resultados: [] }, executedTools: [] });
+    const resRecupFalla = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'Grand Theft Auto VI',
+      buscarWebDirectaImpl: async () => [],
+      modelos: {
+        ejecutarAgenteBusqueda: mockRecup429,
+        CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    expect(resRecupFalla.fuente).toBe('sin_resultados');
+
+    spyWarn.mockRestore();
+    spyInfo.mockRestore();
+    spyBit.mockRestore();
   });
 });

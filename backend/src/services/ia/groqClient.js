@@ -337,7 +337,7 @@ function construirPayloadBusqueda(modelo, { systemPromptJson, mensajeUsuario, ma
 
   if (esModeloRazonamientoGptOss(modelo)) {
     payload.tools = [{ type: 'browser_search' }];
-    payload.reasoning_effort = 'low';
+    payload.reasoning_effort = modelo === MODELO_RESPALDO_BUSQUEDA_429 ? 'medium' : 'low';
     payload.max_completion_tokens = Math.max(maxTokens * 3, 2400);
   } else {
     payload.max_tokens = Math.max(maxTokens, 1000);
@@ -369,7 +369,7 @@ async function ejecutarAgenteBusqueda({
   const systemPromptJson = /json/i.test(String(systemPrompt || ''))
     ? systemPrompt
     : `${systemPrompt}\nResponde exclusivamente en formato JSON valido.`;
-  const mensajeUsuario = `Busca unicamente en tiendas reales de Costa Rica y responde en formato JSON estricto.\n${envolverDatosNoConfiables(datosEnmascarados)}`;
+  const mensajeUsuario = `OBLIGATORIO: ejecuta primero la herramienta browser_search en tiendas reales de Costa Rica y luego responde en formato JSON estricto.\n${envolverDatosNoConfiables(datosEnmascarados)}`;
 
   const payloadPrincipal = construirPayloadBusqueda(modeloPrincipal, {
     systemPromptJson,
@@ -420,6 +420,22 @@ async function ejecutarAgenteBusqueda({
     const validado = schemaSalida.parse(jsonCrudo);
     const usage = completion?.usage || {};
 
+    if (
+      esModeloRazonamientoGptOss(modeloEfectivo) &&
+      executedTools.length === 0 &&
+      (!validado?.resultados || validado.resultados.length === 0)
+    ) {
+      console.warn(
+        '[GroqClient]',
+        JSON.stringify({
+          codigoAgente: String(codigoAgente || 'desconocido'),
+          modelo: modeloEfectivo,
+          status: 200,
+          motivo: 'sin_herramienta_busqueda',
+        })
+      );
+    }
+
     await registrarBitacoraIa({
       usuarioId,
       codigoAgente,
@@ -433,6 +449,8 @@ async function ejecutarAgenteBusqueda({
 
     return {
       ok: true,
+      modelo: modeloEfectivo,
+      status: 200,
       datos: validado,
       executedTools,
     };
@@ -459,6 +477,7 @@ async function ejecutarAgenteBusqueda({
 
     return {
       ok: false,
+      modelo: modeloEfectivo,
       motivo: status === 429 ? 'GROQ_RATE_LIMIT' : 'GROQ_SEARCH_ERROR',
       status,
       datos: { resultados: [] },
