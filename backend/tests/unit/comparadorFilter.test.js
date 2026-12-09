@@ -5,29 +5,36 @@ const {
   esUrlPublicaHttpsValida,
   esUrlPublicaSegura,
   esDominioConocidoCr,
+  esDominioNoComercialOExtranjero,
   esComercioDigitalCostaRica,
   normalizarTextoComparacion,
   normalizarUrlCanonica,
+  normalizarUrlComparacion,
   detectarSoft404,
   esUrlListadoGenerico,
   detectarHtmlListadoGenerico,
   extraerTituloHtml,
+  limpiarTituloProductoPrincipal,
   detectarCategoriaProducto,
   esAccesorioORepuesto,
   extraerPerfilProducto,
   productoTieneCodigoModelo,
   esUrlProductoParametricaOpaca,
   extraerMetadatosHtml,
+  extraerPrecioDeTexto,
   verificarEvidenciaRealEnPagina,
   construirEstrategiasBusqueda,
   evaluarCoincidenciaProducto,
   verificarUrlEnVivo,
+  extraerEntradasDeExecutedTools,
   extraerUrlsDeExecutedTools,
+  extraerCandidatosRescateDeExecutedTools,
   filtrarResultadosVerificados,
   deduplicarPorComercioYUrl,
   esRegistroCatalogoDesactualizado,
   compararPreciosComercios,
 } = require('../../src/services/ia/comparadorComerciosAgent');
+const groqClient = require('../../src/services/ia/groqClient');
 const {
   formatearResumenEstructurado,
   limpiarElementoLista,
@@ -373,7 +380,7 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
     });
 
     expect(mockBusquedaMulti).toHaveBeenCalledTimes(4);
-    expect(mockBusquedaMulti.mock.calls[0][0].temperature).toBe(0);
+    expect(mockBusquedaMulti.mock.calls[0][0].temperature).toBe(0.1);
     expect(resConsolidado.busqueda_profunda).toBe(true);
     expect(resConsolidado.fuente).toBe('busqueda_web_y_catalogo');
     expect(resConsolidado.degradado).toBe(false);
@@ -1236,14 +1243,15 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
     const perfilGuitarra = extraerPerfilProducto('Guitarra acustica Yamaha C40');
     expect(perfilGuitarra.categoria).toBe('instrumento_musical');
 
-    // Estrategias abiertas para todo el comercio digital CR (sin listas cerradas)
+    // Estrategias abiertas de amplio espectro para todo el comercio CR (.com, .cr, .co.cr sin site:.cr restrictivo)
     const estrategiasGaming = construirEstrategiasBusqueda(perfilGta, 'Grand Theft Auto VI');
     expect(estrategiasGaming).toHaveLength(3);
     expect(estrategiasGaming[0].comercios_sugeridos).toContain('Costa Rica');
     expect(estrategiasGaming[0].comercios_sugeridos).not.toContain('Coqui Games');
-    expect(estrategiasGaming[0].consulta_guia).toContain('precio Costa Rica');
-    expect(estrategiasGaming[1].consulta_guia).toContain('site:.cr OR site:.co.cr');
-    expect(estrategiasGaming[2].consulta_guia).toContain('GTA 6');
+    expect(estrategiasGaming[0].consulta_guia).toContain('precio colones Costa Rica');
+    expect(estrategiasGaming[0].consulta_guia).not.toContain('site:.cr');
+    expect(estrategiasGaming[1].consulta_guia).toContain('GTA 6 precio Costa Rica');
+    expect(estrategiasGaming[2].consulta_guia).toContain('comprar en Costa Rica');
     const estrategiasHerramienta = construirEstrategiasBusqueda(perfilTaladro);
     expect(estrategiasHerramienta[0].comercios_sugeridos).not.toContain('Gollo');
     expect(estrategiasHerramienta[0].consulta_guia).toContain('colones');
@@ -1505,7 +1513,7 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
       extraerPerfilProducto('Smart TV LG 55'),
       'Smart TV LG 55'
     );
-    expect(estSmartTv[2].consulta_guia).toContain('pantalla LG 55');
+    expect(estSmartTv[1].consulta_guia).toContain('pantalla LG 55');
 
     // 4. esComercioDigitalCostaRica: .cr, .co.cr, conocidos CR, .com con senales CR vs desconocidos/invalidos
     expect(esComercioDigitalCostaRica('')).toBe(false);
@@ -1532,6 +1540,7 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
       lookupImpl: dnsPublico,
       permitirWaf403: true,
       desdeExecutedTools: true,
+      tieneSenalCostaRica: true,
     });
     expect(resWafExecuted.valida).toBe(true);
     expect(resWafExecuted.motivo).toBe('waf_comercio_cr');
@@ -1624,6 +1633,7 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
         lookupImpl: dnsPublico,
         permitirWaf403: true,
         desdeExecutedTools: true,
+        tieneSenalCostaRica: true,
         perfilObjetivo: perfilGta,
       }
     );
@@ -1647,6 +1657,7 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
         lookupImpl: dnsPublico,
         permitirWaf403: true,
         desdeExecutedTools: true,
+        tieneSenalCostaRica: true,
         perfilObjetivo: perfilGta,
       }
     );
@@ -1817,5 +1828,440 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
       tiene_codigo_modelo: false,
     });
     expect(verificarEvidenciaRealEnPagina(null, {})).toBe(false);
+  });
+
+  test('reingenieria multi-tienda CR: .com WAF 403/429, aislamiento de widgets, bloqueo extranjeros, interseccion normalizada y rescate/failover 429', async () => {
+    const dnsPublico = jest.fn().mockResolvedValue([{ address: '104.21.10.2', family: 4 }]);
+    const perfilGta = extraerPerfilProducto('Grand Theft Auto VI');
+
+    // 1. Tienda Haven WooCommerce HTTP 200 con metaDescription mencionando "Consolas, Accesorios" -> ACEPTADO y modelo_exacto
+    const htmlHavenWoo = `
+      <html>
+        <head>
+          <title>Grand Theft Auto VI PS5 - Haven Costa Rica</title>
+          <meta property="og:title" content="Grand Theft Auto VI PS5 - Haven Costa Rica" />
+          <meta property="og:type" content="product" />
+          <meta property="product:price:amount" content="43000" />
+          <meta property="product:price:currency" content="CRC" />
+          <meta name="description" content="Compra videojuegos, Consolas, Accesorios y controles en Haven Costa Rica." />
+        </head>
+        <body><h1>Grand Theft Auto VI PS5</h1><span class="woocommerce-Price-amount">₡43,000</span></body>
+      </html>
+    `;
+    const checkHaven = await verificarUrlEnVivo(
+      'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/',
+      {
+        fetchImpl: jest.fn().mockResolvedValue({ status: 200, text: async () => htmlHavenWoo }),
+        lookupImpl: dnsPublico,
+        perfilObjetivo: perfilGta,
+      }
+    );
+    expect(checkHaven.valida).toBe(true);
+    expect(checkHaven.precioHtml).toBe(43000);
+    expect(checkHaven.monedaHtml).toBe('CRC');
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilGta,
+        {
+          comercio_nombre: 'Videojuegos Haven',
+          producto_encontrado: 'Grand Theft Auto VI PS5',
+          precio_contado: 43000,
+          moneda: 'CRC',
+          url_fuente: checkHaven.urlFinal,
+          origen: 'busqueda_web',
+        },
+        checkHaven.tituloHtml,
+        {
+          precioObjetivoCrc: 50000,
+          ogTitle: checkHaven.ogTitle,
+          h1Texto: checkHaven.h1Texto,
+          metaDescription: checkHaven.metaDescription,
+          textoVisibleHtml: checkHaven.textoVisibleHtml,
+          evidenciaHtmlExtraida: true,
+        }
+      )
+    ).toEqual({
+      aceptado: true,
+      nivel_coincidencia: 'modelo_exacto',
+      motivo_clasificacion: 'Mismo producto identificado',
+    });
+
+    // Haven en WAF 403 desde executed_tools con moneda CRC -> ACEPTADO
+    const fetch403 = jest.fn().mockResolvedValue({ status: 403, body: { cancel: jest.fn() } });
+    expect(
+      (
+        await verificarUrlEnVivo('https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/', {
+          fetchImpl: fetch403,
+          lookupImpl: dnsPublico,
+          permitirWaf403: true,
+          desdeExecutedTools: true,
+          tieneSenalCostaRica: true,
+          perfilObjetivo: perfilGta,
+        })
+      ).valida
+    ).toBe(true);
+
+    // 2. Vicortech Shopify HTTP 200 con "Comprados juntos: Headset, Control" en body y WAF 429 CRC -> ACEPTADO y modelo_exacto
+    const htmlVicortech = `
+      <html>
+        <head>
+          <title>Videojuego Grand Theft Auto VI GTA 6 para PlayStation 5 | Tienda Vicortech</title>
+          <meta property="og:title" content="Videojuego Grand Theft Auto VI GTA 6 para PlayStation 5" />
+          <script type="application/ld+json">{"@type":"Product","offers":{"price":"48600","priceCurrency":"CRC"}}</script>
+        </head>
+        <body>
+          <h1>Videojuego Grand Theft Auto VI GTA 6 para PlayStation 5</h1>
+          <aside>Comprados juntos: Headset Gamer, Control PS5 DualSense, Consolas</aside>
+        </body>
+      </html>
+    `;
+    const checkVicortech = await verificarUrlEnVivo(
+      'https://tiendavicortech.com/products/videojuego-grand-theft-auto-vi-gta-6-para-playstation-5',
+      {
+        fetchImpl: jest.fn().mockResolvedValue({ status: 200, text: async () => htmlVicortech }),
+        lookupImpl: dnsPublico,
+        perfilObjetivo: perfilGta,
+      }
+    );
+    expect(checkVicortech.valida).toBe(true);
+    expect(checkVicortech.precioHtml).toBe(48600);
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilGta,
+        {
+          comercio_nombre: 'Tienda Vicortech',
+          producto_encontrado: 'Videojuego Grand Theft Auto VI GTA 6 para PlayStation 5',
+          precio_contado: 48600,
+          moneda: 'CRC',
+          url_fuente: checkVicortech.urlFinal,
+          origen: 'busqueda_web',
+        },
+        checkVicortech.tituloHtml,
+        {
+          precioObjetivoCrc: 50000,
+          ogTitle: checkVicortech.ogTitle,
+          h1Texto: checkVicortech.h1Texto,
+          metaDescription: checkVicortech.metaDescription,
+          textoVisibleHtml: checkVicortech.textoVisibleHtml,
+          evidenciaHtmlExtraida: true,
+        }
+      ).nivel_coincidencia
+    ).toBe('modelo_exacto');
+
+    const fetch429 = jest.fn().mockResolvedValue({ status: 429, body: { cancel: jest.fn() } });
+    expect(
+      (
+        await verificarUrlEnVivo(
+          'https://tiendavicortech.com/products/videojuego-grand-theft-auto-vi-gta-6-para-playstation-5',
+          {
+            fetchImpl: fetch429,
+            lookupImpl: dnsPublico,
+            permitirWaf403: true,
+            desdeExecutedTools: true,
+            tieneSenalCostaRica: true,
+            perfilObjetivo: perfilGta,
+          }
+        )
+      ).valida
+    ).toBe(true);
+
+    // 3. Vertigo SPA vacio (200 y WAF 403) + Control PS5 (accesorio) + Amazon/IGN -> RECHAZADOS
+    const checkVertigoSpa = await verificarUrlEnVivo(
+      'https://www.tiendavertigo.com/product?referenceCode=710425676314',
+      {
+        fetchImpl: jest.fn().mockResolvedValue({
+          status: 200,
+          text: async () => '<html><head><title>Vertigo</title></head><body><div id="root"></div></body></html>',
+        }),
+        lookupImpl: dnsPublico,
+        perfilObjetivo: perfilGta,
+      }
+    );
+    expect(checkVertigoSpa.valida).toBe(false);
+
+    const checkVertigoWaf = await verificarUrlEnVivo(
+      'https://www.tiendavertigo.com/product?referenceCode=710425676314',
+      {
+        fetchImpl: fetch403,
+        lookupImpl: dnsPublico,
+        permitirWaf403: true,
+        desdeExecutedTools: true,
+        tieneSenalCostaRica: true,
+        perfilObjetivo: perfilGta,
+      }
+    );
+    expect(checkVertigoWaf.valida).toBe(false);
+
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilGta,
+        {
+          comercio_nombre: 'Haven',
+          producto_encontrado: 'Control PS5 Grand Theft Auto VI',
+          precio_contado: 45000,
+          moneda: 'CRC',
+          url_fuente: 'https://videojuegoshaven.com/producto/control-ps5-grand-theft-auto-vi/',
+        },
+        ''
+      )
+    ).toEqual({
+      aceptado: false,
+      nivel_coincidencia: null,
+      motivo_clasificacion: 'accesorio_o_repuesto',
+    });
+
+    expect(esDominioNoComercialOExtranjero('https://www.amazon.com/dp/B0EXAMPLE')).toBe(true);
+    expect(esDominioNoComercialOExtranjero('https://www.ign.com/games/grand-theft-auto-vi')).toBe(true);
+    expect(esDominioNoComercialOExtranjero('https://www.walmart.co.cr/tv')).toBe(false);
+    expect((await verificarUrlEnVivo('https://www.amazon.com/dp/B0EXAMPLE', { lookupImpl: dnsPublico })).motivo).toBe(
+      'dominio_no_comercial_o_extranjero'
+    );
+    expect(
+      evaluarCoincidenciaProducto(perfilGta, {
+        producto_encontrado: 'Grand Theft Auto VI',
+        url_fuente: 'https://www.ign.com/games/grand-theft-auto-vi',
+      }).motivo_clasificacion
+    ).toBe('dominio_no_comercial_o_extranjero');
+
+    // 4. Interseccion normalizada (www., barra final y srsltid) + rescate desde executed_tools + extraccion de precio
+    expect(
+      normalizarUrlComparacion('https://www.tiendavicortech.com/products/gta-6/?srsltid=abc&utm_source=x#top')
+    ).toBe('https://tiendavicortech.com/products/gta-6');
+    expect(normalizarUrlComparacion('no-es-url')).toBe('');
+
+    const executedSample = [
+      {
+        search_results: {
+          results: [
+            {
+              title: 'Grand Theft Auto VI PS5 | Tienda Vicortech',
+              url: 'https://www.tiendavicortech.com/products/videojuego-grand-theft-auto-vi-gta-6-para-playstation-5/?srsltid=XYZ',
+              content: 'Preventa Costa Rica precio ₡48 600 envio todo el pais',
+            },
+            {
+              title: 'Metro Exodus PS5 | Soporte Consolas',
+              url: 'https://soporteconsolascr.com/products/metro-exodus-playstation-5-copia',
+              content: 'Precio ₡25,000',
+            },
+            {
+              title: 'Amazon',
+              url: 'https://www.amazon.com/dp/B0EXAMPLE',
+              content: '$69.99',
+            },
+          ],
+        },
+      },
+    ];
+    const filtradosNorm = filtrarResultadosVerificados(
+      [
+        {
+          comercio_nombre: 'Tienda Vicortech',
+          producto_encontrado: 'Grand Theft Auto VI PS5',
+          precio_contado: 48600,
+          moneda: 'CRC',
+          url_fuente: 'https://tiendavicortech.com/products/videojuego-grand-theft-auto-vi-gta-6-para-playstation-5',
+        },
+        {
+          comercio_nombre: 'Amazon',
+          producto_encontrado: 'GTA VI',
+          precio_contado: 70,
+          moneda: 'USD',
+          url_fuente: 'https://www.amazon.com/dp/B0EXAMPLE',
+        },
+      ],
+      extraerUrlsDeExecutedTools(executedSample),
+      5
+    );
+    expect(filtradosNorm).toHaveLength(1);
+    expect(filtradosNorm[0].comercio_nombre).toBe('Tienda Vicortech');
+
+    const rescatados = extraerCandidatosRescateDeExecutedTools(executedSample, perfilGta, []);
+    expect(rescatados).toHaveLength(1);
+    expect(rescatados[0].precio_contado).toBe(48600);
+    expect(rescatados[0].comercio_nombre).toBe('Tienda Vicortech');
+    expect(extraerPrecioDeTexto('29.900 colones en Costa Rica')).toEqual({ precio: 29900, moneda: 'CRC' });
+    expect(extraerPrecioDeTexto('₡43500,50')).toEqual({ precio: 43500.5, moneda: 'CRC' });
+    expect(extraerPrecioDeTexto('US$ 69.99')).toEqual({ precio: 69.99, moneda: 'USD' });
+    expect(limpiarTituloProductoPrincipal('Grand Theft Auto VI PS5 - Haven Costa Rica')).toBe(
+      'Grand Theft Auto VI PS5'
+    );
+    expect(
+      extraerMetadatosHtml('<div class="woocommerce-price-amount">₡15,000</div>').tieneEsquemaProducto
+    ).toBe(true);
+    expect(
+      verificarEvidenciaRealEnPagina(extraerPerfilProducto('Refrigeradora Samsung'), {
+        urlFinal: 'https://www.gollo.com/refrigeradora-samsung',
+        tituloHtml: 'Refrigeradora Samsung',
+      })
+    ).toBe(true);
+    expect(
+      (
+        await verificarUrlEnVivo('https://www.unimart.com/products/samsung-rt38dg6224s9ap', {
+          fetchImpl: fetch403,
+          lookupImpl: dnsPublico,
+          permitirWaf403: true,
+          desdeExecutedTools: true,
+          perfilObjetivo: extraerPerfilProducto('Refrigeradora Samsung RT38DG6224S9AP'),
+        })
+      ).valida
+    ).toBe(true);
+
+    // Rescate sin precio en snippet -> obtiene precio real desde HTML y descarta si HTML no trae precio
+    const mockRescateSinSnippet = jest
+      .fn()
+      .mockResolvedValueOnce({
+        datos: { resultados: [] },
+        executedTools: [
+          {
+            url: 'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/',
+            search_results: {
+              results: [
+                {
+                  title: 'Grand Theft Auto VI PS5',
+                  url: 'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/',
+                  content: 'Disponible para reserva en Costa Rica',
+                },
+                {
+                  title: 'Grand Theft Auto VI Digital',
+                  url: 'https://tiendasinprecio.co.cr/producto/grand-theft-auto-vi-ps5/',
+                  content: 'Costa Rica',
+                },
+              ],
+            },
+          },
+        ],
+      })
+      .mockResolvedValue({ datos: { resultados: [] }, executedTools: [] });
+
+    const resConRescateHtml = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'Grand Theft Auto VI',
+      precioContado: 50000,
+      moneda: 'CRC',
+      verificarUrlImpl: jest.fn(async (url) => ({
+        valida: true,
+        status: 200,
+        urlFinal: url,
+        motivo: 'ok',
+        tituloHtml: url.includes('haven')
+          ? 'Grand Theft Auto VI PS5 - Haven Costa Rica'
+          : 'Grand Theft Auto VI PS5',
+        ogTitle: 'Grand Theft Auto VI PS5',
+        precioHtml: url.includes('haven') ? 43000 : null,
+        monedaHtml: url.includes('haven') ? 'CRC' : null,
+        evidenciaHtmlExtraida: true,
+      })),
+      modelos: {
+        ejecutarAgenteBusqueda: mockRescateSinSnippet,
+        CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    expect(resConRescateHtml.resultados).toHaveLength(1);
+    expect(resConRescateHtml.resultados[0].comercio_nombre).toBe('Videojuegoshaven');
+    expect(resConRescateHtml.resultados[0].precio_contado).toBe(43000);
+
+    // 6. Bloquea paginas de categoria/archivo (/consolas/playstation-5/, "Categoría:") y tiendas USD extranjeras sin senal CR
+    expect(esUrlListadoGenerico('https://videojuegosomega.com/consolas/playstation-5/')).toBe(true);
+    expect(esUrlListadoGenerico('https://intekcr.com/product/consola-sony-ps5-slim-digital-core-825gb/')).toBe(false);
+    expect(detectarHtmlListadoGenerico('<html><head><title>Categoría: PlayStation 5</title></head><body></body></html>')).toBe(true);
+    expect(detectarHtmlListadoGenerico('<html><body class="archive tax-product_cat"><h1>Consolas</h1></body></html>')).toBe(true);
+
+    const mockFiltroPrecision = jest
+      .fn()
+      .mockResolvedValueOnce({
+        datos: {
+          resultados: [
+            {
+              comercio_nombre: 'Game Brothers Store',
+              producto_encontrado: 'Grand Theft Auto VI',
+              precio_contado: 79.99,
+              moneda: 'USD',
+              url_fuente: 'https://www.gamebrothersstore.com/producto/grand-theft-auto-vi/',
+            },
+            {
+              comercio_nombre: 'Omega',
+              producto_encontrado: 'Categoría: Grand Theft Auto VI',
+              precio_contado: 45000,
+              moneda: 'CRC',
+              url_fuente: 'https://videojuegosomega.com/productos/gta-6-ps5/',
+            },
+          ],
+        },
+        executedTools: [
+          {
+            url: 'https://www.gamebrothersstore.com/producto/grand-theft-auto-vi/',
+          },
+          {
+            url: 'https://videojuegosomega.com/productos/gta-6-ps5/',
+          },
+        ],
+      })
+      .mockResolvedValue({ datos: { resultados: [] }, executedTools: [] });
+
+    const resSinExtranjeraNiCat = await compararPreciosComercios({
+      usuarioId: 1,
+      nombreProducto: 'Grand Theft Auto VI',
+      precioContado: 50000,
+      moneda: 'CRC',
+      verificarUrlImpl: jest.fn(async (url) => ({
+        valida: true,
+        status: 200,
+        urlFinal: url,
+        motivo: 'ok',
+        tituloHtml: 'Grand Theft Auto VI - Game Brothers Store',
+        ogTitle: 'Grand Theft Auto VI',
+        textoVisibleHtml: 'US$ 79.99 add to cart shipping',
+        evidenciaHtmlExtraida: true,
+      })),
+      modelos: {
+        ejecutarAgenteBusqueda: mockFiltroPrecision,
+        CatalogoPrecioReferencial: { findAll: jest.fn().mockResolvedValue([]) },
+      },
+    });
+    expect(resSinExtranjeraNiCat.resultados).toEqual([]);
+    expect(resSinExtranjeraNiCat.enlaces_descartados).toBe(2);
+
+    // 5. Failover automatico de groqClient ante 429 hacia openai/gpt-oss-20b
+    const err429 = Object.assign(new Error('Rate limit reached TPD'), { status: 429 });
+    const mockChatCompletions = jest
+      .fn()
+      .mockRejectedValueOnce(err429)
+      .mockResolvedValueOnce({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                resultados: [
+                  {
+                    comercio_nombre: 'Haven',
+                    producto_encontrado: 'Grand Theft Auto VI PS5',
+                    precio_contado: 43000,
+                    moneda: 'CRC',
+                    url_fuente: 'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/',
+                  },
+                ],
+              }),
+              executed_tools: [{ url: 'https://videojuegoshaven.com/producto/grand-theft-auto-vi-ps5-preventa/' }],
+            },
+          },
+        ],
+        usage: { prompt_tokens: 100, completion_tokens: 50 },
+      });
+
+    const spyBit = jest.spyOn(BitacoraAgenteIa, 'create').mockResolvedValue({});
+    const respFailover = await groqClient.ejecutarAgenteBusqueda({
+      usuarioId: 1,
+      codigoAgente: 'AGENTE_3_COMPARADOR',
+      modelo: 'openai/gpt-oss-120b',
+      systemPrompt: 'Devuelve JSON',
+      datosEntrada: { nombre_producto: 'Grand Theft Auto VI' },
+      schemaSalida: require('../../src/services/ia/comparadorComerciosAgent').schemaComparacionWeb,
+      temperature: 0.1,
+      clienteGroq: { chat: { completions: { create: mockChatCompletions } } },
+    });
+    expect(mockChatCompletions).toHaveBeenCalledTimes(2);
+    expect(mockChatCompletions.mock.calls[1][0].model).toBe('openai/gpt-oss-20b');
+    expect(respFailover.datos.resultados).toHaveLength(1);
+    spyBit.mockRestore();
   });
 });

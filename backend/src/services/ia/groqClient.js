@@ -7,6 +7,7 @@ const { enmascararPii, enmascararObjetoPii } = require('../../utils/piiMasker');
 const { ExternalServiceError, ValidationError } = require('../../utils/errors');
 
 const MAX_REINTENTO_429_MS = 1500;
+const MODELO_RESPALDO_BUSQUEDA_429 = 'openai/gpt-oss-20b';
 let clienteGroqSingleton = null;
 
 const MODELOS_ACTIVOS_DEFECTO = Object.freeze({
@@ -311,6 +312,28 @@ async function ejecutarAgenteVision({
   }
 }
 
+function construirPayloadBusqueda(modelo, { systemPromptJson, mensajeUsuario, maxTokens, temperature }) {
+  const payload = {
+    model: modelo,
+    temperature: Number.isFinite(Number(temperature)) ? Number(temperature) : 0.1,
+    messages: [
+      { role: 'system', content: systemPromptJson },
+      { role: 'user', content: mensajeUsuario },
+    ],
+  };
+
+  if (esModeloRazonamientoGptOss(modelo)) {
+    payload.tools = [{ type: 'browser_search' }];
+    payload.reasoning_effort = 'low';
+    payload.max_completion_tokens = Math.max(maxTokens * 3, 2400);
+  } else {
+    payload.max_tokens = Math.max(maxTokens, 1000);
+    payload.response_format = { type: 'json_object' };
+  }
+
+  return payload;
+}
+
 async function ejecutarAgenteBusqueda({
   usuarioId = null,
   codigoAgente,
@@ -321,11 +344,13 @@ async function ejecutarAgenteBusqueda({
   maxTokens = 900,
   temperature = 0.1,
   nombreUsuario,
+  clienteGroq = null,
 }) {
   const env = getEnv();
-  const modeloFinal = resolverModeloGroqActivo(modelo || env.GROQ_MODEL_SEARCH, 'busqueda');
+  const modeloPrincipal = resolverModeloGroqActivo(modelo || env.GROQ_MODEL_SEARCH, 'busqueda');
+  let modeloEfectivo = modeloPrincipal;
   const inicioMs = Date.now();
-  const cliente = obtenerClienteGroq();
+  const cliente = clienteGroq || obtenerClienteGroq();
 
   const datosEnmascarados = enmascararObjetoPii(datosEntrada, { nombreUsuario });
   const systemPromptJson = /json/i.test(String(systemPrompt || ''))
@@ -333,28 +358,37 @@ async function ejecutarAgenteBusqueda({
     : `${systemPrompt}\nResponde exclusivamente en formato JSON valido.`;
   const mensajeUsuario = `Busca unicamente en tiendas reales de Costa Rica y responde en formato JSON estricto.\n${envolverDatosNoConfiables(datosEnmascarados)}`;
 
-  const payloadBusqueda = {
-    model: modeloFinal,
-    temperature: Number.isFinite(Number(temperature)) ? Number(temperature) : 0.1,
-    messages: [
-      { role: 'system', content: systemPromptJson },
-      { role: 'user', content: mensajeUsuario },
-    ],
-  };
-
-  if (esModeloRazonamientoGptOss(modeloFinal)) {
-    payloadBusqueda.tools = [{ type: 'browser_search' }];
-    payloadBusqueda.reasoning_effort = 'low';
-    payloadBusqueda.max_completion_tokens = Math.max(maxTokens * 3, 2400);
-  } else {
-    payloadBusqueda.max_tokens = Math.max(maxTokens, 1000);
-    payloadBusqueda.response_format = { type: 'json_object' };
-  }
+  const payloadPrincipal = construirPayloadBusqueda(modeloPrincipal, {
+    systemPromptJson,
+    mensajeUsuario,
+    maxTokens,
+    temperature,
+  });
 
   try {
-    const completion = await invocarConReintento429(() =>
-      cliente.chat.completions.create(payloadBusqueda)
-    );
+    let completion;
+    try {
+      completion = await cliente.chat.completions.create(payloadPrincipal);
+    } catch (errorInicial) {
+      const statusInicial = errorInicial?.status ?? errorInicial?.statusCode;
+      if (statusInicial === 429 && modeloPrincipal !== MODELO_RESPALDO_BUSQUEDA_429) {
+        modeloEfectivo = MODELO_RESPALDO_BUSQUEDA_429;
+        const payloadRespaldo = construirPayloadBusqueda(MODELO_RESPALDO_BUSQUEDA_429, {
+          systemPromptJson,
+          mensajeUsuario,
+          maxTokens,
+          temperature,
+        });
+        completion = await invocarConReintento429(() =>
+          cliente.chat.completions.create(payloadRespaldo)
+        );
+      } else if (statusInicial === 429) {
+        await esperar(MAX_REINTENTO_429_MS);
+        completion = await cliente.chat.completions.create(payloadPrincipal);
+      } else {
+        throw errorInicial;
+      }
+    }
 
     const mensajeRespuesta = completion?.choices?.[0]?.message || {};
     const contenido = mensajeRespuesta.content || '';
@@ -368,7 +402,7 @@ async function ejecutarAgenteBusqueda({
     await registrarBitacoraIa({
       usuarioId,
       codigoAgente,
-      modeloGroq: modeloFinal,
+      modeloGroq: modeloEfectivo,
       latenciaMs: Date.now() - inicioMs,
       tokensEntrada: usage.prompt_tokens || 0,
       tokensSalida: usage.completion_tokens || 0,
@@ -388,7 +422,7 @@ async function ejecutarAgenteBusqueda({
     await registrarBitacoraIa({
       usuarioId,
       codigoAgente,
-      modeloGroq: modeloFinal,
+      modeloGroq: modeloEfectivo,
       latenciaMs: Date.now() - inicioMs,
       estado,
       resumenSinPii: `Fallo controlado (${estado}: ${detalleSinPii}) en busqueda ${codigoAgente}`,
@@ -414,5 +448,6 @@ module.exports = {
   registrarBitacoraIa,
   MODELOS_ACTIVOS_DEFECTO,
   MODELOS_DEPRECADOS_GROQ,
+  MODELO_RESPALDO_BUSQUEDA_429,
   MAX_REINTENTO_429_MS,
 };
