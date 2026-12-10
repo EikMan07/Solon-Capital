@@ -45,6 +45,12 @@ const {
   detectarDisciplinaArtesMarciales,
   detectarProductoAgotado,
   esAccesorioArtesMarciales,
+  esAccesorioVehiculo,
+  esFichaVehiculoIndividualCr,
+  inferirMarcaVehiculoCr,
+  detectarModeloVehiculoCr,
+  parsearNumeroPrecio,
+  extraerPrecioContextualVehiculo,
   ordenarComparacionesPorPrecioEquivalente,
   extraerPrecioContadoSinCuotas,
   extraerDatosProductoDesdeHtml,
@@ -4457,5 +4463,270 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
     const ultimoLogComp = logsComparador[logsComparador.length - 1];
     expect(ultimoLogComp.muestraDescartes.join(' ')).toContain('producto_agotado');
     expect(ultimoLogComp.muestraDescartes.join(' ')).toContain('moneda_o_pais_no_cr');
+  });
+
+  test('soporte automotriz CR: parsearNumeroPrecio, taxonomia vehiculo, inferencia de marca, extraccion contextual y URLs individuales', async () => {
+    // 1. Parser de miles con punto vs decimales reales
+    expect(parsearNumeroPrecio('$31.690')).toBe(31690);
+    expect(parsearNumeroPrecio('$24.590')).toBe(24590);
+    expect(parsearNumeroPrecio('₡10.600.000')).toBe(10600000);
+    expect(parsearNumeroPrecio('₡4.728')).toBe(4728);
+    expect(parsearNumeroPrecio('$31.690.00')).toBe(31690);
+    expect(parsearNumeroPrecio('DESDE US$ 31.690.')).toBe(31690);
+    expect(parsearNumeroPrecio('$42.00')).toBe(42);
+    expect(parsearNumeroPrecio('$99.99')).toBe(99.99);
+    expect(parsearNumeroPrecio('')).toBeNull();
+    expect(extraerPrecioContadoSinCuotas('DESDE US$ 31.690')).toEqual({ precio: 31690, moneda: 'USD' });
+
+    // 2. Taxonomia automotriz e inferencia de marca
+    const yarisObjetivo = 'YARIS SD HIGH LINE 1.5L CVT';
+    expect(detectarCategoriaProducto(yarisObjetivo)).toBe('vehiculo');
+    expect(inferirMarcaVehiculoCr(yarisObjetivo)).toBe('Toyota');
+    expect(inferirMarcaVehiculoCr('Toyota Hilux 2.4L 4x4')).toBe('Toyota');
+    expect(inferirMarcaVehiculoCr('CR-V Touring AWD')).toBe('Honda');
+    expect(inferirMarcaVehiculoCr('Sportage GT Line')).toBe('Kia');
+    expect(inferirMarcaVehiculoCr('Producto sin marca automotriz')).toBeNull();
+    expect(detectarModeloVehiculoCr(yarisObjetivo)).toBe('yaris');
+
+    const perfilYaris = extraerPerfilProducto(yarisObjetivo);
+    expect(perfilYaris.categoria).toBe('vehiculo');
+    expect(perfilYaris.marca).toBe('toyota');
+    expect(perfilYaris.modeloVehiculo).toBe('yaris');
+
+    const qYaris = expandirConsultasSinonimoCr(perfilYaris, yarisObjetivo);
+    expect(qYaris.consultasRonda1[0]).toContain('Toyota');
+    expect(qYaris.consultasRonda1.some((q) => q.includes('Toyota Yaris') && q.includes('Costa Rica'))).toBe(
+      true
+    );
+    expect(qYaris.consultasRonda1.some((q) => /\bcomprar\b/i.test(q))).toBe(false);
+
+    const qHilux = expandirConsultasSinonimoCr(
+      extraerPerfilProducto('Toyota Hilux 2.4L 4x4'),
+      'Toyota Hilux 2.4L 4x4'
+    );
+    expect(qHilux.consultasRonda1.some((q) => q.includes('Toyota Hilux'))).toBe(true);
+
+    // 3. URLs individuales de agencias/portales vs listados genericos y spa opacas retail
+    expect(esFichaVehiculoIndividualCr('https://crautos.com/autosusados/cardetail.cfm?c=61987559')).toBe(true);
+    expect(esUrlListadoGenerico('https://crautos.com/autosusados/cardetail.cfm?c=61987559')).toBe(false);
+    expect(esUrlProductoParametricaOpaca('https://crautos.com/autosusados/cardetail.cfm?c=61987559')).toBe(
+      false
+    );
+
+    expect(esFichaVehiculoIndividualCr('https://www.toyotacr.com/autos/yaris-sedan')).toBe(true);
+    expect(esUrlListadoGenerico('https://www.toyotacr.com/autos/yaris-sedan')).toBe(false);
+    expect(
+      esUrlListadoGenerico(
+        'https://www.encuentra24.com/costa-rica-es/autos-autos-usados/toyota-yaris-2024/28945123'
+      )
+    ).toBe(false);
+
+    expect(
+      esUrlListadoGenerico('https://www.purdyusados.com/autos/usados?sort=a.year&page=9')
+    ).toBe(true);
+    expect(
+      esUrlListadoGenerico('https://www.encuentra24.com/costa-rica-es/autos-usados/toyota/yaris')
+    ).toBe(true);
+    expect(
+      esUrlProductoParametricaOpaca('https://www.tiendavertigo.com/product?referenceCode=12345')
+    ).toBe(true);
+
+    // 4. Extraccion contextual en HTML estilo toyotacr.com/autos/yaris-sedan (ignora <nav> de Agya $17.900)
+    const htmlToyotaCr = `
+      <html>
+        <head><title>Yaris Sedán | Toyota Costa Rica</title></head>
+        <body>
+          <header>
+            <nav>
+              <a href="/autos/agya">Agya desde $17.900</a>
+              <a href="/autos/raize">Raize desde $24.900</a>
+            </nav>
+          </header>
+          <main>
+            <h1>Toyota Yaris Sedán</h1>
+            <article>
+              <h2>YARIS SD HIGH LINE 1.5L CVT</h2>
+              <p>DESDE $31.690</p>
+              <p>Motor 1.5L transmisión CVT</p>
+            </article>
+          </main>
+          <footer>Toyota Costa Rica · Purdy Motor +506</footer>
+        </body>
+      </html>`;
+    const metaToyota = extraerMetadatosHtml(
+      htmlToyotaCr,
+      'https://www.toyotacr.com/autos/yaris-sedan',
+      '',
+      perfilYaris
+    );
+    expect(metaToyota.precioHtml).toBe(31690);
+    expect(metaToyota.monedaHtml).toBe('USD');
+    expect(metaToyota.fuenteExtraccionHtml).toBe('vehiculo_contextual');
+    expect(metaToyota.coincidenciaContextualVehiculo).toBe(true);
+
+    const evalYarisExacto = evaluarCoincidenciaProducto(
+      perfilYaris,
+      {
+        comercio_nombre: 'Toyota Costa Rica',
+        producto_encontrado: 'Yaris Sedán',
+        precio_contado: metaToyota.precioHtml,
+        moneda: metaToyota.monedaHtml,
+        url_fuente: 'https://www.toyotacr.com/autos/yaris-sedan',
+        origen: 'busqueda_web',
+        coincidencia_contextual_vehiculo: metaToyota.coincidenciaContextualVehiculo,
+      },
+      metaToyota.tituloHtml,
+      {
+        precioObjetivoCrc: 31690 * 510,
+        tipoCambioVenta: 510,
+        h1Texto: metaToyota.h1Texto,
+        textoVisibleHtml: metaToyota.textoVisibleHtml,
+        evidenciaHtmlExtraida: true,
+      }
+    );
+    expect(evalYarisExacto).toMatchObject({ aceptado: true, nivel_coincidencia: 'modelo_exacto' });
+
+    const checkYarisVivo = await verificarUrlEnVivo('https://www.toyotacr.com/autos/yaris-sedan', {
+      fetchImpl: jest.fn(async () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => 'text/html' },
+        text: async () => htmlToyotaCr,
+      })),
+      lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+      perfilObjetivo: perfilYaris,
+    });
+    expect(checkYarisVivo.valida).toBe(true);
+    expect(checkYarisVivo.precioHtml).toBe(31690);
+    expect(checkYarisVivo.monedaHtml).toBe('USD');
+
+    // Similar (Yaris Core usado / Yaris Cross) vs rechazados (Corolla, repuestos)
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilYaris,
+        {
+          comercio_nombre: 'CRAutos',
+          producto_encontrado: 'Toyota Yaris 2023 Core Manual',
+          precio_contado: 10600000,
+          moneda: 'CRC',
+          url_fuente: 'https://crautos.com/autosusados/cardetail.cfm?c=61987559',
+          origen: 'busqueda_web',
+        },
+        'Toyota Yaris 2023 - CRAutos',
+        { precioObjetivoCrc: 31690 * 510, tipoCambioVenta: 510, evidenciaHtmlExtraida: true }
+      )
+    ).toMatchObject({ aceptado: true, nivel_coincidencia: 'similar' });
+
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilYaris,
+        {
+          comercio_nombre: 'Toyota Costa Rica',
+          producto_encontrado: 'Toyota Yaris Cross 2025',
+          precio_contado: 33500,
+          moneda: 'USD',
+          url_fuente: 'https://www.toyotacr.com/autos/yaris-cross',
+          origen: 'busqueda_web',
+        },
+        'Toyota Yaris Cross | Toyota Costa Rica',
+        { precioObjetivoCrc: 31690 * 510, tipoCambioVenta: 510, evidenciaHtmlExtraida: true }
+      )
+    ).toMatchObject({ aceptado: true, nivel_coincidencia: 'similar' });
+
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilYaris,
+        {
+          comercio_nombre: 'Toyota Costa Rica',
+          producto_encontrado: 'Toyota Corolla Sedan CVT 2025',
+          precio_contado: 34900,
+          moneda: 'USD',
+          url_fuente: 'https://www.toyotacr.com/autos/corolla',
+          origen: 'busqueda_web',
+        },
+        'Toyota Corolla Sedan CVT | Toyota Costa Rica',
+        { precioObjetivoCrc: 31690 * 510, tipoCambioVenta: 510, evidenciaHtmlExtraida: true }
+      )
+    ).toMatchObject({ aceptado: false, motivo_clasificacion: 'categoria_cruzada' });
+
+    expect(esAccesorioVehiculo('')).toBe(false);
+    expect(esAccesorioVehiculo('Filtro de aceite Toyota Yaris')).toBe(true);
+    expect(esFichaVehiculoIndividualCr('invalida')).toBe(false);
+    expect(esFichaVehiculoIndividualCr('https://www.toyotacr.com/autos/usados')).toBe(false);
+    expect(esFichaVehiculoIndividualCr('https://www.toyotacr.com/autos/yaris-sedan?page=2')).toBe(false);
+    expect(inferirMarcaVehiculoCr('Toyota RAV4 Hibrida')).toBe('Toyota');
+    expect(detectarModeloVehiculoCr('!@#')).toBeNull();
+    expect(parsearNumeroPrecio('31.690,50')).toBe(31690.5);
+    expect(parsearNumeroPrecio('31,690.00')).toBe(31690);
+    expect(parsearNumeroPrecio('42,50')).toBe(42.5);
+    expect(extraerPrecioContextualVehiculo('', perfilYaris)).toBeNull();
+
+    // CRAutos ficha individual sin modelo en slug + fallback de snippet cuando el HTML usa JS
+    const checkCrAutos = await verificarUrlEnVivo('https://crautos.com/autosusados/cardetail.cfm?c=61987559', {
+      fetchImpl: jest.fn(async () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => 'text/html' },
+        text: async () =>
+          '<html><head><title>CRAutos Costa Rica</title></head><body><div>Toyota Yaris 2023 · Pago inicial $99 · ₡10.600.000</div></body></html>',
+      })),
+      lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+      perfilObjetivo: perfilYaris,
+      snippetTexto: 'Toyota Yaris 2023 US$ 23.043',
+    });
+    expect(checkCrAutos.valida).toBe(true);
+    expect(checkCrAutos.precioHtml).toBe(10600000);
+    expect(checkCrAutos.monedaHtml).toBe('CRC');
+
+    const metaSnippetVehiculo = extraerMetadatosHtml(
+      '<html><head><title>Yaris Sedán | Toyota Costa Rica</title></head><body><div id="root"></div></body></html>',
+      'https://www.toyotacr.com/autos/yaris-sedan',
+      'YARIS SD HIGH LINE 1.5L CVT DESDE $31.690',
+      perfilYaris
+    );
+    expect(metaSnippetVehiculo.precioHtml).toBe(31690);
+    expect(metaSnippetVehiculo.monedaHtml).toBe('USD');
+    expect(metaSnippetVehiculo.fuenteExtraccionHtml).toBe('snippet');
+
+    const metaJsonVehiculo = extraerMetadatosHtml(
+      '<html><head><title>Yaris 2025</title></head><body><script>{"price":"26.390","priceCurrency":"USD"}</script></body></html>',
+      'https://www.autos.cr/carros-nuevos/toyota/yaris/',
+      '',
+      perfilYaris
+    );
+    expect(metaJsonVehiculo.precioHtml).toBe(26390);
+    expect(metaJsonVehiculo.monedaHtml).toBe('USD');
+
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilYaris,
+        {
+          comercio_nombre: 'CRAutos',
+          producto_encontrado: 'Toyota Yaris 2023 Sedan CVT',
+          precio_contado: 23043,
+          moneda: 'USD',
+          url_fuente: 'https://crautos.com/autosusados/cardetail.cfm?c=61987559',
+          origen: 'busqueda_web',
+        },
+        'CRAutos Costa Rica',
+        { precioObjetivoCrc: 31690 * 510, tipoCambioVenta: 510, textoVisibleHtml: 'Toyota Yaris 2023 Sedan CVT', evidenciaHtmlExtraida: true }
+      )
+    ).toMatchObject({ aceptado: true });
+
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilYaris,
+        {
+          comercio_nombre: 'Repuestos CR',
+          producto_encontrado: 'Filtro de aceite Toyota Yaris',
+          precio_contado: 12000,
+          moneda: 'CRC',
+          url_fuente: 'https://repuestoscr.cr/filtro-yaris',
+          origen: 'busqueda_web',
+        },
+        'Filtro de aceite Toyota Yaris',
+        { precioObjetivoCrc: 31690 * 510, tipoCambioVenta: 510, evidenciaHtmlExtraida: true }
+      )
+    ).toMatchObject({ aceptado: false, motivo_clasificacion: 'accesorio_o_repuesto' });
   });
 });

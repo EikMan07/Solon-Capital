@@ -132,6 +132,14 @@ const MAPA_NOMBRES_COMERCIOS_CR = Object.freeze({
   'constructor.cr': 'El Lagar / Constructor CR',
   'novex.cr': 'Novex Costa Rica',
   'pequenomundo.com': 'Pequeño Mundo',
+  'toyotacr.com': 'Toyota Costa Rica',
+  'purdyusados.com': 'Purdy Usados',
+  'crautos.com': 'CRAutos',
+  'encuentra24.com': 'Encuentra24 Costa Rica',
+  'autocosmos.cr': 'Autocosmos Costa Rica',
+  'grupoq.com': 'Grupo Q Costa Rica',
+  'veinsamotors.com': 'Veinsa Motors',
+  'danissa.com': 'Danissa Costa Rica',
 });
 
 const DOMINIOS_NO_COMERCIALES_O_EXTRANJEROS = Object.freeze([
@@ -251,6 +259,14 @@ const DOMINIOS_CONOCIDOS_CR = Object.freeze([
   'intelec.co.cr',
   'extremetechcr.com',
   'mexpress.co.cr',
+  'toyotacr.com',
+  'purdyusados.com',
+  'crautos.com',
+  'encuentra24.com',
+  'autocosmos.cr',
+  'grupoq.com',
+  'veinsamotors.com',
+  'danissa.com',
 ]);
 
 const PATRONES_SOFT_404 = Object.freeze([
@@ -331,6 +347,12 @@ const SLUGS_CATEGORIA_GENERICA = new Set([
   'tienda',
   'catalogo',
   'electronica',
+  'autos',
+  'usados',
+  'autos-usados',
+  'autos-nuevos',
+  'vehiculos',
+  'carros',
 ]);
 
 const MARCADOR_PDP_HTML_REGEX =
@@ -466,7 +488,7 @@ const CATEGORIAS_CONSUMO_CR = Object.freeze([
   {
     clave: 'vehiculo',
     patron:
-      /\b(vehiculo|vehiculos|automovil|automoviles|carro|carros|camioneta|pickup|pick\s+up|suv|sedan|hatchback|hilux|corolla|rav4|yaris|civic|cr[\s-]?v|tucson|sportage|frontier|jimny|d[\s-]?max|ranger)\b/,
+      /\b(vehiculo|vehiculos|automovil|automoviles|carro|carros|camioneta|camionetas|todoterreno|pickup|pick\s+up|suv|sedan|hatchback|cvt|4x[24]|awd|[1-5]\.\d\s*l|sd\s+(?:high|new|full)\s+line|turbo\s+diesel|yaris(?:\s+cross)?|corolla(?:\s+cross)?|hilux|rav4|fortuner|prado|agya|raize|rush|avanza|land\s+cruiser|civic|cr[\s-]?v|hr[\s-]?v|accent|elantra|tucson|creta|santa\s+fe|grand\s+i10|venue|sportage|seltos|sonet|picanto|rio|k3|jimny|vitara|swift|fronx|ertiga|sentra|versa|kicks|frontier|qashqai|x[\s-]?trail|cx[\s-]?3|cx[\s-]?5|cx[\s-]?30|bt[\s-]?50|d[\s-]?max|mu[\s-]?x|l200|montero|outlander|xpander|taos|tiguan|amarok|tracker|onix|groove|captiva|forester|crosstrek|byd\s+(?:yuan|dolphin|seal|song|atto)|geely\s+(?:coolray|gx3|starray|geometry)|chery\s+(?:tiggo|omoda))\b/,
   },
   {
     clave: 'herramienta',
@@ -530,7 +552,88 @@ const MARCAS_CONSUMO = Object.freeze([
   'asus', 'acer', 'msi', 'midea', 'telstar', 'sankey', 'ge', 'daewoo', 'panasonic', 'electrolux',
   'bosh', 'bosch', 'honda', 'yamaha', 'suzuki', 'simmons', 'jiron', 'toyota', 'dewalt',
   'makita', 'milwaukee', 'nintendo', 'playstation', 'xbox',
+  'hyundai', 'kia', 'nissan', 'mazda', 'isuzu', 'mitsubishi', 'volkswagen', 'chevrolet',
+  'subaru', 'byd', 'geely', 'chery', 'ford', 'jeep', 'renault', 'peugeot', 'changan', 'jac', 'mg', 'haval',
 ]);
+
+const MAPA_MARCA_POR_MODELO_CR = Object.freeze([
+  ['yaris cross', 'Toyota'],
+  ['yaris', 'Toyota'],
+  ['corolla cross', 'Toyota'],
+  ['corolla', 'Toyota'],
+  ['hilux', 'Toyota'],
+  ['rav4', 'Toyota'],
+  ['fortuner', 'Toyota'],
+  ['prado', 'Toyota'],
+  ['agya', 'Toyota'],
+  ['raize', 'Toyota'],
+  ['rush', 'Toyota'],
+  ['avanza', 'Toyota'],
+  ['land cruiser', 'Toyota'],
+  ['civic', 'Honda'],
+  ['cr-v', 'Honda'],
+  ['crv', 'Honda'],
+  ['hr-v', 'Honda'],
+  ['hrv', 'Honda'],
+  ['accent', 'Hyundai'],
+  ['elantra', 'Hyundai'],
+  ['tucson', 'Hyundai'],
+  ['creta', 'Hyundai'],
+  ['santa fe', 'Hyundai'],
+  ['grand i10', 'Hyundai'],
+  ['venue', 'Hyundai'],
+  ['sportage', 'Kia'],
+  ['seltos', 'Kia'],
+  ['sonet', 'Kia'],
+  ['picanto', 'Kia'],
+  ['rio', 'Kia'],
+  ['k3', 'Kia'],
+  ['jimny', 'Suzuki'],
+  ['vitara', 'Suzuki'],
+  ['swift', 'Suzuki'],
+  ['fronx', 'Suzuki'],
+  ['ertiga', 'Suzuki'],
+  ['sentra', 'Nissan'],
+  ['versa', 'Nissan'],
+  ['kicks', 'Nissan'],
+  ['frontier', 'Nissan'],
+  ['qashqai', 'Nissan'],
+  ['x-trail', 'Nissan'],
+  ['xtrail', 'Nissan'],
+  ['cx-30', 'Mazda'],
+  ['cx30', 'Mazda'],
+  ['cx-5', 'Mazda'],
+  ['cx5', 'Mazda'],
+  ['cx-3', 'Mazda'],
+  ['cx3', 'Mazda'],
+  ['bt-50', 'Mazda'],
+  ['d-max', 'Isuzu'],
+  ['dmax', 'Isuzu'],
+  ['mu-x', 'Isuzu'],
+  ['l200', 'Mitsubishi'],
+  ['montero', 'Mitsubishi'],
+  ['outlander', 'Mitsubishi'],
+  ['xpander', 'Mitsubishi'],
+  ['taos', 'Volkswagen'],
+  ['tiguan', 'Volkswagen'],
+  ['amarok', 'Volkswagen'],
+  ['tracker', 'Chevrolet'],
+  ['onix', 'Chevrolet'],
+  ['groove', 'Chevrolet'],
+  ['captiva', 'Chevrolet'],
+  ['forester', 'Subaru'],
+  ['crosstrek', 'Subaru'],
+  ['byd yuan', 'BYD'],
+  ['byd dolphin', 'BYD'],
+  ['byd seal', 'BYD'],
+  ['coolray', 'Geely'],
+  ['gx3', 'Geely'],
+  ['tiggo', 'Chery'],
+  ['ranger', 'Ford'],
+]);
+
+const ACCESORIOS_VEHICULO_REGEX =
+  /\b(repuesto[s]?|filtro\s+de\s+(?:aceite|aire|combustible|cabina)|filtro[s]?|bujia[s]?|pastillas?\s+de\s+freno|amortiguador(?:es)?|bateria[s]?\s+(?:de\s+)?(?:carro|auto|12v)|llanta[s]?|neumatico[s]?|aro[s]?|rin(?:es)?|alfombra[s]?|forro[s]?|funda[s]?|juguete[s]?|hot\s+wheels|escala\s*1\s*:|manual\s+de\s+taller|aceite\s+de\s+motor|radiador(?:es)?|bumper|parachoques|espejo\s+retrovisor|limpiaparabrisas)\b/;
 
 const ARTES_MARCIALES_ESPECIFICO_REGEX =
   /\b(karategi|karategui|kumite|kata|judogi|judogui|dobok|taekwondo|jiu\s*jitsu|bjj|artes\s*marciales|uniformes?\s+de\s+(?:karate|judo|taekwondo)|trajes?\s+de\s+(?:karate|judo|taekwondo)|kimonos?\s+(?:de\s+)?(?:karate|judo|bjj)|combos?\s+(?:de\s+)?kumite)\b/;
@@ -756,6 +859,61 @@ function detectarDisciplinaArtesMarciales(texto) {
   return null;
 }
 
+function detectarModeloVehiculoCr(texto) {
+  const norm = normalizarTextoComparable(texto)
+    .replace(/[^a-z0-9\s-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!norm) return null;
+  for (const [modelo] of MAPA_MARCA_POR_MODELO_CR) {
+    const escaped = modelo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/-/g, '[\\s-]?');
+    if (new RegExp(`\\b${escaped}\\b`).test(norm)) {
+      return modelo;
+    }
+  }
+  return null;
+}
+
+function inferirMarcaVehiculoCr(nombreProducto) {
+  const texto = String(nombreProducto || '');
+  const norm = normalizarTextoComparable(texto);
+  if (!norm) return null;
+
+  const marcasAuto = [
+    ['toyota', 'Toyota'],
+    ['hyundai', 'Hyundai'],
+    ['honda', 'Honda'],
+    ['kia', 'Kia'],
+    ['suzuki', 'Suzuki'],
+    ['nissan', 'Nissan'],
+    ['mazda', 'Mazda'],
+    ['isuzu', 'Isuzu'],
+    ['mitsubishi', 'Mitsubishi'],
+    ['volkswagen', 'Volkswagen'],
+    ['chevrolet', 'Chevrolet'],
+    ['subaru', 'Subaru'],
+    ['byd', 'BYD'],
+    ['geely', 'Geely'],
+    ['chery', 'Chery'],
+    ['ford', 'Ford'],
+    ['jeep', 'Jeep'],
+    ['renault', 'Renault'],
+    ['peugeot', 'Peugeot'],
+    ['changan', 'Changan'],
+    ['haval', 'Haval'],
+  ];
+  for (const [clave, etiqueta] of marcasAuto) {
+    if (new RegExp(`\\b${clave}\\b`).test(norm)) {
+      return etiqueta;
+    }
+  }
+
+  const modelo = detectarModeloVehiculoCr(texto);
+  if (!modelo) return null;
+  const pareja = MAPA_MARCA_POR_MODELO_CR.find(([mod]) => mod === modelo);
+  return pareja ? pareja[1] : null;
+}
+
 function expandirConsultasSinonimoCr(perfilObjetivo, nombreProducto = '') {
   const textoFuente =
     typeof nombreProducto === 'string' && nombreProducto.trim()
@@ -772,7 +930,42 @@ function expandirConsultasSinonimoCr(perfilObjetivo, nombreProducto = '') {
   ];
   let consultasRonda2 = [consultaAmpliacion];
 
-  if (categoria === 'uniforme_artes_marciales') {
+  if (categoria === 'vehiculo') {
+    const marcaInferida = inferirMarcaVehiculoCr(textoFuente);
+    const modeloDetectado = detectarModeloVehiculoCr(textoFuente);
+    const tieneMarcaEnConsulta = Boolean(
+      marcaInferida && new RegExp(`\\b${marcaInferida.toLowerCase()}\\b`).test(norm)
+    );
+    const prefijoMarca = marcaInferida && !tieneMarcaEnConsulta ? `${marcaInferida} ` : '';
+    const consultaConMarca = `${prefijoMarca}${consultaPrecisa}`
+      .replace(/\bsd\b/gi, 'sedan')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 110);
+    const modeloLegible = modeloDetectado
+      ? modeloDetectado.replace(/\b\w/g, (c) => c.toUpperCase())
+      : consultaNuclear;
+    const carroceria = /\b(?:sd|sedan)\b/.test(norm)
+      ? ' sedan'
+      : /\b(?:4x4|pickup|pick\s*up)\b/.test(norm)
+        ? ' 4x4'
+        : /\bsuv\b/.test(norm)
+          ? ' suv'
+          : '';
+    const baseMarcaModelo = `${marcaInferida ? `${marcaInferida} ` : ''}${modeloLegible}`
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    consultasRonda1 = [
+      `${consultaConMarca} precio Costa Rica`,
+      `${baseMarcaModelo}${carroceria} precio Costa Rica`,
+      `${baseMarcaModelo} auto precio Costa Rica`,
+    ];
+    consultasRonda2 = [
+      `${baseMarcaModelo} usados precio Costa Rica`,
+      `${baseMarcaModelo} agencia Costa Rica`,
+    ];
+  } else if (categoria === 'uniforme_artes_marciales') {
     const disc = detectarDisciplinaArtesMarciales(norm) || 'karate';
     const mapaDisc = SINONIMOS_CONSULTA_LOCAL_CR.uniforme_artes_marciales;
     if (disc === 'karate') {
@@ -1218,11 +1411,18 @@ function detectarCascaronSpaVacio(htmlTexto, tieneEsquemaProducto) {
 }
 
 function parsearNumeroPrecioCr(raw) {
-  const limpio = String(raw || '').replace(/[^\d.,]/g, '').trim();
+  const limpio = String(raw || '')
+    .replace(/[^\d.,]/g, '')
+    .replace(/^[.,]+|[.,]+$/g, '')
+    .trim();
   if (!limpio) return null;
   let canon = limpio;
   if (/^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(canon)) {
     canon = canon.replace(/\./g, '').replace(',', '.');
+  } else if (/^\d{1,3}(?:\.\d{3})+\.\d{1,2}$/.test(canon)) {
+    const partes = canon.split('.');
+    const decimal = partes.pop();
+    canon = `${partes.join('')}.${decimal}`;
   } else if (/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(canon)) {
     canon = canon.replace(/,/g, '');
   } else if (/^\d+,\d{1,2}$/.test(canon)) {
@@ -1522,7 +1722,7 @@ function extraerPrecioContadoSinCuotas(texto) {
     return crcMatch;
   }
 
-  return evaluarCoincidencias(/(?:us\$|\busd\b|\$)\s*([0-9][0-9.,]{1,10})/gi, 'USD', 2);
+  return evaluarCoincidencias(/(?:us\s*\$|\busd\b|\$)\s*([0-9][0-9.,]{1,14})/gi, 'USD', 2);
 }
 
 function extraerPrecioDeTexto(texto) {
@@ -1543,7 +1743,7 @@ function extraerPrecioDeTexto(texto) {
     }
   }
 
-  const matchUsd = fuente.match(/(?:us\$|\busd\b|\$)\s*([0-9][0-9.,]{1,10})/i);
+  const matchUsd = fuente.match(/(?:us\s*\$|\busd\b|\$)\s*([0-9][0-9.,]{1,14})/i);
   if (matchUsd) {
     const monto = parsearNumeroPrecioCr(matchUsd[1]);
     if (monto && monto >= 1) {
@@ -1845,7 +2045,85 @@ function detectarProductoAgotado(htmlTexto = '', datosJsonLd = null) {
   return { agotado: false };
 }
 
-function extraerDatosProductoDesdeHtml(htmlTexto, urlFinal = '', snippetTexto = '') {
+function extraerTextoCuerpoSinNavegacionHtml(htmlTexto = '') {
+  const sinChrome = String(htmlTexto || '')
+    .replace(/<header\b[^>]*>[\s\S]*?<\/header>/gi, ' ')
+    .replace(/<nav\b[^>]*>[\s\S]*?<\/nav>/gi, ' ')
+    .replace(/<footer\b[^>]*>[\s\S]*?<\/footer>/gi, ' ')
+    .replace(/<aside\b[^>]*>[\s\S]*?<\/aside>/gi, ' ')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ');
+  return decodificarEntidadesHtml(sinChrome, 16000);
+}
+
+function esPrecioVehiculoPlausible(precioObj) {
+  if (!precioObj || !Number.isFinite(precioObj.precio) || precioObj.precio <= 0) {
+    return false;
+  }
+  return precioObj.moneda === 'USD' ? precioObj.precio >= 1500 : precioObj.precio >= 800000;
+}
+
+function extraerPrecioContextualVehiculo(textoCuerpo, perfilObjetivo) {
+  const texto = String(textoCuerpo || '');
+  if (!texto || !perfilObjetivo) {
+    return null;
+  }
+  const normTexto = normalizarTextoComparable(texto);
+  const objetivoLimpio = sanitizarConsultaProducto(perfilObjetivo.nombreOriginal || '');
+  const normObjetivo = normalizarTextoComparable(objetivoLimpio)
+    .replace(/[^a-z0-9.\s-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const modeloObj = detectarModeloVehiculoCr(normObjetivo);
+
+  const candidatosAncla = [];
+  if (normObjetivo) {
+    candidatosAncla.push(normObjetivo);
+  }
+  const tokensObj = normObjetivo.split(/\s+/).filter(Boolean);
+  if (tokensObj.length >= 3) {
+    candidatosAncla.push(tokensObj.slice(0, 4).join(' '));
+    candidatosAncla.push(tokensObj.slice(1, 4).join(' '));
+    candidatosAncla.push(tokensObj.slice(0, 2).join(' '));
+  }
+  const specs = tokensObj.filter(
+    (t) => /^(?:high|line|limited|luxury|sport|adventure|4x4|4x2|awd|cvt|manual|automatico|\d\.\d(?:l)?)$/.test(t)
+  );
+  if (specs.length >= 2) {
+    candidatosAncla.push(specs.join(' '));
+  }
+  if (modeloObj) {
+    candidatosAncla.push(modeloObj);
+  }
+
+  const anclasUnicas = Array.from(new Set(candidatosAncla.filter((a) => a && a.length >= 3)));
+  for (const ancla of anclasUnicas) {
+    const escaped = ancla.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+    const regexAncla = new RegExp(`\\b${escaped}\\b`, 'gi');
+    let match;
+    while ((match = regexAncla.exec(normTexto)) !== null) {
+      const inicio = Math.max(0, match.index - 260);
+      const fin = Math.min(texto.length, match.index + match[0].length + 260);
+      const ventana = texto.slice(inicio, fin);
+      const extraido = extraerPrecioContadoSinCuotas(ventana);
+      if (extraido && esPrecioVehiculoPlausible(extraido)) {
+        return {
+          ...extraido,
+          anclaCoincidente: ancla,
+        };
+      }
+    }
+  }
+
+  return null;
+}
+
+function extraerDatosProductoDesdeHtml(
+  htmlTexto,
+  urlFinal = '',
+  snippetTexto = '',
+  perfilObjetivo = null
+) {
   const html = String(htmlTexto || '');
   const tituloHtml = extraerTituloHtml(html);
   const ogTitle = extraerMetaTagHtml(html, ['og:title', 'twitter:title']);
@@ -1854,6 +2132,10 @@ function extraerDatosProductoDesdeHtml(htmlTexto, urlFinal = '', snippetTexto = 
   const h1Texto = extraerPrimerH1Html(html);
   const htmlSinTachados = limpiarEtiquetasTachadasHtml(html);
   const textoVisibleHtml = extraerTextoVisibleHtml(htmlSinTachados);
+  const esObjetivoVehiculo = perfilObjetivo?.categoria === 'vehiculo';
+  const textoCuerpoVehiculo = esObjetivoVehiculo
+    ? extraerTextoCuerpoSinNavegacionHtml(htmlSinTachados)
+    : '';
   const tieneEsquemaProducto = tieneEsquemaProductoHtml(html);
   const esCascaronSpaVacio = detectarCascaronSpaVacio(html, tieneEsquemaProducto);
 
@@ -1862,6 +2144,7 @@ function extraerDatosProductoDesdeHtml(htmlTexto, urlFinal = '', snippetTexto = 
   let precio = null;
   let moneda = null;
   let fuenteExtraccion = null;
+  let coincidenciaContextualVehiculo = false;
   let monedaExtranjeraNoCr = jsonLd?.monedaExtranjeraNoCr || null;
   const disponibilidadOk = (jsonLd ? jsonLd.disponibilidadOk : true) && !estadoStock.agotado;
 
@@ -1902,7 +2185,24 @@ function extraerDatosProductoDesdeHtml(htmlTexto, urlFinal = '', snippetTexto = 
       }
     }
 
-    if (!precio && !monedaExtranjeraNoCr) {
+    if (!precio && !monedaExtranjeraNoCr && esObjetivoVehiculo && textoCuerpoVehiculo) {
+      const contextualVeh = extraerPrecioContextualVehiculo(textoCuerpoVehiculo, perfilObjetivo);
+      if (contextualVeh) {
+        precio = contextualVeh.precio;
+        moneda = contextualVeh.moneda;
+        fuenteExtraccion = 'vehiculo_contextual';
+        coincidenciaContextualVehiculo = true;
+      } else {
+        const cuerpoVeh = extraerPrecioContadoSinCuotas(textoCuerpoVehiculo);
+        if (cuerpoVeh && esPrecioVehiculoPlausible(cuerpoVeh)) {
+          precio = cuerpoVeh.precio;
+          moneda = cuerpoVeh.moneda;
+          fuenteExtraccion = 'texto_visible';
+        }
+      }
+    }
+
+    if (!precio && !monedaExtranjeraNoCr && !esObjetivoVehiculo) {
       const insMatch = htmlSinTachados.match(/<ins\b[^>]*>([\s\S]{1,300}?)<\/ins>/i);
       if (insMatch) {
         const textoIns = extraerTextoVisibleHtml(insMatch[1]);
@@ -1929,7 +2229,7 @@ function extraerDatosProductoDesdeHtml(htmlTexto, urlFinal = '', snippetTexto = 
           monedaExtranjeraNoCr = clasifInline.monedaExtranjeraNoCr;
         } else {
           const monto = parsearNumeroPrecioCr(jsonInlineMatch[1]);
-          if (monto) {
+          if (monto && (!esObjetivoVehiculo || esPrecioVehiculoPlausible({ precio: monto, moneda: clasifInline.moneda || 'CRC' }))) {
             precio = monto;
             moneda = clasifInline.moneda || 'CRC';
             fuenteExtraccion = 'json_inline';
@@ -1940,14 +2240,15 @@ function extraerDatosProductoDesdeHtml(htmlTexto, urlFinal = '', snippetTexto = 
 
     // Prioridad 3: Texto visible limpio + Snippet ignorando cuotas y envios gratis
     if (!precio && !monedaExtranjeraNoCr) {
-      const precioTexto = extraerPrecioContadoSinCuotas(textoVisibleHtml);
-      if (precioTexto) {
+      const textoFuenteP3 = esObjetivoVehiculo ? textoCuerpoVehiculo : textoVisibleHtml;
+      const precioTexto = extraerPrecioContadoSinCuotas(textoFuenteP3);
+      if (precioTexto && (!esObjetivoVehiculo || esPrecioVehiculoPlausible(precioTexto))) {
         precio = precioTexto.precio;
         moneda = precioTexto.moneda;
         fuenteExtraccion = 'texto_visible';
       } else if (snippetTexto) {
         const precioSnippet = extraerPrecioContadoSinCuotas(snippetTexto);
-        if (precioSnippet) {
+        if (precioSnippet && (!esObjetivoVehiculo || esPrecioVehiculoPlausible(precioSnippet))) {
           precio = precioSnippet.precio;
           moneda = precioSnippet.moneda;
           fuenteExtraccion = 'snippet';
@@ -2004,6 +2305,7 @@ function extraerDatosProductoDesdeHtml(htmlTexto, urlFinal = '', snippetTexto = 
     publisherName: jsonLd?.publisherJson || '',
     organizationName: jsonLd?.orgName || '',
     fuenteExtraccion,
+    coincidenciaContextualVehiculo,
     disponibilidadOk,
     productoAgotado: estadoStock.agotado,
     motivoProductoAgotado: estadoStock.motivo || null,
@@ -2020,14 +2322,19 @@ function extraerDatosProductoDesdeHtml(htmlTexto, urlFinal = '', snippetTexto = 
     ogSiteName,
     h1Texto,
     metaDescription,
-    textoVisibleHtml,
+    textoVisibleHtml: esObjetivoVehiculo && textoCuerpoVehiculo ? textoCuerpoVehiculo : textoVisibleHtml,
     tieneEsquemaProducto,
     esCascaronSpaVacio,
   };
 }
 
-function extraerMetadatosHtml(htmlTexto, urlFinal = '', snippetTexto = '') {
-  const datos = extraerDatosProductoDesdeHtml(htmlTexto, urlFinal, snippetTexto);
+function extraerMetadatosHtml(
+  htmlTexto,
+  urlFinal = '',
+  snippetTexto = '',
+  perfilObjetivo = null
+) {
+  const datos = extraerDatosProductoDesdeHtml(htmlTexto, urlFinal, snippetTexto, perfilObjetivo);
 
   return {
     tituloHtml: datos.tituloHtml,
@@ -2051,6 +2358,7 @@ function extraerMetadatosHtml(htmlTexto, urlFinal = '', snippetTexto = '') {
     motivoProductoAgotado: datos.motivoProductoAgotado,
     jsonLdStock: datos.jsonLdStock,
     fuenteExtraccionHtml: datos.fuenteExtraccion,
+    coincidenciaContextualVehiculo: Boolean(datos.coincidenciaContextualVehiculo),
   };
 }
 
@@ -2073,12 +2381,21 @@ function esAccesorioArtesMarciales(texto) {
   return false;
 }
 
+function esAccesorioVehiculo(texto) {
+  const norm = normalizarTextoComparable(texto);
+  if (!norm) return false;
+  return ACCESORIOS_VEHICULO_REGEX.test(norm);
+}
+
 function esAccesorioORepuesto(texto, categoriaObjetivo = null) {
   if (ACCESORIOS_O_REPUESTOS_REGEX.test(normalizarTextoComparacion(texto))) {
     return true;
   }
   if (categoriaObjetivo === 'uniforme_artes_marciales') {
     return esAccesorioArtesMarciales(texto);
+  }
+  if (categoriaObjetivo === 'vehiculo') {
+    return esAccesorioVehiculo(texto);
   }
   return false;
 }
@@ -2223,8 +2540,12 @@ function extraerPerfilProducto(nombreProducto) {
   const categorias = detectarCategoriasTexto(normalizado);
   const categoria = categorias[0] || null;
   const esAccesorio = esAccesorioORepuesto(normalizado, categoria);
-  const marca =
+  const marcaDetectada =
     MARCAS_CONSUMO.find((m) => new RegExp(`\\b${m}\\b`).test(normalizado)) || null;
+  const marcaInferida =
+    !marcaDetectada && categoria === 'vehiculo' ? inferirMarcaVehiculoCr(nombreOriginal) : null;
+  const marca = marcaDetectada || (marcaInferida ? marcaInferida.toLowerCase() : null);
+  const modeloVehiculo = categoria === 'vehiculo' ? detectarModeloVehiculoCr(nombreOriginal) : null;
   const codigosModelo = extraerCodigosModeloTexto(normalizadoBase);
   const tokensDistintivos = extraerTokensDistintivos(normalizado);
   const tokensNucleares = extraerTokensNucleares(nombreOriginal);
@@ -2266,6 +2587,8 @@ function extraerPerfilProducto(nombreProducto) {
     categorias,
     esAccesorio,
     marca,
+    marcaInferida: marcaInferida || null,
+    modeloVehiculo,
     codigosModelo,
     tieneCodigoModelo,
     prefijosModelo,
@@ -2311,7 +2634,62 @@ function convertirPrecioACrc(precioContado, moneda, tipoCambioVenta = 510) {
   return monedaNorm === 'USD' ? Number((precio * tc).toFixed(2)) : precio;
 }
 
+function esFichaVehiculoIndividualCr(urlStr) {
+  let parsed;
+  try {
+    parsed = new URL(String(urlStr || '').trim());
+  } catch {
+    return false;
+  }
+
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+  const pathname = parsed.pathname.toLowerCase();
+
+  if (
+    (host.includes('crautos.com') || pathname.includes('/cardetail.cfm')) &&
+    /\/cardetail\.cfm$/i.test(pathname) &&
+    /^\d{4,}$/.test(String(parsed.searchParams.get('c') || '').trim())
+  ) {
+    return true;
+  }
+
+  for (const clave of ['page', 'sort', 'pagina', 'orden']) {
+    if (parsed.searchParams.has(clave)) {
+      return false;
+    }
+  }
+
+  const segs = pathname.split('/').filter(Boolean);
+  if (
+    segs.length === 2 &&
+    (segs[0] === 'autos' || segs[0] === 'vehiculos' || segs[0] === 'modelos')
+  ) {
+    const mod = segs[1].replace(/\.(html|htm|php)$/i, '');
+    if (
+      mod &&
+      !/^(?:usados|nuevos|catalogo|todos|buscar|financiamiento|toyota|hyundai|kia|honda|suzuki|nissan|mitsubishi|mazda|chevrolet|isuzu)$/.test(
+        mod
+      )
+    ) {
+      return true;
+    }
+  }
+
+  if (
+    segs.length >= 2 &&
+    segs.some((s) => /(?:auto|autos|vehiculo|vehiculos|carros)/.test(s)) &&
+    /^\d{5,}(?:\.html?)?$/.test(segs[segs.length - 1])
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 function esUrlProductoParametricaOpaca(urlStr) {
+  if (esFichaVehiculoIndividualCr(urlStr)) {
+    return false;
+  }
   let parsed;
   try {
     parsed = new URL(String(urlStr || '').trim());
@@ -2409,6 +2787,13 @@ function verificarEvidenciaRealEnPagina(perfilObjetivo, evidencia = {}) {
       ARTES_MARCIALES_ESPECIFICO_REGEX.test(textoNorm)
     ) {
       return true;
+    }
+    if (perfilObjetivo?.categoria === 'vehiculo') {
+      const modeloObj =
+        perfilObjetivo?.modeloVehiculo || detectarModeloVehiculoCr(perfilObjetivo?.nombreOriginal || '');
+      if (modeloObj && new RegExp(`\\b${modeloObj.replace(/-/g, '[\\s-]?')}\\b`).test(textoBase)) {
+        return true;
+      }
     }
     return nuclearesCoincidentes >= 2 || (marcaPresente && nuclearesCoincidentes >= 1);
   }
@@ -2567,7 +2952,9 @@ function evaluarCoincidenciaProducto(
   }
 
   // Aislamiento estricto: categoria y accesorios se evaluan solo sobre campos del producto principal (nunca metaDescription ni widgets globales)
-  const incluirProductoLlm = !(esOrigenWeb && evidenciaHtmlExtraida && !esUrlOpaca);
+  const esFichaVehiculoSinSlug =
+    esFichaVehiculoIndividualCr(urlCandidato) && !detectarModeloVehiculoCr(pathnameLimpio);
+  const incluirProductoLlm = !(esOrigenWeb && evidenciaHtmlExtraida && !esUrlOpaca && !esFichaVehiculoSinSlug);
   const tieneTituloPagina = Boolean(tituloPrincipal || ogTitlePrincipal || h1Principal);
   const fuenteProductoPrincipal = [
     incluirProductoLlm || !tieneTituloPagina ? candidato?.producto_encontrado : '',
@@ -2762,6 +3149,81 @@ function evaluarCoincidenciaProducto(
         nivel_coincidencia: 'similar',
         motivo_clasificacion: 'Alternativa comparable dentro de la misma categoría',
       });
+    }
+  }
+
+  if (perfilObjetivo?.categoria === 'vehiculo') {
+    const modeloObj =
+      perfilObjetivo?.modeloVehiculo || detectarModeloVehiculoCr(normNombreObjetivo);
+    const modeloCand = detectarModeloVehiculoCr(textoCombinadoBase);
+    const modeloObjBase = modeloObj ? modeloObj.replace(/\s+cross$/, '') : null;
+    const modeloCandBase = modeloCand ? modeloCand.replace(/\s+cross$/, '') : null;
+
+    if (modeloObjBase && modeloCandBase && modeloObjBase !== modeloCandBase) {
+      return {
+        aceptado: false,
+        nivel_coincidencia: null,
+        motivo_clasificacion: 'categoria_cruzada',
+      };
+    }
+
+    const textoVersionCand = normalizarTextoComparable(
+      [
+        fuenteProductoPrincipal,
+        candidato?.coincidencia_contextual_vehiculo ? normNombreObjetivo : '',
+        textoVisibleHtml || candidato?.texto_visible_html,
+      ]
+        .filter(Boolean)
+        .join(' ')
+    );
+    const coincideModeloExactoBase = Boolean(
+      modeloObj &&
+        new RegExp(`\\b${modeloObj.replace(/-/g, '[\\s-]?')}\\b`).test(textoCombinadoBase)
+    );
+    const esVarianteCrossFrenteASedan =
+      modeloObj &&
+      modeloCand &&
+      modeloObj !== modeloCand &&
+      modeloObjBase === modeloCandBase;
+
+    const specsVehiculoObj = (
+      normNombreObjetivo.match(
+        /\b(?:high\s*line|limited|luxury|sport|adventure|4x4|4x2|awd|cvt|manual|automatico|[1-5]\.\d(?:l)?|2\.4l?|1\.5l?)\b/g
+      ) || []
+    ).map((s) => s.replace(/l$/, '').replace(/\s+/g, ' ').trim());
+    const specsUnicas = Array.from(new Set(specsVehiculoObj));
+    const specsCoincidentes = specsUnicas.filter((sp) =>
+      textoVersionCand.includes(sp)
+    ).length;
+
+    if (
+      coincideModeloExactoBase &&
+      !esVarianteCrossFrenteASedan &&
+      (specsUnicas.length === 0 ||
+        candidato?.coincidencia_contextual_vehiculo ||
+        specsCoincidentes >= Math.min(2, specsUnicas.length) ||
+        tokensNuclearesCheck())
+    ) {
+      return aplicarGuardiaFinal({
+        aceptado: true,
+        nivel_coincidencia: 'modelo_exacto',
+        motivo_clasificacion: 'Coincidencia exacta de vehículo y versión',
+      });
+    }
+
+    if (coincideModeloExactoBase || esVarianteCrossFrenteASedan) {
+      return aplicarGuardiaFinal({
+        aceptado: true,
+        nivel_coincidencia: 'similar',
+        motivo_clasificacion: 'Versión o año comparable del mismo vehículo',
+      });
+    }
+
+    function tokensNuclearesCheck() {
+      const toks = Array.isArray(perfilObjetivo?.tokensNucleares)
+        ? perfilObjetivo.tokensNucleares
+        : [];
+      return toks.length >= 2 && toks.every((t) => contieneTokenEnTexto(textoVersionCand, t));
     }
   }
 
@@ -2980,8 +3442,17 @@ function esUrlListadoGenerico(urlStr) {
     return true;
   }
 
+  if (esFichaVehiculoIndividualCr(urlStr)) {
+    return false;
+  }
+
   for (const [clave, valor] of parsed.searchParams.entries()) {
-    if (PARAMS_BUSQUEDA_GENERICA.has(clave.toLowerCase()) && String(valor).trim().length > 0) {
+    const claveNorm = clave.toLowerCase();
+    if (
+      (PARAMS_BUSQUEDA_GENERICA.has(claveNorm) ||
+        ['page', 'pagina', 'sort', 'order', 'orderby'].includes(claveNorm)) &&
+      String(valor).trim().length > 0
+    ) {
       return true;
     }
   }
@@ -2990,6 +3461,13 @@ function esUrlListadoGenerico(urlStr) {
   if (
     segmentosNorm.some((seg) => SEGMENTOS_LISTADO_GENERICO.has(seg)) ||
     segmentosNorm.slice(0, -1).includes('c')
+  ) {
+    return true;
+  }
+
+  if (
+    segmentosNorm.some((seg) => seg === 'autos-usados' || seg === 'autos usados') &&
+    !/^\d{4,}(?:\.html?)?$/.test(segmentos[segmentos.length - 1])
   ) {
     return true;
   }
@@ -3098,6 +3576,7 @@ async function verificarUrlEnVivo(
     desdeExecutedTools = false,
     tieneSenalCostaRica = false,
     perfilObjetivo = null,
+    snippetTexto = '',
   } = {}
 ) {
   let urlActual = typeof urlStr === 'string' ? urlStr.trim() : '';
@@ -3217,7 +3696,7 @@ async function verificarUrlEnVivo(
       return { valida: false, status, urlFinal: urlActual, motivo: 'protocolo_no_https' };
     }
 
-    const metadatos = extraerMetadatosHtml(fragmentoHtml, urlActual);
+    const metadatos = extraerMetadatosHtml(fragmentoHtml, urlActual, snippetTexto, perfilObjetivo);
     const estadoAgotado = detectarProductoAgotado(fragmentoHtml, metadatos.jsonLdStock);
     if (estadoAgotado.agotado) {
       return {
@@ -3282,6 +3761,7 @@ async function verificarUrlEnVivo(
       disponibilidadOkHtml: metadatos.disponibilidadOkHtml,
       productoAgotado: metadatos.productoAgotado,
       fuenteExtraccionHtml: metadatos.fuenteExtraccionHtml,
+      coincidenciaContextualVehiculo: Boolean(metadatos.coincidenciaContextualVehiculo),
       evidenciaHtmlExtraida: true,
     };
   }
@@ -3712,6 +4192,18 @@ function particionarPorCategoriaPrevia(candidatos, perfilObjetivo, estricto = fa
       const discObj = detectarDisciplinaArtesMarciales(perfilObjetivo.nombreOriginal || '');
       const discCand = detectarDisciplinaArtesMarciales(textoBase);
       if (discObj && discCand && discCand !== discObj) {
+        descartadosCategoria += 1;
+        continue;
+      }
+    }
+
+    if (perfilObjetivo.categoria === 'vehiculo') {
+      const modeloObj =
+        perfilObjetivo.modeloVehiculo || detectarModeloVehiculoCr(perfilObjetivo.nombreOriginal || '');
+      const modeloCand = detectarModeloVehiculoCr(textoBase);
+      const modeloObjBase = modeloObj ? modeloObj.replace(/\s+cross$/, '') : null;
+      const modeloCandBase = modeloCand ? modeloCand.replace(/\s+cross$/, '') : null;
+      if (modeloObjBase && modeloCandBase && modeloObjBase !== modeloCandBase) {
         descartadosCategoria += 1;
         continue;
       }
@@ -4343,6 +4835,7 @@ async function verificarListaCandidatos(
           moneda: monedaFinal,
           url_fuente: urlFinalSegura,
           producto_encontrado: productoFinal,
+          coincidencia_contextual_vehiculo: Boolean(check.coincidenciaContextualVehiculo),
         },
         tituloHtml,
         {
@@ -4443,6 +4936,7 @@ async function verificarListaCandidatos(
                 )
             ),
             perfilObjetivo,
+            snippetTexto: item.snippet_rescate || '',
           }),
         };
       }
@@ -4474,6 +4968,7 @@ async function verificarListaCandidatos(
               )
           ),
           perfilObjetivo,
+          snippetTexto: item.snippet_rescate || '',
         }),
       })
     );
@@ -4659,7 +5154,8 @@ async function compararPreciosComercios({
       verificadosWeb.length < MIN_COMERCIOS_OMITIR_CAPA2 &&
       (capa1Proveedor === 'serper' ||
         (capa1Proveedor === 'web_directa' &&
-          perfilObjetivo?.categoria === 'uniforme_artes_marciales')) &&
+          (perfilObjetivo?.categoria === 'uniforme_artes_marciales' ||
+            perfilObjetivo?.categoria === 'vehiculo'))) &&
       tiempoRestanteMs(inicioMs, presupuestoMs) >= 6000
     ) {
       const consultasR2 = consultasRonda2.length > 0 ? consultasRonda2 : [consultaAmpliacion];
@@ -4969,6 +5465,13 @@ module.exports = {
   detectarDisciplinaArtesMarciales,
   detectarProductoAgotado,
   esAccesorioArtesMarciales,
+  esAccesorioVehiculo,
+  esFichaVehiculoIndividualCr,
+  inferirMarcaVehiculoCr,
+  detectarModeloVehiculoCr,
+  parsearNumeroPrecio: parsearNumeroPrecioCr,
+  parsearNumeroPrecioCr,
+  extraerPrecioContextualVehiculo,
   RATIO_PRECIO_MIN_EXACTO,
   RATIO_PRECIO_MIN_SIMILAR_GAMA_ALTA,
   RATIO_PRECIO_MAX_OBJETIVO,
