@@ -30,7 +30,14 @@ const TIMEOUT_VERIFICACION_URL_MS = 4800;
 const TIMEOUT_REINTENTO_URL_FRIO_MS = 3800;
 const TIMEOUT_MIN_VERIFICACION_SIN_RESULTADOS_MS = 4500;
 const RATIO_PRECIO_MIN_OBJETIVO = 0.15;
-const RATIO_PRECIO_MAX_OBJETIVO = 4.0;
+const RATIO_PRECIO_MIN_EXACTO = 0.20;
+const RATIO_PRECIO_MIN_SIMILAR_GAMA_ALTA = 0.35;
+const RATIO_PRECIO_MIN_PRINCIPIANTE_GAMA_ALTA = 0.45;
+const UMBRAL_GAMA_ALTA_CRC = 40000;
+const RATIO_PRECIO_MAX_OBJETIVO = 3.5;
+const MONEDAS_EXTRANJERAS_NO_CR = new Set([
+  'EUR', 'CLP', 'COP', 'MXN', 'ARS', 'PEN', 'GBP', 'CAD', 'JPY', 'BRL', 'UYU', 'PYG', 'BOB', 'GTQ', 'HNL', 'NIO',
+]);
 const PRESUPUESTO_TIEMPO_COMPARACION_MS = PRESUPUESTO_TOTAL_BUSQUEDA_MS;
 const CACHE_COMPARADOR_TTL_MS = 10 * 60 * 1000;
 const CACHE_COMPARADOR_MAX_ENTRADAS = 80;
@@ -404,6 +411,11 @@ const SYSTEM_PROMPT_COMPARADOR = [
 
 const CATEGORIAS_CONSUMO_CR = Object.freeze([
   {
+    clave: 'uniforme_artes_marciales',
+    patron:
+      /\b(karategi|karategui|uniformes?\s+de\s+karate|uniformes?\s+karate|trajes?\s+de\s+karate|kimonos?\s+(?:de\s+)?karate|combos?\s+(?:de\s+)?kumite|combos?\s+(?:de\s+)?kata|kumite|kata|judogi|judogui|uniformes?\s+de\s+judo|trajes?\s+de\s+judo|dobok|uniformes?\s+de\s+taekwondo|trajes?\s+de\s+taekwondo|jiu\s*jitsu\s*gi|bjj\s*gi|kimonos?\s+(?:de\s+)?(?:judo|jiu\s*jitsu|bjj|artes\s*marciales)|artes\s*marciales)\b/,
+  },
+  {
     clave: 'refrigeradora',
     patron:
       /\b(refrigerador[as]?|refri[s]?|nevera[s]?|congelador[as]?|duplex|top\s*mount|side\s*by\s*side|french\s*door|no\s*frost|twin\s*cooling|bottom\s*freezer|rt\d{2}[a-z0-9]{3,}|rs\d{2}[a-z0-9]{3,}|rf\d{2}[a-z0-9]{3,})\b/,
@@ -488,7 +500,7 @@ const CATEGORIAS_CONSUMO_CR = Object.freeze([
   {
     clave: 'deporte_fitness',
     patron:
-      /\b(karategi|karate|kumite|kata|judogi|judo|dobok|taekwondo|kimono|jiu\s*jitsu|bjj|boxeo|tatami|artes\s*marciales|uniforme\s+de\s+(?:karate|judo|taekwondo)|caminadora|eliptica|bicicleta\s+estatica|mancuernas|pesas|banco\s+de\s+pesas|equipo\s+de\s+gimnasio|tabla\s+de\s+surf)\b/,
+      /\b(boxeo|tatami|caminadora|eliptica|bicicleta\s+estatica|mancuernas|pesas|banco\s+de\s+pesas|equipo\s+de\s+gimnasio|tabla\s+de\s+surf)\b/,
   },
   {
     clave: 'calzado_ropa',
@@ -521,10 +533,25 @@ const MARCAS_CONSUMO = Object.freeze([
 ]);
 
 const ARTES_MARCIALES_ESPECIFICO_REGEX =
-  /\b(karategi|kumite|judogi|dobok|taekwondo|jiu\s*jitsu|bjj|artes\s*marciales)\b/;
+  /\b(karategi|karategui|kumite|kata|judogi|judogui|dobok|taekwondo|jiu\s*jitsu|bjj|artes\s*marciales|uniformes?\s+de\s+(?:karate|judo|taekwondo)|trajes?\s+de\s+(?:karate|judo|taekwondo)|kimonos?\s+(?:de\s+)?(?:karate|judo|bjj)|combos?\s+(?:de\s+)?kumite)\b/;
 const TOKENS_ARTES_MARCIALES_NUCLEARES = Object.freeze([
-  'karategi', 'kumite', 'kata', 'karate', 'judogi', 'judo', 'dobok', 'taekwondo', 'kimono', 'bjj',
+  'karategi', 'karategui', 'kumite', 'kata', 'karate', 'judogi', 'judogui', 'judo', 'dobok', 'taekwondo', 'kimono', 'bjj',
 ]);
+const ACCESORIOS_ARTES_MARCIALES_REGEX =
+  /\b(protector(?:es)?|espinillera[s]?|guantin(?:es)?|guantilla[s]?|guante[s]?|peto[s]?|casco[s]?|careta[s]?|pechera[s]?|bucal(?:es)?|cinturon(?:es)?|cinta[s]?|obi|correa[s]?|bolso[s]?|maletin(?:es)?|mochila[s]?|tarjeta\s+de\s+regalo|gift\s*card|emblema[s]?|parche[s]?|bordado\s+solo)\b/;
+const PANTALON_SOLO_MARCIAL_REGEX = /\b(pantalon(?:es)?(?:\s+solo[s]?)?|solo\s+pantalon)\b/;
+const INDICA_CONJUNTO_UNIFORME_MARCIAL_REGEX =
+  /\b(chaqueta[s]?|combo|uniforme[s]?|karategi|karategui|traje[s]?|kimono[s]?|completo)\b/;
+const OBJETIVO_GAMA_ALTA_REGEX =
+  /\b(competicion|competencia|profesional|pro|kumite|wkf|aprobado\s*wkf|2\s*chaquetas|dos\s*chaquetas|combo|reversible|edicion\s+coleccionista|deluxe|elite|gamer)\b/;
+const CANDIDATO_GAMA_INFERIOR_REGEX =
+  /\b(principiante[s]?|iniciacion|basico[s]?|basica[s]?|introductorio|escolar|ligero|liviano|recreativo|entrenamiento\s+basico|infantil)\b/;
+const NIVEL_COMPETICION_CANDIDATO_REGEX =
+  /\b(competicion|competencia|kumite|wkf|aprobado\s*wkf|profesional|\bpro\b|elite|deluxe)\b/;
+const SENAL_COSTA_RICA_TEXTO_REGEX =
+  /(?:costa\s*rica|₡|\bcrc\b|colones|san\s*jose|heredia|alajuela|cartago|puntarenas|guanacaste|limon|escazu|curridabat|desamparados|\bgam\b|sinpe|\biva\b|\+506|(?<!\d)506[-.\s]?\d{4}[-.\s]?\d{4})/;
+const DOMINIO_EXTRANJERO_CCTLDS_REGEX =
+  /\.(?:cl|es|mx|ar|pe|uy|py|bo|ve|ec|uk|de|fr|it|pt|br|cn|jp|in|au|ca)(?:$|[/:?#])|\.(?:com|net|org)\.(?:mx|ar|co|cl|pe|br|es|ec|uy)(?:$|[/:?#])/;
 const RUIDO_EDITORIAL_LIBRO = new Set([
   'libro', 'libros', 'manga', 'novela', 'comic', 'en', 'ingles', 'english', 'espanol',
   'de', 'del', 'la', 'el', 'los', 'las', 'por', 'autor', 'tapa', 'blanda', 'dura',
@@ -568,7 +595,68 @@ const ALIAS_COMPARACION_CR = Object.freeze([
   [/\bsmart\s+tv\b/, 'televisor'],
   [/\btelevisores?\b/, 'smart tv'],
   [/\bpantallas?\b/, 'smart tv televisor'],
+  [
+    /\b(?:karategi|karategui)\b/,
+    'karategi karategui uniforme de karate traje de karate kimono de karate combo kumite karate',
+  ],
+  [
+    /\buniformes?\s+(?:de\s+)?karate\b/,
+    'karategi karategui uniforme de karate traje de karate kimono de karate combo kumite',
+  ],
+  [
+    /\btrajes?\s+(?:de\s+)?karate\b/,
+    'karategi karategui uniforme de karate traje de karate combo kumite',
+  ],
+  [
+    /\bkimonos?\s+(?:de\s+)?karate\b/,
+    'karategi karategui uniforme de karate kimono de karate',
+  ],
+  [
+    /\bcombos?\s+(?:de\s+)?kumite\b/,
+    'karategi karategui uniforme de karate combo kumite kumite karate',
+  ],
+  [/\b(?:judogi|judogui)\b/, 'judogi judogui uniforme de judo traje de judo'],
+  [/\buniformes?\s+(?:de\s+)?judo\b/, 'judogi judogui uniforme de judo'],
+  [/\bdobok\b/, 'dobok uniforme de taekwondo'],
+  [/\buniformes?\s+(?:de\s+)?taekwondo\b/, 'dobok uniforme de taekwondo'],
 ]);
+
+const SINONIMOS_CONSULTA_LOCAL_CR = Object.freeze({
+  uniforme_artes_marciales: {
+    karate_competicion: {
+      ronda1: [
+        'uniforme de karate kumite Costa Rica',
+        'karategui kumite WKF Costa Rica',
+      ],
+      ronda2: [
+        'karategui Costa Rica precio',
+        'uniforme de karate competencia Costa Rica',
+      ],
+    },
+    karate_general: {
+      ronda1: [
+        'uniforme de karate Costa Rica',
+        'karategui Costa Rica precio',
+      ],
+      ronda2: [
+        'traje de karate Costa Rica',
+        'kimono karate Costa Rica precio',
+      ],
+    },
+    judo: {
+      ronda1: ['uniforme de judo judogi Costa Rica'],
+      ronda2: ['judogui judo Costa Rica precio'],
+    },
+    taekwondo: {
+      ronda1: ['uniforme taekwondo dobok Costa Rica'],
+      ronda2: ['dobok taekwondo Costa Rica precio'],
+    },
+    bjj: {
+      ronda1: ['kimono jiu jitsu bjj gi Costa Rica'],
+      ronda2: ['uniforme jiu jitsu Costa Rica precio'],
+    },
+  },
+});
 
 function sanitizarConsultaProducto(texto) {
   return String(texto || '')
@@ -655,6 +743,57 @@ function construirConsultasBusquedaCr(nombreProducto, perfilObjetivo = null) {
     consultaPrecisa,
     consultaNuclear: consultaNuclear.slice(0, 90),
     consultaAmpliacion: consultaAmpliacion.slice(0, 110),
+  };
+}
+
+function detectarDisciplinaArtesMarciales(texto) {
+  const norm = normalizarTextoComparable(texto);
+  if (!norm) return null;
+  if (/\b(karategi|karategui|karate|kumite|kata)\b/.test(norm)) return 'karate';
+  if (/\b(judogi|judogui|judo)\b/.test(norm)) return 'judo';
+  if (/\b(dobok|taekwondo|tkd)\b/.test(norm)) return 'taekwondo';
+  if (/\b(jiu\s*jitsu|jiujitsu|bjj)\b/.test(norm)) return 'bjj';
+  return null;
+}
+
+function expandirConsultasSinonimoCr(perfilObjetivo, nombreProducto = '') {
+  const textoFuente =
+    typeof nombreProducto === 'string' && nombreProducto.trim()
+      ? nombreProducto
+      : perfilObjetivo?.nombreOriginal || '';
+  const norm = normalizarTextoComparable(textoFuente);
+  const { consultaSanitizada, consultaPrecisa, consultaNuclear, consultaAmpliacion } =
+    construirConsultasBusquedaCr(textoFuente, perfilObjetivo);
+
+  const categoria = perfilObjetivo?.categoria || detectarCategoriaProducto(textoFuente);
+  let consultasRonda1 = [
+    `${consultaPrecisa} precio Costa Rica`,
+    `${consultaNuclear} comprar Costa Rica`,
+  ];
+  let consultasRonda2 = [consultaAmpliacion];
+
+  if (categoria === 'uniforme_artes_marciales') {
+    const disc = detectarDisciplinaArtesMarciales(norm) || 'karate';
+    const mapaDisc = SINONIMOS_CONSULTA_LOCAL_CR.uniforme_artes_marciales;
+    if (disc === 'karate') {
+      const esCompeticion =
+        /\b(kumite|competicion|competencia|wkf|2\s*chaquetas|dos\s*chaquetas|combo|pro)\b/.test(norm);
+      const grupo = esCompeticion ? mapaDisc.karate_competicion : mapaDisc.karate_general;
+      consultasRonda1 = [`${consultaPrecisa} Costa Rica`, ...grupo.ronda1];
+      consultasRonda2 = [...grupo.ronda2];
+    } else if (mapaDisc[disc]) {
+      consultasRonda1 = [`${consultaPrecisa} Costa Rica`, ...mapaDisc[disc].ronda1];
+      consultasRonda2 = [...mapaDisc[disc].ronda2];
+    }
+  }
+
+  return {
+    consultaSanitizada,
+    consultaPrecisa,
+    consultaNuclear,
+    consultaAmpliacion,
+    consultasRonda1: Array.from(new Set(consultasRonda1.filter(Boolean))),
+    consultasRonda2: Array.from(new Set(consultasRonda2.filter(Boolean))),
   };
 }
 
@@ -898,6 +1037,10 @@ function esComercioDigitalCostaRica(urlOrHost, html = '') {
     return false;
   }
 
+  if (DOMINIO_EXTRANJERO_CCTLDS_REGEX.test(host)) {
+    return false;
+  }
+
   if (host.endsWith('.cr')) {
     return true;
   }
@@ -912,7 +1055,7 @@ function esComercioDigitalCostaRica(urlOrHost, html = '') {
       return true;
     }
     const htmlNorm = normalizarTextoComparable(html);
-    if (/(?:costa\s*rica|₡|\bcrc\b|colones|san\s*jose|\bgam\b|sinpe|\biva\b|\+506)/.test(htmlNorm)) {
+    if (SENAL_COSTA_RICA_TEXTO_REGEX.test(htmlNorm)) {
       return true;
     }
   }
@@ -999,6 +1142,7 @@ function decodificarEntidadesHtml(texto, maxLen = 220) {
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
     .replace(/&nbsp;/gi, ' ')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
     .replace(/&#(\d+);/g, (_, num) => String.fromCharCode(Number(num)))
     .replace(/\s+/g, ' ')
     .trim()
@@ -1357,6 +1501,12 @@ function extraerPrecioContadoSinCuotas(texto) {
       if (PATRON_CONTEXTO_NO_CONTADO.test(ventana)) {
         continue;
       }
+      if (
+        moneda === 'USD' &&
+        /\b(?:clp|cop|mxn|ars|pen|uyu|pyg|bob|cad|aud|eur)\b|mx\$|cl\$|ar\$/i.test(ventana)
+      ) {
+        continue;
+      }
       const monto = parsearNumeroPrecioCr(match[1]);
       if (monto && monto >= minMonto) {
         return { precio: monto, moneda };
@@ -1401,6 +1551,36 @@ function extraerPrecioDeTexto(texto) {
     }
   }
 
+  return null;
+}
+
+const PATRON_MONEDA_EXTRANJERA_TEXTO =
+  /(?:€\s*[0-9]|[0-9]\s*€|\b(?:eur|clp|cop|mxn|ars|pen|uyu|pyg|bob|gbp|cad|jpy|brl)\b|pesos\s+(?:chilenos|mexicanos|colombianos|argentinos)|(?:^|\s)euros?\b)/i;
+
+function clasificarMonedaComercio(currRaw) {
+  const curr = String(currRaw || '').trim().toUpperCase();
+  if (!curr) {
+    return { moneda: null, monedaExtranjeraNoCr: null };
+  }
+  if (curr === 'USD' || curr === 'CRC') {
+    return { moneda: curr, monedaExtranjeraNoCr: null };
+  }
+  if (MONEDAS_EXTRANJERAS_NO_CR.has(curr) || /^[A-Z]{3}$/.test(curr)) {
+    return { moneda: null, monedaExtranjeraNoCr: curr };
+  }
+  return { moneda: null, monedaExtranjeraNoCr: null };
+}
+
+function detectarCodigoMonedaExtranjeraTexto(texto = '') {
+  const fuente = String(texto || '');
+  if (!fuente) return null;
+  if (/€|\beur(?:os?)?\b/i.test(fuente)) return 'EUR';
+  if (/\bclp\b|pesos\s+chilenos/i.test(fuente)) return 'CLP';
+  if (/\bcop\b|pesos\s+colombianos/i.test(fuente)) return 'COP';
+  if (/\bmxn\b|mx\$|pesos\s+mexicanos/i.test(fuente)) return 'MXN';
+  if (/\bars\b|pesos\s+argentinos/i.test(fuente)) return 'ARS';
+  if (/\bpen\b/i.test(fuente)) return 'PEN';
+  if (/\bgbp\b|£/i.test(fuente)) return 'GBP';
   return null;
 }
 
@@ -1476,11 +1656,25 @@ function extraerProductoDesdeJsonLd(htmlTexto) {
   }
 
   const ofertas = aplanarOfertasJsonLd(productoEncontrado.offers);
+  const ofertasConDisponibilidad = ofertas.filter(
+    (offer) => typeof offer?.availability === 'string' && offer.availability.trim()
+  );
+  const tieneInStockJsonLd = ofertasConDisponibilidad.some((offer) =>
+    /(?:instock|preorder|limitedavailability|onlineonly)/i.test(String(offer.availability))
+  );
+  const todosAgotadosJsonLd =
+    ofertasConDisponibilidad.length > 0 &&
+    !tieneInStockJsonLd &&
+    ofertasConDisponibilidad.every((offer) =>
+      /(?:outofstock|soldout|discontinued)/i.test(String(offer.availability))
+    );
+
   let tieneAlgunOutOfStock = false;
   let precioJson = null;
   let monedaJson = null;
+  let monedaExtranjeraNoCr = null;
   let sellerJson = '';
-  let disponibilidadOk = true;
+  let disponibilidadOk = !todosAgotadosJsonLd;
 
   const ofertasActivas = ofertas.filter((offer) => {
     const avail = String(offer?.availability || '').toLowerCase();
@@ -1501,10 +1695,13 @@ function extraerProductoDesdeJsonLd(htmlTexto) {
       typeof bruto === 'number' && Number.isFinite(bruto) && bruto > 0
         ? Number(bruto.toFixed(2))
         : parsearNumeroPrecioCr(bruto);
+    const clasifCurr = clasificarMonedaComercio(offer?.priceCurrency);
+    if (clasifCurr.monedaExtranjeraNoCr && !monedaExtranjeraNoCr) {
+      monedaExtranjeraNoCr = clasifCurr.monedaExtranjeraNoCr;
+    }
     if (monto && monto > 0) {
       precioJson = monto;
-      const curr = String(offer?.priceCurrency || '').trim().toUpperCase();
-      monedaJson = curr === 'USD' ? 'USD' : curr === 'CRC' || !curr ? 'CRC' : null;
+      monedaJson = clasifCurr.moneda || (clasifCurr.monedaExtranjeraNoCr ? null : 'CRC');
       if (offer?.seller?.name) {
         sellerJson = decodificarEntidadesHtml(String(offer.seller.name), 80);
       }
@@ -1530,9 +1727,122 @@ function extraerProductoDesdeJsonLd(htmlTexto) {
     orgName,
     comercioJson: sellerJson || publisherJson || orgName || '',
     precio: precioJson,
-    moneda: monedaJson || 'CRC',
+    moneda: monedaJson,
+    monedaExtranjeraNoCr,
     disponibilidadOk,
+    tieneInStockJsonLd,
+    todosAgotadosJsonLd,
   };
+}
+
+function tieneBotonCompraActivoHtml(htmlTexto = '') {
+  const html = String(htmlTexto || '');
+  if (!html) return false;
+
+  const botonesRegex =
+    /<(button|a)\b([^>]*)>([\s\S]{0,160}?)<\/\1>|<input\b([^>]*\btype=["'](?:submit|button)["'][^>]*)>/gi;
+  let match;
+  while ((match = botonesRegex.exec(html)) !== null) {
+    const attrs = String(match[2] || match[4] || '');
+    const inner = match[3] ? normalizarTextoComparable(decodificarEntidadesHtml(match[3], 120)) : '';
+    const valueAttrMatch = attrs.match(/\bvalue=["']([^"']+)["']/i);
+    const textoBoton = `${inner} ${normalizarTextoComparable(valueAttrMatch ? valueAttrMatch[1] : '')}`.trim();
+    if (
+      !/\b(agregar al carrito|anadir al carrito|comprar ahora|add to cart|agregar a la bolsa|anadir a la cesta)\b/.test(
+        textoBoton
+      )
+    ) {
+      continue;
+    }
+    const estaDeshabilitado =
+      /\bdisabled\b/i.test(attrs) ||
+      /\baria-disabled=["']true["']/i.test(attrs) ||
+      /\bclass=["'][^"']*\b(?:disabled|is-disabled|btn-disabled)\b/i.test(attrs);
+    if (!estaDeshabilitado) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function detectarProductoAgotado(htmlTexto = '', datosJsonLd = null) {
+  const html = String(htmlTexto || '');
+
+  // Nivel 1: JSON-LD (objeto recibido o extraido del HTML)
+  let jsonLdEval = datosJsonLd;
+  if (!jsonLdEval && html) {
+    jsonLdEval = extraerProductoDesdeJsonLd(html);
+  }
+
+  if (jsonLdEval && typeof jsonLdEval === 'object') {
+    if (jsonLdEval.tieneInStockJsonLd === true) {
+      return { agotado: false };
+    }
+    if (jsonLdEval.todosAgotadosJsonLd === true || jsonLdEval.disponibilidadOk === false) {
+      return { agotado: true, motivo: 'producto_agotado_jsonld' };
+    }
+
+    // Soporte directo para objeto JSON-LD crudo pasado en pruebas
+    const ofertasRaw = jsonLdEval.offers
+      ? aplanarOfertasJsonLd(jsonLdEval.offers)
+      : jsonLdEval.availability
+        ? [jsonLdEval]
+        : [];
+    const conAvail = ofertasRaw.filter(
+      (offer) => typeof offer?.availability === 'string' && offer.availability.trim()
+    );
+    if (conAvail.length > 0) {
+      const hayStock = conAvail.some((offer) =>
+        /(?:instock|preorder|limitedavailability|onlineonly)/i.test(String(offer.availability))
+      );
+      if (hayStock) {
+        return { agotado: false };
+      }
+      const todoAgotado = conAvail.every((offer) =>
+        /(?:outofstock|soldout|discontinued)/i.test(String(offer.availability))
+      );
+      if (todoAgotado) {
+        return { agotado: true, motivo: 'producto_agotado_jsonld' };
+      }
+    }
+  }
+
+  if (!html) {
+    return { agotado: false };
+  }
+
+  // Nivel 2: HTML visible de PDP cuando JSON-LD no reporto InStock
+  const textoVisible = normalizarTextoComparable(extraerTextoVisibleHtml(html));
+  const tieneAvisoInequivocoAgotado =
+    /\b(avisame\s+cuando\s+este\s+disponible|notificarme\s+cuando\s+este\s+disponible|notify\s+me\s+when\s+available|producto\s+agotado|actualmente\s+agotado|temporalmente\s+agotado|articulo\s+agotado|sin\s+existencias\s+disponibles|currently\s+out\s+of\s+stock)\b/.test(
+      textoVisible
+    );
+
+  const botonActivo = tieneBotonCompraActivoHtml(html);
+  if (tieneAvisoInequivocoAgotado && !botonActivo) {
+    return { agotado: true, motivo: 'producto_agotado' };
+  }
+  if (
+    /\b(avisame\s+cuando\s+este\s+disponible|notify\s+me\s+when\s+available|producto\s+agotado|actualmente\s+agotado|temporalmente\s+agotado|sin\s+existencias\s+disponibles)\b/.test(
+      textoVisible
+    )
+  ) {
+    return { agotado: true, motivo: 'producto_agotado' };
+  }
+
+  const tieneBadgeAgotado =
+    /\bclass=["'][^"']*(?:out-of-stock|outofstock|product-out-of-stock|stock-agotado)[^"']*["']/i.test(
+      html
+    ) ||
+    /<(?:span|button|div|p|strong|small|label)\b[^>]*>\s*(?:agotado|sold\s+out|sin\s+stock)\s*<\/(?:span|button|div|p|strong|small|label)>/i.test(
+      html
+    );
+
+  if (tieneBadgeAgotado && !botonActivo) {
+    return { agotado: true, motivo: 'producto_agotado' };
+  }
+
+  return { agotado: false };
 }
 
 function extraerDatosProductoDesdeHtml(htmlTexto, urlFinal = '', snippetTexto = '') {
@@ -1548,16 +1858,18 @@ function extraerDatosProductoDesdeHtml(htmlTexto, urlFinal = '', snippetTexto = 
   const esCascaronSpaVacio = detectarCascaronSpaVacio(html, tieneEsquemaProducto);
 
   const jsonLd = extraerProductoDesdeJsonLd(html);
+  const estadoStock = detectarProductoAgotado(html, jsonLd);
   let precio = null;
   let moneda = null;
   let fuenteExtraccion = null;
-  const disponibilidadOk = jsonLd ? jsonLd.disponibilidadOk : true;
+  let monedaExtranjeraNoCr = jsonLd?.monedaExtranjeraNoCr || null;
+  const disponibilidadOk = (jsonLd ? jsonLd.disponibilidadOk : true) && !estadoStock.agotado;
 
-  if (jsonLd && jsonLd.disponibilidadOk && jsonLd.precio) {
+  if (jsonLd && jsonLd.disponibilidadOk && jsonLd.precio && jsonLd.moneda) {
     precio = jsonLd.precio;
     moneda = jsonLd.moneda;
     fuenteExtraccion = 'json_ld';
-  } else if (!jsonLd || jsonLd.disponibilidadOk) {
+  } else if ((!jsonLd || jsonLd.disponibilidadOk) && !monedaExtranjeraNoCr) {
     // Prioridad 2: OpenGraph / Microdata / WooCommerce <ins>
     const metaPrecio = extraerMetaTagHtml(html, ['og:price:amount', 'product:price:amount']);
     const metaMoneda = extraerMetaTagHtml(html, ['og:price:currency', 'product:price:currency']).toUpperCase();
@@ -1565,48 +1877,69 @@ function extraerDatosProductoDesdeHtml(htmlTexto, urlFinal = '', snippetTexto = 
     const itemPropMoneda = html.match(/itemprop=["']priceCurrency["'][^>]*\bcontent=["']([A-Z]{3})["']/i);
 
     if (metaPrecio) {
-      const monto = parsearNumeroPrecioCr(metaPrecio);
-      if (monto) {
-        precio = monto;
-        moneda = metaMoneda === 'USD' ? 'USD' : 'CRC';
-        fuenteExtraccion = 'opengraph';
+      const clasifMeta = clasificarMonedaComercio(metaMoneda);
+      if (clasifMeta.monedaExtranjeraNoCr) {
+        monedaExtranjeraNoCr = clasifMeta.monedaExtranjeraNoCr;
+      } else {
+        const monto = parsearNumeroPrecioCr(metaPrecio);
+        if (monto) {
+          precio = monto;
+          moneda = clasifMeta.moneda || 'CRC';
+          fuenteExtraccion = 'opengraph';
+        }
       }
-    } else if (itemPropPrecio) {
-      const monto = parsearNumeroPrecioCr(itemPropPrecio[1]);
-      if (monto) {
-        precio = monto;
-        moneda = itemPropMoneda && itemPropMoneda[1].toUpperCase() === 'USD' ? 'USD' : 'CRC';
-        fuenteExtraccion = 'microdata';
-      }
-    }
-
-    if (!precio) {
-      const insMatch = htmlSinTachados.match(/<ins\b[^>]*>([\s\S]{1,300}?)<\/ins>/i);
-      if (insMatch) {
-        const precioIns = extraerPrecioContadoSinCuotas(extraerTextoVisibleHtml(insMatch[1]));
-        if (precioIns) {
-          precio = precioIns.precio;
-          moneda = precioIns.moneda;
-          fuenteExtraccion = 'html_oferta';
+    } else if (itemPropPrecio && !monedaExtranjeraNoCr) {
+      const clasifItem = clasificarMonedaComercio(itemPropMoneda ? itemPropMoneda[1] : '');
+      if (clasifItem.monedaExtranjeraNoCr) {
+        monedaExtranjeraNoCr = clasifItem.monedaExtranjeraNoCr;
+      } else {
+        const monto = parsearNumeroPrecioCr(itemPropPrecio[1]);
+        if (monto) {
+          precio = monto;
+          moneda = clasifItem.moneda || 'CRC';
+          fuenteExtraccion = 'microdata';
         }
       }
     }
 
-    if (!precio) {
+    if (!precio && !monedaExtranjeraNoCr) {
+      const insMatch = htmlSinTachados.match(/<ins\b[^>]*>([\s\S]{1,300}?)<\/ins>/i);
+      if (insMatch) {
+        const textoIns = extraerTextoVisibleHtml(insMatch[1]);
+        const codExtranjeraIns = detectarCodigoMonedaExtranjeraTexto(textoIns);
+        if (codExtranjeraIns) {
+          monedaExtranjeraNoCr = codExtranjeraIns;
+        } else {
+          const precioIns = extraerPrecioContadoSinCuotas(textoIns);
+          if (precioIns) {
+            precio = precioIns.precio;
+            moneda = precioIns.moneda;
+            fuenteExtraccion = 'html_oferta';
+          }
+        }
+      }
+    }
+
+    if (!precio && !monedaExtranjeraNoCr) {
       const jsonInlineMatch = htmlSinTachados.match(/"price"\s*:\s*"?([0-9][0-9.,]{1,12})"?/i);
       const currInlineMatch = htmlSinTachados.match(/"priceCurrency"\s*:\s*"([A-Z]{3})"/i);
       if (jsonInlineMatch) {
-        const monto = parsearNumeroPrecioCr(jsonInlineMatch[1]);
-        if (monto) {
-          precio = monto;
-          moneda = currInlineMatch && currInlineMatch[1].toUpperCase() === 'USD' ? 'USD' : 'CRC';
-          fuenteExtraccion = 'json_inline';
+        const clasifInline = clasificarMonedaComercio(currInlineMatch ? currInlineMatch[1] : '');
+        if (clasifInline.monedaExtranjeraNoCr) {
+          monedaExtranjeraNoCr = clasifInline.monedaExtranjeraNoCr;
+        } else {
+          const monto = parsearNumeroPrecioCr(jsonInlineMatch[1]);
+          if (monto) {
+            precio = monto;
+            moneda = clasifInline.moneda || 'CRC';
+            fuenteExtraccion = 'json_inline';
+          }
         }
       }
     }
 
     // Prioridad 3: Texto visible limpio + Snippet ignorando cuotas y envios gratis
-    if (!precio) {
+    if (!precio && !monedaExtranjeraNoCr) {
       const precioTexto = extraerPrecioContadoSinCuotas(textoVisibleHtml);
       if (precioTexto) {
         precio = precioTexto.precio;
@@ -1619,6 +1952,23 @@ function extraerDatosProductoDesdeHtml(htmlTexto, urlFinal = '', snippetTexto = 
           moneda = precioSnippet.moneda;
           fuenteExtraccion = 'snippet';
         }
+      }
+    }
+  }
+
+  if (!monedaExtranjeraNoCr && (!precio || fuenteExtraccion === 'texto_visible' || fuenteExtraccion === 'snippet')) {
+    const textoEvalMoneda = [tituloHtml, ogTitle, metaDescription, textoVisibleHtml, snippetTexto]
+      .filter(Boolean)
+      .join(' ');
+    const codExtranjera = detectarCodigoMonedaExtranjeraTexto(textoEvalMoneda);
+    const haySenalLocalCr =
+      SENAL_COSTA_RICA_TEXTO_REGEX.test(normalizarTextoComparable(textoEvalMoneda)) ||
+      (urlFinal && extraerHostNormalizado(urlFinal).endsWith('.cr'));
+    if (codExtranjera && (!haySenalLocalCr || moneda !== 'CRC')) {
+      monedaExtranjeraNoCr = codExtranjera;
+      if (fuenteExtraccion === 'texto_visible' || fuenteExtraccion === 'snippet') {
+        precio = null;
+        moneda = null;
       }
     }
   }
@@ -1648,12 +1998,22 @@ function extraerDatosProductoDesdeHtml(htmlTexto, urlFinal = '', snippetTexto = 
     nombre,
     precio,
     moneda: moneda || null,
+    monedaExtranjeraNoCr: monedaExtranjeraNoCr || null,
     comercioNombre,
     sellerName: jsonLd?.sellerJson || '',
     publisherName: jsonLd?.publisherJson || '',
     organizationName: jsonLd?.orgName || '',
     fuenteExtraccion,
     disponibilidadOk,
+    productoAgotado: estadoStock.agotado,
+    motivoProductoAgotado: estadoStock.motivo || null,
+    jsonLdStock: jsonLd
+      ? {
+          disponibilidadOk: jsonLd.disponibilidadOk,
+          tieneInStockJsonLd: jsonLd.tieneInStockJsonLd,
+          todosAgotadosJsonLd: jsonLd.todosAgotadosJsonLd,
+        }
+      : null,
     esProductoEstructurado: Boolean(jsonLd) || fuenteExtraccion === 'opengraph' || tieneEsquemaProducto,
     tituloHtml,
     ogTitle,
@@ -1680,12 +2040,16 @@ function extraerMetadatosHtml(htmlTexto, urlFinal = '', snippetTexto = '') {
     esCascaronSpaVacio: datos.esCascaronSpaVacio,
     precioHtml: datos.precio || null,
     monedaHtml: datos.moneda || null,
+    monedaExtranjeraNoCr: datos.monedaExtranjeraNoCr || null,
     comercioNombreHtml: datos.comercioNombre || null,
     sellerNameHtml: datos.sellerName || null,
     publisherNameHtml: datos.publisherName || null,
     organizationNameHtml: datos.organizationName || null,
     nombreProductoHtml: datos.nombre || null,
     disponibilidadOkHtml: datos.disponibilidadOk,
+    productoAgotado: datos.productoAgotado,
+    motivoProductoAgotado: datos.motivoProductoAgotado,
+    jsonLdStock: datos.jsonLdStock,
     fuenteExtraccionHtml: datos.fuenteExtraccion,
   };
 }
@@ -1697,8 +2061,26 @@ function limpiarMencionesSecundariasPantalla(textoNormalizado) {
   );
 }
 
-function esAccesorioORepuesto(texto) {
-  return ACCESORIOS_O_REPUESTOS_REGEX.test(normalizarTextoComparacion(texto));
+function esAccesorioArtesMarciales(texto) {
+  const norm = normalizarTextoComparable(texto);
+  if (!norm) return false;
+  if (ACCESORIOS_ARTES_MARCIALES_REGEX.test(norm)) {
+    return true;
+  }
+  if (PANTALON_SOLO_MARCIAL_REGEX.test(norm) && !INDICA_CONJUNTO_UNIFORME_MARCIAL_REGEX.test(norm)) {
+    return true;
+  }
+  return false;
+}
+
+function esAccesorioORepuesto(texto, categoriaObjetivo = null) {
+  if (ACCESORIOS_O_REPUESTOS_REGEX.test(normalizarTextoComparacion(texto))) {
+    return true;
+  }
+  if (categoriaObjetivo === 'uniforme_artes_marciales') {
+    return esAccesorioArtesMarciales(texto);
+  }
+  return false;
 }
 
 function detectarCategoriasTexto(textoNormalizado) {
@@ -1713,8 +2095,12 @@ function detectarCategoriasTexto(textoNormalizado) {
   if (depuradas.includes('videojuego') && depuradas.includes('consola')) {
     depuradas = depuradas.filter((clave) => clave !== 'consola');
   }
-  if (ARTES_MARCIALES_ESPECIFICO_REGEX.test(textoNormalizado) && depuradas.includes('calzado_ropa')) {
-    depuradas = depuradas.filter((clave) => clave !== 'calzado_ropa');
+  if (
+    (depuradas.includes('uniforme_artes_marciales') ||
+      ARTES_MARCIALES_ESPECIFICO_REGEX.test(textoNormalizado)) &&
+    (depuradas.includes('calzado_ropa') || depuradas.includes('deporte_fitness'))
+  ) {
+    depuradas = depuradas.filter((clave) => clave !== 'calzado_ropa' && clave !== 'deporte_fitness');
   }
   return depuradas;
 }
@@ -1836,7 +2222,7 @@ function extraerPerfilProducto(nombreProducto) {
   const normalizado = normalizarTextoComparacion(nombreOriginal);
   const categorias = detectarCategoriasTexto(normalizado);
   const categoria = categorias[0] || null;
-  const esAccesorio = esAccesorioORepuesto(normalizado);
+  const esAccesorio = esAccesorioORepuesto(normalizado, categoria);
   const marca =
     MARCAS_CONSUMO.find((m) => new RegExp(`\\b${m}\\b`).test(normalizado)) || null;
   const codigosModelo = extraerCodigosModeloTexto(normalizadoBase);
@@ -2018,9 +2404,9 @@ function verificarEvidenciaRealEnPagina(perfilObjetivo, evidencia = {}) {
 
   if (tokensNucleares.length >= 2) {
     if (
-      perfilObjetivo?.categoria === 'deporte_fitness' &&
+      perfilObjetivo?.categoria === 'uniforme_artes_marciales' &&
       ARTES_MARCIALES_ESPECIFICO_REGEX.test(normalizarTextoComparable(perfilObjetivo?.nombreOriginal || '')) &&
-      /\b(karategi|karate|kumite|judogi|dobok|taekwondo)\b/.test(textoNorm)
+      ARTES_MARCIALES_ESPECIFICO_REGEX.test(textoNorm)
     ) {
       return true;
     }
@@ -2065,6 +2451,14 @@ function slugContieneEvidenciaProducto(urlStr, perfilObjetivo) {
   const unicos = Array.from(new Set(tokensClave));
   const matches = unicos.filter((tok) => contieneTokenEnTexto(slugNorm, tok)).length;
 
+  if (
+    perfilObjetivo?.categoria === 'uniforme_artes_marciales' &&
+    ARTES_MARCIALES_ESPECIFICO_REGEX.test(slugNorm) &&
+    !esAccesorioArtesMarciales(slugBase)
+  ) {
+    return true;
+  }
+
   return matches >= 2 || (matches >= 1 && (unicos.length <= 1 || marcaOk));
 }
 
@@ -2105,6 +2499,18 @@ function evaluarCoincidenciaProducto(
       aceptado: false,
       nivel_coincidencia: null,
       motivo_clasificacion: 'dominio_no_comercial_o_extranjero',
+    };
+  }
+
+  const monedaCandNorm = String(candidato?.moneda || '').trim().toUpperCase();
+  if (
+    MONEDAS_EXTRANJERAS_NO_CR.has(monedaCandNorm) ||
+    DOMINIO_EXTRANJERO_CCTLDS_REGEX.test(extraerHostNormalizado(urlCandidato))
+  ) {
+    return {
+      aceptado: false,
+      nivel_coincidencia: null,
+      motivo_clasificacion: 'moneda_o_pais_no_cr',
     };
   }
 
@@ -2198,12 +2604,26 @@ function evaluarCoincidenciaProducto(
   );
 
   if (perfilObjetivo?.categoria) {
-    if (!perfilObjetivo.esAccesorio && esAccesorioORepuesto(textoCombinado)) {
+    if (!perfilObjetivo.esAccesorio && esAccesorioORepuesto(textoCombinado, perfilObjetivo.categoria)) {
       return {
         aceptado: false,
         nivel_coincidencia: null,
         motivo_clasificacion: 'accesorio_o_repuesto',
       };
+    }
+
+    if (perfilObjetivo.categoria === 'uniforme_artes_marciales') {
+      const discObj = detectarDisciplinaArtesMarciales(
+        normalizarTextoComparable(perfilObjetivo?.nombreOriginal || '')
+      );
+      const discCand = detectarDisciplinaArtesMarciales(textoCombinadoBase);
+      if (discObj && discCand && discCand !== discObj) {
+        return {
+          aceptado: false,
+          nivel_coincidencia: null,
+          motivo_clasificacion: 'categoria_cruzada',
+        };
+      }
     }
 
     if (categoriaCandidato && categoriaCandidato !== perfilObjetivo.categoria) {
@@ -2239,21 +2659,22 @@ function evaluarCoincidenciaProducto(
     }
   }
 
-  // Guardia de proporcion de precio cuando se conoce precioObjetivoCrc y no hay codigo de modelo exacto
-  if (precioObjNum !== null && precioCandCrc !== null && !matchExacto) {
-    if (
-      precioCandCrc < precioObjNum * RATIO_PRECIO_MIN_OBJETIVO ||
-      precioCandCrc > precioObjNum * RATIO_PRECIO_MAX_OBJETIVO
-    ) {
-      return {
-        aceptado: false,
-        nivel_coincidencia: null,
-        motivo_clasificacion: 'precio_fuera_de_rango',
-      };
-    }
-  }
-
   const normNombreObjetivo = normalizarTextoComparable(perfilObjetivo?.nombreOriginal || '');
+
+  const aplicarGuardiaFinal = (resultadoClasificacion) => {
+    if (!resultadoClasificacion?.aceptado) {
+      return resultadoClasificacion;
+    }
+    const falloGuardia = verificarGuardiaPrecioYGama({
+      precioObjNum,
+      precioCandCrc,
+      textoObjetivoBase: normNombreObjetivo,
+      textoCandidatoBase: textoCombinadoBase,
+      nivel: resultadoClasificacion.nivel_coincidencia,
+    });
+    return falloGuardia || resultadoClasificacion;
+  };
+
   const volObjetivo = extraerNumeroVolumenLibro(normNombreObjetivo);
   if (perfilObjetivo?.categoria === 'libro_manga' || volObjetivo !== null) {
     const tokensLibroObj = extraerTokensTituloLibro(perfilObjetivo?.nombreOriginal || '');
@@ -2264,54 +2685,83 @@ function evaluarCoincidenciaProducto(
       const volCandidato = extraerNumeroVolumenLibro(textoCombinadoBase);
       if (volObjetivo !== null && volCandidato !== null) {
         if (volCandidato === volObjetivo) {
-          return {
+          return aplicarGuardiaFinal({
             aceptado: true,
             nivel_coincidencia: 'modelo_exacto',
             motivo_clasificacion: 'Coincidencia exacta de título y volumen',
-          };
+          });
         }
-        return {
+        return aplicarGuardiaFinal({
           aceptado: true,
           nivel_coincidencia: 'similar',
           motivo_clasificacion: 'Otro volumen del mismo título',
-        };
+        });
       }
       if (volObjetivo === null) {
-        return {
+        return aplicarGuardiaFinal({
           aceptado: true,
           nivel_coincidencia: 'modelo_exacto',
           motivo_clasificacion: 'Coincidencia exacta de título editorial',
-        };
+        });
       }
     }
   }
 
   if (
-    perfilObjetivo?.categoria === 'deporte_fitness' &&
+    perfilObjetivo?.categoria === 'uniforme_artes_marciales' &&
     ARTES_MARCIALES_ESPECIFICO_REGEX.test(normNombreObjetivo)
   ) {
     const tokensMarcialesObj = TOKENS_ARTES_MARCIALES_NUCLEARES.filter((tok) =>
       contieneTokenEnTexto(normNombreObjetivo, tok)
     );
-    const coincidenciasMarciales = tokensMarcialesObj.filter((tok) =>
-      contieneTokenEnTexto(textoCombinado, tok)
+    const coincidenciasDirectas = tokensMarcialesObj.filter((tok) =>
+      contieneTokenEnTexto(textoCombinadoBase, tok)
     );
-    if (coincidenciasMarciales.length >= 2) {
-      return {
+    const tokensModeloEsp = tokensDistintivos.filter(
+      (tok) =>
+        !/^(?:karategi|karategui|karate|kumite|kata|judogi|judogui|judo|dobok|taekwondo|kimono|bjj|competicion|competencia|uniforme|uniformes|traje|trajes|combo|combos|wkf|chaqueta|chaquetas|pantalon|pantalones|ligero|tradicional|blanco|negro|azul|talla)$/.test(
+          tok
+        )
+    );
+    const coincideModeloEsp =
+      tokensModeloEsp.length > 0 &&
+      tokensModeloEsp.every((tok) => contieneTokenEnTexto(textoCombinadoBase, tok));
+    const marcasMarciales = MARCAS_CONSUMO.concat([
+      'arawaza',
+      'everlast',
+      'tokaido',
+      'adidas',
+      'daedo',
+      'shureido',
+    ]);
+    const hayOtraMarcaMarcial = marcasMarciales.some(
+      (m) =>
+        contieneTokenEnTexto(textoCombinadoBase, m) && !contieneTokenEnTexto(normNombreObjetivo, m)
+    );
+
+    if (
+      coincideModeloEsp &&
+      (coincidenciasDirectas.length >= 1 || ARTES_MARCIALES_ESPECIFICO_REGEX.test(textoCombinadoBase))
+    ) {
+      return aplicarGuardiaFinal({
+        aceptado: true,
+        nivel_coincidencia: 'modelo_exacto',
+        motivo_clasificacion: 'Coincidencia exacta de modelo y uniforme de artes marciales',
+      });
+    }
+    if (coincidenciasDirectas.length >= 2 && !hayOtraMarcaMarcial) {
+      return aplicarGuardiaFinal({
         aceptado: true,
         nivel_coincidencia: 'modelo_exacto',
         motivo_clasificacion: 'Coincidencia exacta de equipo de artes marciales',
-      };
+      });
     }
-    if (
-      coincidenciasMarciales.length >= 1 ||
-      /\b(?:karategi|karate|kumite|judogi|dobok|taekwondo)\b/.test(textoCombinado)
-    ) {
-      return {
+    if (coincidenciasDirectas.length >= 1 || ARTES_MARCIALES_ESPECIFICO_REGEX.test(textoCombinado)) {
+      return aplicarGuardiaFinal({
         aceptado: true,
         nivel_coincidencia: 'similar',
         motivo_clasificacion: 'Alternativa comparable dentro de la misma categoría',
-      };
+      });
     }
   }
 
@@ -2321,11 +2771,11 @@ function evaluarCoincidenciaProducto(
 
   if (perfilObjetivo?.codigosModelo?.length > 0) {
     if (matchExacto) {
-      return {
+      return aplicarGuardiaFinal({
         aceptado: true,
         nivel_coincidencia: 'modelo_exacto',
         motivo_clasificacion: 'Coincidencia exacta de código de modelo',
-      };
+      });
     }
 
     const raicesObjetivo = perfilObjetivo.codigosModelo
@@ -2351,11 +2801,11 @@ function evaluarCoincidenciaProducto(
       });
 
     if (matchPrefijo) {
-      return {
+      return aplicarGuardiaFinal({
         aceptado: true,
         nivel_coincidencia: 'modelo_exacto',
         motivo_clasificacion: 'Coincidencia directa de serie de modelo',
-      };
+      });
     }
   } else {
     const tokensNucleares = Array.isArray(perfilObjetivo?.tokensNucleares)
@@ -2372,11 +2822,11 @@ function evaluarCoincidenciaProducto(
       tieneSuficientesNucleares &&
       tokensNucleares.every((tok) => contieneTokenEnTexto(textoCombinado, tok))
     ) {
-      return {
+      return aplicarGuardiaFinal({
         aceptado: true,
         nivel_coincidencia: 'modelo_exacto',
         motivo_clasificacion: 'Mismo producto identificado',
-      };
+      });
     }
 
     if (perfilObjetivo?.marca && perfilObjetivo?.categoria) {
@@ -2386,22 +2836,76 @@ function evaluarCoincidenciaProducto(
         textoCombinado.includes(atr)
       );
       if (coincideMarca && coincideCategoria && coincideAtributo) {
-        return {
+        return aplicarGuardiaFinal({
           aceptado: true,
           nivel_coincidencia: 'modelo_exacto',
           motivo_clasificacion: 'Coincidencia de marca y especificaciones clave',
-        };
+        });
       }
     }
   }
 
-  return {
+  return aplicarGuardiaFinal({
     aceptado: true,
     nivel_coincidencia: 'similar',
     motivo_clasificacion: perfilObjetivo?.categoria
       ? 'Alternativa comparable dentro de la misma categoría'
       : 'Opción comparable verificada en comercio',
-  };
+  });
+}
+
+function verificarGuardiaPrecioYGama({
+  precioObjNum,
+  precioCandCrc,
+  textoObjetivoBase,
+  textoCandidatoBase,
+  nivel,
+}) {
+  if (precioObjNum === null || precioCandCrc === null) {
+    return null;
+  }
+  if (precioCandCrc > precioObjNum * RATIO_PRECIO_MAX_OBJETIVO) {
+    return {
+      aceptado: false,
+      nivel_coincidencia: null,
+      motivo_clasificacion: 'precio_fuera_de_rango',
+    };
+  }
+  if (nivel === 'modelo_exacto') {
+    if (precioCandCrc < precioObjNum * RATIO_PRECIO_MIN_EXACTO) {
+      return {
+        aceptado: false,
+        nivel_coincidencia: null,
+        motivo_clasificacion: 'precio_fuera_de_rango',
+      };
+    }
+    return null;
+  }
+  if (
+    precioObjNum >= UMBRAL_GAMA_ALTA_CRC &&
+    OBJETIVO_GAMA_ALTA_REGEX.test(textoObjetivoBase) &&
+    CANDIDATO_GAMA_INFERIOR_REGEX.test(textoCandidatoBase) &&
+    !NIVEL_COMPETICION_CANDIDATO_REGEX.test(textoCandidatoBase) &&
+    precioCandCrc < precioObjNum * RATIO_PRECIO_MIN_PRINCIPIANTE_GAMA_ALTA
+  ) {
+    return {
+      aceptado: false,
+      nivel_coincidencia: null,
+      motivo_clasificacion: 'gama_inferior_no_comparable',
+    };
+  }
+  const pisoMinimo =
+    precioObjNum >= UMBRAL_GAMA_ALTA_CRC
+      ? RATIO_PRECIO_MIN_SIMILAR_GAMA_ALTA
+      : RATIO_PRECIO_MIN_OBJETIVO;
+  if (precioCandCrc < precioObjNum * pisoMinimo) {
+    return {
+      aceptado: false,
+      nivel_coincidencia: null,
+      motivo_clasificacion: 'precio_fuera_de_rango',
+    };
+  }
+  return null;
 }
 
 function detectarSoft404(htmlTexto, tituloOPagina = '') {
@@ -2714,6 +3218,28 @@ async function verificarUrlEnVivo(
     }
 
     const metadatos = extraerMetadatosHtml(fragmentoHtml, urlActual);
+    const estadoAgotado = detectarProductoAgotado(fragmentoHtml, metadatos.jsonLdStock);
+    if (estadoAgotado.agotado) {
+      return {
+        valida: false,
+        status,
+        urlFinal: urlActual,
+        motivo: 'producto_agotado',
+      };
+    }
+
+    if (
+      metadatos.monedaExtranjeraNoCr ||
+      DOMINIO_EXTRANJERO_CCTLDS_REGEX.test(extraerHostNormalizado(urlActual))
+    ) {
+      return {
+        valida: false,
+        status,
+        urlFinal: urlActual,
+        motivo: 'moneda_o_pais_no_cr',
+      };
+    }
+
     const urlOpaca = esUrlProductoParametricaOpaca(urlActual);
     const evidenciaBasica = verificarEvidenciaRealEnPagina(perfilObjetivo, {
       urlFinal: urlActual,
@@ -2747,12 +3273,14 @@ async function verificarUrlEnVivo(
       esCascaronSpaVacio: metadatos.esCascaronSpaVacio && !evidenciaBasica,
       precioHtml: metadatos.precioHtml,
       monedaHtml: metadatos.monedaHtml,
+      monedaExtranjeraNoCr: metadatos.monedaExtranjeraNoCr || null,
       comercioNombreHtml: metadatos.comercioNombreHtml,
       sellerNameHtml: metadatos.sellerNameHtml,
       publisherNameHtml: metadatos.publisherNameHtml,
       organizationNameHtml: metadatos.organizationNameHtml,
       nombreProductoHtml: metadatos.nombreProductoHtml,
       disponibilidadOkHtml: metadatos.disponibilidadOkHtml,
+      productoAgotado: metadatos.productoAgotado,
       fuenteExtraccionHtml: metadatos.fuenteExtraccionHtml,
       evidenciaHtmlExtraida: true,
     };
@@ -2763,7 +3291,7 @@ async function verificarUrlEnVivo(
 
 function esTextoSenalCostaRica(texto) {
   const norm = normalizarTextoComparable(texto);
-  return /(?:costa\s*rica|₡|\bcrc\b|colones|san\s*jose|\bgam\b|sinpe|\+506)/.test(norm);
+  return SENAL_COSTA_RICA_TEXTO_REGEX.test(norm);
 }
 
 function inferirComercioDesdeEntrada(titulo, urlStr) {
@@ -3175,9 +3703,18 @@ function particionarPorCategoriaPrevia(candidatos, perfilObjetivo, estricto = fa
     const textoBase = normalizarTextoComparable(textoCrudo);
     const texto = normalizarTextoComparacion(textoCrudo);
 
-    if (!perfilObjetivo.esAccesorio && esAccesorioORepuesto(texto)) {
+    if (!perfilObjetivo.esAccesorio && esAccesorioORepuesto(texto, perfilObjetivo.categoria)) {
       descartadosCategoria += 1;
       continue;
+    }
+
+    if (perfilObjetivo.categoria === 'uniforme_artes_marciales') {
+      const discObj = detectarDisciplinaArtesMarciales(perfilObjetivo.nombreOriginal || '');
+      const discCand = detectarDisciplinaArtesMarciales(textoBase);
+      if (discObj && discCand && discCand !== discObj) {
+        descartadosCategoria += 1;
+        continue;
+      }
     }
 
     const catDetectada = detectarCategoriaProducto(texto);
@@ -3478,7 +4015,7 @@ async function buscarConSerperCostaRica(
         .map((q) => String(q || '').trim().slice(0, 180))
         .filter(Boolean)
     )
-  ).slice(0, 2);
+  ).slice(0, 3);
 
   if (!keyLimpia || listaConsultas.length === 0) {
     return [];
@@ -3613,33 +4150,52 @@ async function buscarEnWebDirectaCostaRica(
     Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     'Accept-Language': 'es-CR,es;q=0.9,en;q=0.8',
   };
-  const htmlDdg = await fetchBuscadorConTimeout(
-    `https://html.duckduckgo.com/html/?q=${encodeURIComponent(queryLimpia)}`,
-    { method: 'GET', headers: headersDdg },
-    fetchImpl,
-    timeoutDirecto
-  );
-  if (htmlDdg !== null) {
-    const parsedHtmlDdg = parsearResultadosDuckDuckGoHtml(htmlDdg);
-    crudos.push(...parsedHtmlDdg);
+  const queriesDdg =
+    Array.isArray(consultas) && consultas.length > 1
+      ? Array.from(
+          new Set(
+            consultas
+              .map((q) => String(q || '').trim().slice(0, 180))
+              .filter(Boolean)
+          )
+        ).slice(0, 3)
+      : [queryLimpia];
 
-    if (parsedHtmlDdg.length < 4) {
-      const liteDdg = await fetchBuscadorConTimeout(
-        `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(queryLimpia)}`,
+  const htmlResponses = await Promise.allSettled(
+    queriesDdg.map((q) =>
+      fetchBuscadorConTimeout(
+        `https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}&kl=cr-es`,
         { method: 'GET', headers: headersDdg },
         fetchImpl,
         timeoutDirecto
-      );
-      if (liteDdg) {
-        crudos.push(...parsearResultadosDuckDuckGoLite(liteDdg));
-      }
+      )
+    )
+  );
+  let huboHtmlDdgValido = false;
+  for (const resDdg of htmlResponses) {
+    if (resDdg.status === 'fulfilled' && resDdg.value !== null) {
+      huboHtmlDdgValido = true;
+      crudos.push(...parsearResultadosDuckDuckGoHtml(resDdg.value));
+    }
+  }
+
+  if (huboHtmlDdgValido && crudos.length < 4) {
+    const queryLite = queriesDdg[1] || queryLimpia;
+    const liteDdg = await fetchBuscadorConTimeout(
+      `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(queryLite)}&kl=cr-es`,
+      { method: 'GET', headers: headersDdg },
+      fetchImpl,
+      timeoutDirecto
+    );
+    if (liteDdg) {
+      crudos.push(...parsearResultadosDuckDuckGoLite(liteDdg));
     }
   }
 
   return normalizarCandidatosCapa1(crudos, {
     maxCandidatos,
     proveedor: 'web_directa',
-    priorizarCr: false,
+    priorizarCr: true,
   });
 }
 
@@ -3686,10 +4242,20 @@ async function verificarListaCandidatos(
         return;
       }
 
-      if (check.disponibilidadOkHtml === false) {
+      if (check.productoAgotado === true || check.disponibilidadOkHtml === false) {
         descartados += 1;
         urlsDescartadas.add(normalizarUrlComparacion(urlFinalSegura) || urlFinalSegura);
-        registrarDescarteMuestra(urlFinalSegura, 'sin_stock');
+        registrarDescarteMuestra(urlFinalSegura, 'producto_agotado');
+        return;
+      }
+
+      if (
+        check.monedaExtranjeraNoCr ||
+        MONEDAS_EXTRANJERAS_NO_CR.has(String(check.monedaHtml || item.moneda || '').trim().toUpperCase())
+      ) {
+        descartados += 1;
+        urlsDescartadas.add(normalizarUrlComparacion(urlFinalSegura) || urlFinalSegura);
+        registrarDescarteMuestra(urlFinalSegura, 'moneda_o_pais_no_cr');
         return;
       }
 
@@ -3736,7 +4302,7 @@ async function verificarListaCandidatos(
         if (!esTiendaCrLocal) {
           descartados += 1;
           urlsDescartadas.add(normalizarUrlComparacion(urlFinalSegura) || urlFinalSegura);
-          registrarDescarteMuestra(urlFinalSegura, 'usd_sin_senal_cr');
+          registrarDescarteMuestra(urlFinalSegura, 'moneda_o_pais_no_cr');
           return;
         }
       }
@@ -4064,15 +4630,10 @@ async function compararPreciosComercios({
 
   // Capa 1 (0 tokens Groq, fail-fast <= 4.2s con Serper/Tavily o <= 3.2s directo): Busqueda progresiva + JSON-LD/OpenGraph
   const capa1InicioMs = Date.now();
-  const { consultaPrecisa, consultaNuclear, consultaAmpliacion } = construirConsultasBusquedaCr(
-    nombreProducto,
-    perfilObjetivo
-  );
-  const consultaDirecta = `${consultaPrecisa} precio Costa Rica`;
-  const consultasCapa1 = [
-    `${consultaPrecisa} precio Costa Rica`,
-    `${consultaNuclear} comprar Costa Rica`,
-  ];
+  const { consultaPrecisa, consultaAmpliacion, consultasRonda1, consultasRonda2 } =
+    expandirConsultasSinonimoCr(perfilObjetivo, nombreProducto);
+  const consultaDirecta = consultasRonda1[0] || `${consultaPrecisa} precio Costa Rica`;
+  const consultasCapa1 = consultasRonda1;
   const tieneApiCapa1 = serperConfigurada || tavilyConfigurada;
   try {
     const candidatosDirectos = await buscadorDirectoFn(consultaDirecta, {
@@ -4096,13 +4657,16 @@ async function compararPreciosComercios({
     // Ronda 2 automatica dentro de la misma llamada si Ronda 1 obtuvo < 2 comercios verificados y queda presupuesto
     if (
       verificadosWeb.length < MIN_COMERCIOS_OMITIR_CAPA2 &&
-      capa1Proveedor === 'serper' &&
+      (capa1Proveedor === 'serper' ||
+        (capa1Proveedor === 'web_directa' &&
+          perfilObjetivo?.categoria === 'uniforme_artes_marciales')) &&
       tiempoRestanteMs(inicioMs, presupuestoMs) >= 6000
     ) {
-      const candidatosRonda2 = await buscadorDirectoFn(consultaAmpliacion, {
+      const consultasR2 = consultasRonda2.length > 0 ? consultasRonda2 : [consultaAmpliacion];
+      const candidatosRonda2 = await buscadorDirectoFn(consultasR2[0], {
         timeoutMs: Math.min(TIMEOUT_SERPER_MS, tiempoRestanteMs(inicioMs, presupuestoMs) - 1500),
         maxCandidatos: MAX_CANDIDATOS_CAPA1_API,
-        consultas: [consultaAmpliacion],
+        consultas: consultasR2,
       });
       if (Array.isArray(candidatosRonda2) && candidatosRonda2.length > 0) {
         capa1Candidatos += candidatosRonda2.length;
@@ -4401,6 +4965,13 @@ module.exports = {
   TIMEOUT_MIN_VERIFICACION_SIN_RESULTADOS_MS,
   sanitizarConsultaProducto,
   construirConsultasBusquedaCr,
+  expandirConsultasSinonimoCr,
+  detectarDisciplinaArtesMarciales,
+  detectarProductoAgotado,
+  esAccesorioArtesMarciales,
+  RATIO_PRECIO_MIN_EXACTO,
+  RATIO_PRECIO_MIN_SIMILAR_GAMA_ALTA,
+  RATIO_PRECIO_MAX_OBJETIVO,
   ordenarComparacionesPorPrecioEquivalente,
   convertirPrecioACrc,
   tiempoRestanteMs,

@@ -41,6 +41,10 @@ const {
   TIMEOUT_MIN_VERIFICACION_SIN_RESULTADOS_MS,
   sanitizarConsultaProducto,
   construirConsultasBusquedaCr,
+  expandirConsultasSinonimoCr,
+  detectarDisciplinaArtesMarciales,
+  detectarProductoAgotado,
+  esAccesorioArtesMarciales,
   ordenarComparacionesPorPrecioEquivalente,
   extraerPrecioContadoSinCuotas,
   extraerDatosProductoDesdeHtml,
@@ -1462,7 +1466,7 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
         perfilGtaVi,
         {
           producto_encontrado: 'Grand Theft Auto 6',
-          precio_contado: 190000,
+          precio_contado: 170000,
           moneda: 'CRC',
           url_fuente: 'https://www.tiendacr.cr/grand-theft-auto-6',
         },
@@ -3715,10 +3719,10 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
     expect(qManga.consultaNuclear).toBe('The Promised Neverland Vol 10');
     expect(qManga.consultaAmpliacion).toBe('The Promised Neverland manga Costa Rica');
 
-    // 2. Taxonomia de nicho: karategi -> deporte_fitness (nunca calzado_ropa); Vol. 10 -> libro_manga
+    // 2. Taxonomia de nicho: karategi -> uniforme_artes_marciales (nunca calzado_ropa ni deporte_fitness); Vol. 10 -> libro_manga
     expect(
       detectarCategoriaProducto('KARATEGI DE COMPETICIÓN KUMITE "LIGHT PRO" – 2 CHAQUETAS y 1 PANTALÓN')
-    ).toBe('deporte_fitness');
+    ).toBe('uniforme_artes_marciales');
     expect(detectarCategoriaProducto('The Promised Neverland, Vol. 10')).toBe('libro_manga');
 
     const perfilKarate = extraerPerfilProducto(
@@ -3998,5 +4002,460 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
 
     spyInfo.mockRestore();
     spyBit.mockRestore();
+  });
+
+  test('refinamiento CR: detectarProductoAgotado, uniforme_artes_marciales, sinonimos locales, moneda_o_pais_no_cr y guardia de gama', async () => {
+    // 1. detectarProductoAgotado: Nivel 1 JSON-LD OutOfStock/SoldOut/Discontinued vs InStock mixto
+    const htmlJsonLdAgotado = `
+      <html><head>
+        <title>Kimono Kárate Blanco Ligero Ajustado | Decathlon Costa Rica</title>
+        <script type="application/ld+json">
+          {"@type":"Product","name":"Kimono Karate Blanco","offers":{"@type":"Offer","price":"17990","priceCurrency":"CRC","availability":"https://schema.org/OutOfStock"}}
+        </script>
+      </head><body><p>₡17,990</p></body></html>`;
+    expect(detectarProductoAgotado(htmlJsonLdAgotado)).toEqual({
+      agotado: true,
+      motivo: 'producto_agotado_jsonld',
+    });
+
+    // Nivel 2 HTML estilo Decathlon sin JSON-LD availability InStock
+    const htmlDecathlonAgotado = `
+      <html><head><title>Kimono Kárate Blanco Ligero Ajustado | Decathlon Costa Rica</title></head>
+      <body>
+        <h1>Kimono Kárate Blanco Ligero Ajustado</h1>
+        <span class="badge out-of-stock">Agotado</span>
+        <p>₡17.990,00</p>
+        <button type="button" class="notify-btn">AVÍSAME CUANDO ESTÉ DISPONIBLE</button>
+      </body></html>`;
+    expect(detectarProductoAgotado(htmlDecathlonAgotado)).toEqual({
+      agotado: true,
+      motivo: 'producto_agotado',
+    });
+
+    // Tallas mixtas: al menos un offer InStock -> no agotado
+    const htmlMixtoInStock = `
+      <html><head>
+        <script type="application/ld+json">
+          {"@type":"Product","name":"Karategi","offers":[
+            {"@type":"Offer","price":"107000","priceCurrency":"CRC","availability":"https://schema.org/OutOfStock"},
+            {"@type":"Offer","price":"107000","priceCurrency":"CRC","availability":"https://schema.org/InStock"}
+          ]}
+        </script>
+      </head><body><span class="out-of-stock">Talla 160 agotada</span><button>Agregar al carrito</button></body></html>`;
+    expect(detectarProductoAgotado(htmlMixtoInStock)).toEqual({ agotado: false });
+
+    // verificarUrlEnVivo descarta PDP agotada con motivo producto_agotado
+    const fetchAgotado = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => 'text/html; charset=utf-8' },
+      text: async () => htmlDecathlonAgotado,
+    }));
+    const checkAgotado = await verificarUrlEnVivo('https://www.decathlon.co.cr/p/kimono-karate-ligero', {
+      fetchImpl: fetchAgotado,
+      lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+      perfilObjetivo: extraerPerfilProducto('KARATEGI DE COMPETICIÓN KUMITE "LIGHT PRO"'),
+    });
+    expect(checkAgotado.valida).toBe(false);
+    expect(checkAgotado.motivo).toBe('producto_agotado');
+
+    // 2. Blindaje moneda/pais extranjero (EUR / CLP -> moneda_o_pais_no_cr; USD CR -> USD)
+    const htmlDaedoEur = `
+      <html><head>
+        <title>Karategi Kumite Light Pro | Daedo</title>
+        <script type="application/ld+json">
+          {"@type":"Product","name":"Karategi Kumite Light Pro","offers":{"@type":"Offer","price":"219.00","priceCurrency":"EUR","availability":"https://schema.org/InStock"}}
+        </script>
+      </head><body><p>€219,00 IVA incluido</p></body></html>`;
+    const metaDaedo = extraerMetadatosHtml(htmlDaedoEur, 'https://www.daedo.com/karategi-light-pro');
+    expect(metaDaedo.monedaExtranjeraNoCr).toBe('EUR');
+    expect(metaDaedo.monedaHtml).toBeNull();
+
+    const checkDaedo = await verificarUrlEnVivo('https://www.daedo.com/karategi-light-pro', {
+      fetchImpl: jest.fn(async () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => 'text/html' },
+        text: async () => htmlDaedoEur,
+      })),
+      lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+    });
+    expect(checkDaedo.valida).toBe(false);
+    expect(checkDaedo.motivo).toBe('moneda_o_pais_no_cr');
+
+    const htmlChileClp = `
+      <html><head><title>Karategi Kumite | Deportes Kumite</title></head>
+      <body><h1>Karategi Kumite WKF</h1><p>$89.990 CLP pesos chilenos</p></body></html>`;
+    const checkClp = await verificarUrlEnVivo('https://deporteskumite.com/producto/karategi', {
+      fetchImpl: jest.fn(async () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => 'text/html' },
+        text: async () => htmlChileClp,
+      })),
+      lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+    });
+    expect(checkClp.valida).toBe(false);
+    expect(checkClp.motivo).toBe('moneda_o_pais_no_cr');
+
+    expect(
+      esComercioDigitalCostaRica(
+        'https://arawazacr.com/producto/arawaza-deluxe-evo-combo-kumite-aprobado-wkf',
+        'Arawaza Costa Rica Heredia Tel +506 2222-1111 SINPE $250.00'
+      )
+    ).toBe(true);
+
+    // 3. uniforme_artes_marciales, aislamiento por disciplina, exclusion de accesorios y guardia de gama
+    const objetivoKarategi = 'KARATEGI DE COMPETICIÓN KUMITE "LIGHT PRO" – 2 CHAQUETAS y 1 PANTALÓN';
+    const perfilKarategi = extraerPerfilProducto(objetivoKarategi);
+    expect(perfilKarategi.categoria).toBe('uniforme_artes_marciales');
+    expect(perfilKarategi.esAccesorio).toBe(false);
+    expect(detectarDisciplinaArtesMarciales(objetivoKarategi)).toBe('karate');
+
+    const sinCr = expandirConsultasSinonimoCr(perfilKarategi, objetivoKarategi);
+    expect(sinCr.consultasRonda1).toContain('uniforme de karate kumite Costa Rica');
+    expect(sinCr.consultasRonda1).toContain('karategui kumite WKF Costa Rica');
+    expect(sinCr.consultasRonda2).toContain('karategui Costa Rica precio');
+    expect(sinCr.consultasRonda2).toContain('uniforme de karate competencia Costa Rica');
+
+    // Accesorios/protecciones rechazados
+    for (const accTitle of [
+      'Arawaza Protector Corporal Universal – WKF Approved',
+      'Espinillera WKF Karate',
+      'Cinturón de Karate Blanco',
+      'Tarjeta de Regalo Arawaza',
+      'Pantalón de Karate Blanco',
+    ]) {
+      expect(esAccesorioArtesMarciales(accTitle)).toBe(true);
+      expect(
+        evaluarCoincidenciaProducto(
+          perfilKarategi,
+          {
+            comercio_nombre: 'Tienda Marcial CR',
+            producto_encontrado: accTitle,
+            precio_contado: 45000,
+            moneda: 'CRC',
+            url_fuente: 'https://dojocr.cr/producto/item',
+            origen: 'busqueda_web',
+          },
+          accTitle,
+          { precioObjetivoCrc: 107000, evidenciaHtmlExtraida: true }
+        ).aceptado
+      ).toBe(false);
+    }
+
+    // Sub-disciplinas distintas rechazadas
+    for (const otraDisc of ['Judogi Mizuno Competición', 'Dobok Taekwondo WKF Adidas']) {
+      expect(
+        evaluarCoincidenciaProducto(
+          perfilKarategi,
+          {
+            comercio_nombre: 'Dojo CR',
+            producto_encontrado: otraDisc,
+            precio_contado: 95000,
+            moneda: 'CRC',
+            url_fuente: 'https://dojocr.cr/producto/uniforme',
+            origen: 'busqueda_web',
+          },
+          otraDisc,
+          { precioObjetivoCrc: 107000, evidenciaHtmlExtraida: true }
+        )
+      ).toMatchObject({ aceptado: false, motivo_clasificacion: 'categoria_cruzada' });
+    }
+
+    // Kimono basico ligero de iniciacion a ₡17,990 rechazado como gama_inferior_no_comparable
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilKarategi,
+        {
+          comercio_nombre: 'Decathlon Costa Rica',
+          producto_encontrado: 'Kimono Kárate Blanco Ligero Ajustado',
+          precio_contado: 17990,
+          moneda: 'CRC',
+          url_fuente: 'https://www.decathlon.co.cr/p/kimono-karate-ligero',
+          origen: 'busqueda_web',
+        },
+        'Kimono Kárate Blanco Ligero Ajustado | Decathlon Costa Rica',
+        { precioObjetivoCrc: 107000, evidenciaHtmlExtraida: true }
+      )
+    ).toMatchObject({ aceptado: false, motivo_clasificacion: 'gama_inferior_no_comparable' });
+
+    // Arawaza Deluxe Evo Combo Kumite WKF en USD ($250) y Uniforme de Karate Everlast (₡47,968.50) aceptados como similar
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilKarategi,
+        {
+          comercio_nombre: 'Arawaza Costa Rica',
+          producto_encontrado: 'Arawaza Deluxe Evo – Combo KUMITE – Aprobado WKF',
+          precio_contado: 250,
+          moneda: 'USD',
+          url_fuente: 'https://arawazacr.com/producto/arawaza-deluxe-evo-combo-kumite-aprobado-wkf',
+          origen: 'busqueda_web',
+        },
+        'Arawaza Deluxe Evo – Combo KUMITE – Aprobado WKF | Arawaza Costa Rica',
+        {
+          precioObjetivoCrc: 107000,
+          tipoCambioVenta: 510,
+          textoVisibleHtml: 'Arawaza Costa Rica Heredia uniforme de karate dos chaquetas y un pantalon',
+          evidenciaHtmlExtraida: true,
+        }
+      )
+    ).toMatchObject({ aceptado: true, nivel_coincidencia: 'similar' });
+
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilKarategi,
+        {
+          comercio_nombre: 'Costa Rica Mall',
+          producto_encontrado: 'Uniforme de Karate Everlast',
+          precio_contado: 47968.5,
+          moneda: 'CRC',
+          url_fuente: 'https://costaricamall.net/tienda/uniforme-de-karate-everlast',
+          origen: 'busqueda_web',
+        },
+        'Uniforme de Karate Everlast | Costa Rica Mall',
+        {
+          precioObjetivoCrc: 107000,
+          textoVisibleHtml: 'San Jose Costa Rica Uniforme de Karate Everlast talla M',
+          evidenciaHtmlExtraida: true,
+        }
+      )
+    ).toMatchObject({ aceptado: true, nivel_coincidencia: 'similar' });
+
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilKarategi,
+        {
+          comercio_nombre: 'Dojo CR',
+          producto_encontrado: 'Karategi Light Pro Kumite Aprobado WKF',
+          precio_contado: 99000,
+          moneda: 'CRC',
+          url_fuente: 'https://dojocr.cr/producto/karategi-light-pro-kumite',
+          origen: 'busqueda_web',
+        },
+        'Karategi Light Pro Kumite Aprobado WKF | Dojo CR',
+        { precioObjetivoCrc: 107000, evidenciaHtmlExtraida: true }
+      )
+    ).toMatchObject({ aceptado: true, nivel_coincidencia: 'modelo_exacto' });
+
+    // Monedas extranjeras directas rechazadas
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilKarategi,
+        {
+          comercio_nombre: 'Daedo España',
+          producto_encontrado: 'Karategi Kumite Light Pro',
+          precio_contado: 219,
+          moneda: 'EUR',
+          url_fuente: 'https://daedo.com/karategi-light-pro',
+          origen: 'busqueda_web',
+        },
+        'Karategi Kumite Light Pro',
+        { precioObjetivoCrc: 107000, evidenciaHtmlExtraida: true }
+      )
+    ).toMatchObject({ aceptado: false, motivo_clasificacion: 'moneda_o_pais_no_cr' });
+
+    // 4. Cobertura de ramas adicionales: stock HTML/JSON-LD crudo, monedas OpenGraph/Microdata/json_inline/ins, disciplinas y guardia de precio
+    expect(detectarProductoAgotado('')).toEqual({ agotado: false });
+    expect(detectarProductoAgotado('', { offers: [{ availability: 'SoldOut' }] })).toEqual({
+      agotado: true,
+      motivo: 'producto_agotado_jsonld',
+    });
+    expect(
+      detectarProductoAgotado('', { availability: 'https://schema.org/InStock' })
+    ).toEqual({ agotado: false });
+    expect(detectarProductoAgotado('', { disponibilidadOk: false })).toEqual({
+      agotado: true,
+      motivo: 'producto_agotado_jsonld',
+    });
+    expect(
+      detectarProductoAgotado(
+        '<span class="out-of-stock">Agotado</span><button disabled>Agregar al carrito</button>'
+      )
+    ).toEqual({ agotado: true, motivo: 'producto_agotado' });
+    expect(
+      detectarProductoAgotado(
+        '<span class="out-of-stock">Talla S agotada</span><button type="submit">Agregar al carrito</button>'
+      )
+    ).toEqual({ agotado: false });
+    expect(
+      detectarProductoAgotado(
+        '<p>Producto agotado actualmente</p><button aria-disabled="true">Comprar ahora</button>'
+      )
+    ).toEqual({ agotado: true, motivo: 'producto_agotado' });
+
+    expect(
+      extraerMetadatosHtml(
+        '<meta property="og:price:amount" content="199.00"><meta property="og:price:currency" content="EUR">',
+        'https://tienda.com/item'
+      ).monedaExtranjeraNoCr
+    ).toBe('EUR');
+    expect(
+      extraerMetadatosHtml(
+        '<span itemprop="price" content="89990"></span><span itemprop="priceCurrency" content="CLP"></span>',
+        'https://tienda.com/item'
+      ).monedaExtranjeraNoCr
+    ).toBe('CLP');
+    expect(
+      extraerMetadatosHtml('<ins>MXN $1,999</ins>', 'https://tienda.com/item').monedaExtranjeraNoCr
+    ).toBe('MXN');
+    expect(
+      extraerMetadatosHtml(
+        '<script>{"price":"350000","priceCurrency":"COP"}</script>',
+        'https://tienda.com/item'
+      ).monedaExtranjeraNoCr
+    ).toBe('COP');
+    expect(
+      extraerMetadatosHtml('<body><p>ARS 45000</p></body>', 'https://tienda.com/item').monedaExtranjeraNoCr
+    ).toBe('ARS');
+    expect(
+      extraerMetadatosHtml('<body><p>PEN 450</p></body>', 'https://tienda.com/item').monedaExtranjeraNoCr
+    ).toBe('PEN');
+    expect(
+      extraerMetadatosHtml('<body><p>GBP 180</p></body>', 'https://tienda.com/item').monedaExtranjeraNoCr
+    ).toBe('GBP');
+    expect(extraerPrecioContadoSinCuotas('$89.990 CLP')).toBeNull();
+
+    expect(esComercioDigitalCostaRica('https://tienda.cl/karategi', 'Costa Rica')).toBe(false);
+    expect(detectarDisciplinaArtesMarciales('')).toBeNull();
+    expect(detectarDisciplinaArtesMarciales('Judogi Mizuno')).toBe('judo');
+    expect(detectarDisciplinaArtesMarciales('Dobok Taekwondo WKF')).toBe('taekwondo');
+    expect(detectarDisciplinaArtesMarciales('Kimono BJJ Jiu Jitsu')).toBe('bjj');
+
+    expect(
+      expandirConsultasSinonimoCr(extraerPerfilProducto('Uniforme de karate blanco')).consultasRonda1
+    ).toContain('uniforme de karate Costa Rica');
+    expect(expandirConsultasSinonimoCr(extraerPerfilProducto('Judogi Mizuno')).consultasRonda1).toContain(
+      'uniforme de judo judogi Costa Rica'
+    );
+    expect(
+      expandirConsultasSinonimoCr(extraerPerfilProducto('Dobok Taekwondo WKF')).consultasRonda1
+    ).toContain('uniforme taekwondo dobok Costa Rica');
+    expect(
+      expandirConsultasSinonimoCr(extraerPerfilProducto('Kimono BJJ Jiu Jitsu')).consultasRonda1
+    ).toContain('kimono jiu jitsu bjj gi Costa Rica');
+
+    // Guardia de precio y gama: modelo_exacto < 0.20x rechazado, similar >= 40000 < 0.35x sin palabra principiante -> precio_fuera_de_rango, similar < 40000 a 0.25x aceptado
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilKarategi,
+        {
+          comercio_nombre: 'Dojo CR',
+          producto_encontrado: 'Karategi Light Pro Kumite Aprobado WKF',
+          precio_contado: 15000,
+          moneda: 'CRC',
+          url_fuente: 'https://dojocr.cr/producto/karategi-light-pro',
+          origen: 'busqueda_web',
+        },
+        'Karategi Light Pro Kumite Aprobado WKF | Dojo CR',
+        { precioObjetivoCrc: 107000, evidenciaHtmlExtraida: true }
+      )
+    ).toMatchObject({ aceptado: false, motivo_clasificacion: 'precio_fuera_de_rango' });
+
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilKarategi,
+        {
+          comercio_nombre: 'Dojo CR',
+          producto_encontrado: 'Uniforme de Karate Intermedio',
+          precio_contado: 30000,
+          moneda: 'CRC',
+          url_fuente: 'https://dojocr.cr/producto/uniforme-karate-intermedio',
+          origen: 'busqueda_web',
+        },
+        'Uniforme de Karate Intermedio | Dojo CR',
+        { precioObjetivoCrc: 107000, evidenciaHtmlExtraida: true }
+      )
+    ).toMatchObject({ aceptado: false, motivo_clasificacion: 'precio_fuera_de_rango' });
+
+    const perfilCamiseta = extraerPerfilProducto('Camiseta Deportiva Running Azul');
+    expect(
+      evaluarCoincidenciaProducto(
+        perfilCamiseta,
+        {
+          comercio_nombre: 'Sport CR',
+          producto_encontrado: 'Camiseta Running Azul Básica',
+          precio_contado: 5000,
+          moneda: 'CRC',
+          url_fuente: 'https://sportcr.cr/producto/camiseta-running',
+          origen: 'busqueda_web',
+        },
+        'Camiseta Running Azul Básica | Sport CR',
+        { precioObjetivoCrc: 20000, evidenciaHtmlExtraida: true }
+      )
+    ).toMatchObject({ aceptado: true, nivel_coincidencia: 'similar' });
+
+    // comparador end-to-end mockeado rechaza agotado + extranjero y conserva tienda CR comparable
+    limpiarCacheComparador();
+    const spyComparadorInfo = jest.spyOn(console, 'info').mockImplementation(() => {});
+    const resEndToEnd = await compararPreciosComercios({
+      nombreProducto: objetivoKarategi,
+      precioContado: 107000,
+      moneda: 'CRC',
+      tipoCambioVenta: 510,
+      buscarWebDirectaImpl: async () => [
+        {
+          comercio_nombre: 'Decathlon Costa Rica',
+          producto_encontrado: 'Kimono Kárate Blanco Ligero Ajustado',
+          precio_contado: 17990,
+          moneda: 'CRC',
+          url_fuente: 'https://www.decathlon.co.cr/p/kimono-karate-ligero',
+          origen: 'busqueda_web',
+        },
+        {
+          comercio_nombre: 'Daedo',
+          producto_encontrado: 'Karategi Light Pro',
+          precio_contado: 219,
+          moneda: 'EUR',
+          url_fuente: 'https://www.daedo.com/karategi-light-pro',
+          origen: 'busqueda_web',
+        },
+        {
+          comercio_nombre: 'Arawaza Costa Rica',
+          producto_encontrado: 'Arawaza Deluxe Evo – Combo KUMITE – Aprobado WKF',
+          precio_contado: 250,
+          moneda: 'USD',
+          url_fuente: 'https://arawazacr.com/producto/arawaza-deluxe-evo-combo-kumite-aprobado-wkf',
+          snippet_rescate: 'Heredia Costa Rica +506 2222-1111 $250.00',
+          origen: 'busqueda_web',
+        },
+      ],
+      verificarUrlImpl: async (urlTarget) => {
+        if (urlTarget.includes('decathlon')) {
+          return { valida: false, status: 200, urlFinal: urlTarget, motivo: 'producto_agotado' };
+        }
+        if (urlTarget.includes('daedo')) {
+          return { valida: false, status: 200, urlFinal: urlTarget, motivo: 'moneda_o_pais_no_cr' };
+        }
+        return {
+          valida: true,
+          status: 200,
+          urlFinal: urlTarget,
+          motivo: 'ok',
+          tituloHtml: 'Arawaza Deluxe Evo – Combo KUMITE – Aprobado WKF | Arawaza Costa Rica',
+          textoVisibleHtml: 'Arawaza Costa Rica Heredia uniforme de karate dos chaquetas y un pantalon +506',
+          precioHtml: 250,
+          monedaHtml: 'USD',
+          disponibilidadOkHtml: true,
+          evidenciaHtmlExtraida: true,
+        };
+      },
+      modelos: { ejecutarAgenteBusqueda: jest.fn(async () => ({ ok: true, datos: { resultados: [] }, executedTools: [] })) },
+    });
+    const logsComparador = spyComparadorInfo.mock.calls
+      .filter((args) => args[0] === '[ComparadorCR]')
+      .map((args) => JSON.parse(args[1]));
+    spyComparadorInfo.mockRestore();
+
+    expect(resEndToEnd.resultados).toHaveLength(1);
+    expect(resEndToEnd.enlaces_descartados).toBe(2);
+    expect(resEndToEnd.resultados[0]).toMatchObject({
+      comercio_nombre: 'Arawaza Costa Rica',
+      nivel_coincidencia: 'similar',
+      moneda: 'USD',
+    });
+    const ultimoLogComp = logsComparador[logsComparador.length - 1];
+    expect(ultimoLogComp.muestraDescartes.join(' ')).toContain('producto_agotado');
+    expect(ultimoLogComp.muestraDescartes.join(' ')).toContain('moneda_o_pais_no_cr');
   });
 });
