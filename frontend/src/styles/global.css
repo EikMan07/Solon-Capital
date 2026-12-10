@@ -6561,3 +6561,59 @@ html[data-daltonismo]:not([data-daltonismo="ninguno"]) .landing-solon-cita,
     padding: 0.85rem 1rem;
   }
 }
+
+/* Estado tributario de Hacienda en detalle de análisis */
+.estado-tributario-bloque {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.45rem;
+}
+
+.estado-tributario-sin-cedula-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.3rem;
+  max-width: 440px;
+}
+
+.estado-tributario-sin-cedula {
+  background-color: #0F1D32;
+  border-color: #2B456B;
+  color: #DCE7F5;
+}
+
+.estado-tributario-ayuda {
+  margin: 0;
+  text-align: right;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+:root[data-theme="light"] .estado-tributario-sin-cedula {
+  background-color: #F4F6F9;
+  border-color: #BCCBDB;
+  color: #0F2942;
+}
+
+:root[data-theme="light"] .estado-tributario-ayuda {
+  color: #3E5369;
+}
+
+html:not([data-daltonismo="ninguno"]) .estado-tributario-sin-cedula,
+:root[data-daltonismo]:not([data-daltonismo="ninguno"]) .estado-tributario-sin-cedula {
+  border-width: 2px;
+}
+
+@media (max-width: 760px) {
+  .estado-tributario-bloque,
+  .estado-tributario-sin-cedula-wrap {
+    align-items: flex-start;
+  }
+
+  .estado-tributario-ayuda {
+    text-align: left;
+  }
+}

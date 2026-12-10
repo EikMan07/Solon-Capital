@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   AlertTriangle,
   ArrowLeft,
+  Building2,
   CheckCircle2,
   ExternalLink,
   Pencil,
@@ -483,6 +484,18 @@ export default function DetalleAnalisisPage() {
     resumenSalud,
     t('componentes.datoPorValidar.etiqueta')
   );
+  const tieneCedulaComercio = Boolean(
+    String(
+      analisis?.comercio_cedula_juridica ||
+        analisis?.comercio?.identificacion_tributaria ||
+        ''
+    ).trim()
+  );
+  const estadoTributarioComercio =
+    analisis?.estado_validacion_tributaria ||
+    analisis?.estado_tributario_comercio ||
+    analisis?.comercio?.estado_tributario ||
+    '';
 
   return (
     <>
@@ -583,10 +596,20 @@ export default function DetalleAnalisisPage() {
             </button>
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
-            {analisis.estado_validacion_tributaria === 'dato_por_validar' ? (
-              <DatoPorValidarBadge detalle={t('analisis.haciendaPendiente')} />
-            ) : analisis.estado_validacion_tributaria === 'inactivo' ? (
+          <div className="estado-tributario-bloque">
+            {!tieneCedulaComercio ? (
+              <div className="estado-tributario-sin-cedula-wrap">
+                <span className="badge estado-tributario-sin-cedula">
+                  <Building2 size={14} aria-hidden="true" />
+                  <span>{t('detalle.comercioSinCedulaBadge')}</span>
+                </span>
+                <p className="field-help estado-tributario-ayuda">
+                  {t('detalle.comercioSinCedulaAyuda')}
+                </p>
+              </div>
+            ) : estadoTributarioComercio === 'dato_por_validar' ? (
+              <DatoPorValidarBadge detalle={t('detalle.estadoTributarioPendiente')} />
+            ) : estadoTributarioComercio === 'inactivo' || estadoTributarioComercio === 'moroso' ? (
               <span className="badge" style={{ borderColor: 'var(--dti-critico)', color: 'var(--dti-critico)' }}>
                 {t('analisis.haciendaInactivo')}
               </span>

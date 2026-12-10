@@ -279,4 +279,68 @@ describe('Comparador en DetalleAnalisisPage', () => {
     expect(btnActualizarLibre.disabled).toBe(false);
     expect(screen.queryByText(/Actualizar en \d+ s/)).toBeNull();
   });
+
+  test('diferencia los 3 estados tributarios de Hacienda segun exista cedula juridica del comercio', async () => {
+    obtenerAnalisisPorIdCuenta.mockResolvedValue({
+      analisis: {
+        ...ANALISIS_BASE,
+        estado_validacion_tributaria: 'dato_por_validar',
+        comercio_cedula_juridica: null,
+        comercio: null,
+      },
+    });
+
+    const vistaSinCedula = renderDetalle();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText('Comercio sin cédula jurídica')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Opcional: edite la oferta e ingrese la cédula jurídica para verificar al comercio ante el Ministerio de Hacienda.'
+      )
+    ).toBeTruthy();
+    expect(screen.queryByText('[Dato por validar]')).toBeNull();
+    expect(screen.queryByText('Estado tributario por validar')).toBeNull();
+    vistaSinCedula.unmount();
+
+    obtenerAnalisisPorIdCuenta.mockResolvedValue({
+      analisis: {
+        ...ANALISIS_BASE,
+        estado_validacion_tributaria: 'dato_por_validar',
+        comercio_cedula_juridica: '3-101-123456',
+        comercio: { identificacion_tributaria: '3-101-123456', estado_tributario: 'dato_por_validar' },
+      },
+    });
+
+    const vistaPendiente = renderDetalle();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText('[Dato por validar]')).toBeTruthy();
+    expect(screen.getByText('Verificación tributaria pendiente')).toBeTruthy();
+    vistaPendiente.unmount();
+
+    obtenerAnalisisPorIdCuenta.mockResolvedValue({
+      analisis: {
+        ...ANALISIS_BASE,
+        estado_validacion_tributaria: 'activo',
+        comercio_cedula_juridica: '3-101-654321',
+        comercio: { identificacion_tributaria: '3-101-654321', estado_tributario: 'activo' },
+      },
+    });
+
+    renderDetalle();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText('Hacienda: contribuyente activo')).toBeTruthy();
+    expect(screen.queryByText('[Dato por validar]')).toBeNull();
+  });
 });
