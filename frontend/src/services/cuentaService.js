@@ -42,9 +42,10 @@ export async function eliminarDeuda(deudaId) {
   });
 }
 
-export async function eliminarCuentaDefinitiva(password) {
+export async function eliminarCuentaDefinitiva(credencial) {
+  const body = typeof credencial === 'string' ? { password: credencial } : credencial;
   return apiFetch('/cuenta', {
     method: 'DELETE',
-    body: { password },
+    body,
   });
 }

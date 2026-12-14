@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
@@ -409,6 +409,31 @@ export default function PerfilUsuarioPage() {
                   </button>
                 </div>
               </form>
+
+              {(usuario?.proveedores_oauth?.length > 0 || usuario?.tiene_password_local === false) && (
+                <div className="perfil-acceso-externo">
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}>
+                    <span className="field-label" style={{ margin: 0 }}>
+                      {t('perfil.acceso.titulo')}
+                    </span>
+                    {(usuario?.proveedores_oauth || []).map((prov) => (
+                      <span key={prov} className="badge perfil-acceso-badge">
+                        {prov === 'google'
+                          ? t('auth.oauth.google')
+                          : prov === 'github'
+                            ? t('auth.oauth.github')
+                            : prov}
+                      </span>
+                    ))}
+                  </div>
+                  {usuario?.tiene_password_local === false && (
+                    <p className="field-help" style={{ margin: 0 }}>
+                      {t('perfil.acceso.sinPasswordLocal')}{' '}
+                      <Link to="/recuperar-password">{t('perfil.acceso.definirPassword')}</Link>
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -745,9 +770,10 @@ export default function PerfilUsuarioPage() {
 
       <ModalBajaCuenta
         abierto={modalBajaAbierto}
+        requierePassword={usuario?.tiene_password_local !== false}
         onCerrar={() => setModalBajaAbierto(false)}
-        onConfirmarEliminar={async (password) => {
-          await eliminarCuentaDefinitiva(password);
+        onConfirmarEliminar={async (credencial) => {
+          await eliminarCuentaDefinitiva(credencial);
           await manejarBajaCompletada();
         }}
       />

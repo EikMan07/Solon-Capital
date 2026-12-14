@@ -1268,9 +1268,10 @@ export default function CuentaDeudorPage() {
 
       <ModalBajaCuenta
         abierto={modalBajaAbierto}
+        requierePassword={usuario?.tiene_password_local !== false}
         onCerrar={() => setModalBajaAbierto(false)}
-        onConfirmarEliminar={async (password) => {
-          const resp = await eliminarCuentaDefinitiva(password);
+        onConfirmarEliminar={async (credencial) => {
+          const resp = await eliminarCuentaDefinitiva(credencial);
           manejarBajaCompletada(resp);
         }}
       />

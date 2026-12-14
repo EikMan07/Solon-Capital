@@ -3,8 +3,10 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Lock, Mail, User } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { usePreferences } from '../hooks/usePreferences';
+import { obtenerProveedoresOauth, obtenerUrlInicioOauth } from '../services/authService';
 import { obtenerLongitudTexto, rutaInicioPorRol } from '../utils/formatters';
 import AccesoMonolitoLayout from '../components/AccesoMonolitoLayout';
+import BotonesOAuth from '../components/BotonesOAuth';
 import { notificarEstadoBoveda } from '../components/BovedaSolonCanvas';
 
 function evaluarFortalezaClave(clave) {
@@ -35,8 +37,29 @@ export default function RegistroPage() {
   const [consentimientoAceptado, setConsentimientoAceptado] = useState(false);
   const [error, setError] = useState('');
   const [enviando, setEnviando] = useState(false);
+  const [proveedoresOauth, setProveedoresOauth] = useState({ google: false, github: false });
+  const [cargandoOauth, setCargandoOauth] = useState(null);
 
   const fortaleza = useMemo(() => evaluarFortalezaClave(password), [password]);
+
+  useEffect(() => {
+    let montado = true;
+    obtenerProveedoresOauth()
+      .then((res) => {
+        if (montado && res && typeof res === 'object') {
+          setProveedoresOauth({
+            google: Boolean(res.google),
+            github: Boolean(res.github),
+          });
+        }
+      })
+      .catch(() => {
+        // Respaldo silencioso si la consulta de proveedores no responde
+      });
+    return () => {
+      montado = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (autenticado && usuario) {
@@ -46,7 +69,13 @@ export default function RegistroPage() {
 
   useEffect(() => {
     notificarEstadoBoveda({ mode: 'auth', vaultLocked: false });
-    return () => {
+    const manejarSeleccionOauth = (proveedor) => {
+    setError('');
+    setCargandoOauth(proveedor);
+    window.location.assign(obtenerUrlInicioOauth(proveedor));
+  };
+
+  return () => {
       notificarEstadoBoveda({ mode: 'default', vaultLocked: false });
     };
   }, []);
@@ -83,6 +112,12 @@ export default function RegistroPage() {
     } finally {
       setEnviando(false);
     }
+  };
+
+  const manejarSeleccionOauth = (proveedor) => {
+    setError('');
+    setCargandoOauth(proveedor);
+    window.location.assign(obtenerUrlInicioOauth(proveedor));
   };
 
   return (
@@ -214,10 +249,28 @@ export default function RegistroPage() {
           </span>
         </label>
 
-        <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={enviando}>
+        <button
+          type="submit"
+          className="btn btn-primary"
+          style={{ width: '100%' }}
+          disabled={enviando || Boolean(cargandoOauth)}
+        >
           {enviando ? t('registro.creando') : t('registro.btnRegistrar')}
         </button>
       </form>
+
+      <BotonesOAuth
+        proveedores={proveedoresOauth}
+        cargandoProveedor={cargandoOauth}
+        onSeleccionar={manejarSeleccionOauth}
+        textoDivisor={t('auth.oauth.divisor')}
+        textoGoogle={t('auth.oauth.google')}
+        textoGithub={t('auth.oauth.github')}
+        textoRedirigiendo={t('auth.oauth.redirigiendo')}
+        avisoLegal={t('auth.oauth.avisoLegal')}
+        textoEnlaceLegal={t('registro.aceptoEnlace')}
+        rutaLegal="/legal"
+      />
 
       <p style={{ marginTop: '0.9rem', marginBottom: 0, textAlign: 'center', fontSize: '0.84rem', color: 'var(--mu)' }}>
         {t('registro.yaTieneCuenta')} <Link to="/login">{t('login.titulo')}</Link>

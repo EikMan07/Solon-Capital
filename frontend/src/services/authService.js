@@ -13,3 +13,11 @@ export async function restablecerPassword({ token, nueva_password }) {
     body: { token, nueva_password },
   });
 }
+
+export async function obtenerProveedoresOauth() {
+  return apiFetch('/auth/oauth/proveedores');
+}
+
+export function obtenerUrlInicioOauth(proveedor) {
+  return `/api/auth/oauth/${encodeURIComponent(proveedor)}`;
+}
