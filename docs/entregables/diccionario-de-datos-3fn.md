@@ -1,11 +1,11 @@
 # Diccionario de Datos 3FN — Solón Capital
 
-* **Motor:** PostgreSQL · **ORM:** Sequelize v6 (`underscored: true`) · **Migraciones:** `20261126000001`–`20261207000001` (10 migraciones reversibles; 16 tablas de dominio + `SequelizeMeta` = 17 en esquema `public` + esquema `n8n`)
+* **Motor:** PostgreSQL · **ORM:** Sequelize v6 (`underscored: true`) · **Migraciones:** `20261126000001`–`20261213000001` (11 migraciones reversibles; 17 tablas de dominio + `SequelizeMeta` = 18 en esquema `public` + esquema `n8n`)
 * **Convención:** nombres en `snake_case`, timestamps `created_at` y `updated_at` (`TIMESTAMPTZ`), dinero en `DECIMAL(12,2)`/`DECIMAL(14,2)`, tasas en `DECIMAL(7,4)`/`DECIMAL(10,4)`, catálogos en `VARCHAR` + `CHECK` (sin tipos `ENUM`).
 
 ---
 
-## Dominio 1 — Usuarios, Preferencias y Deudas (`20261126000001`, `20261127000001`, `20261202000001`, `20261203000001`, `20261204000001`)
+## Dominio 1 — Usuarios, Preferencias y Deudas (`20261126000001`, `20261127000001`, `20261202000001`, `20261203000001`, `20261204000001`, `20261213000001`)
 
 ### 1. Tabla `usuarios`
 | Columna | Tipo SQL | Nulabilidad | Default | Restricciones / Índices | Ley N.º 8968 |
@@ -14,7 +14,7 @@
 | `rol` | `VARCHAR(24)` | `NOT NULL` | `'deudor'` | `CHECK (rol IN ('deudor','asesor_financiero','administrador','auditor_gobernanza'))` | Restringido |
 | `nombre` | `VARCHAR(120)` | `NOT NULL` | — | — | Restringido |
 | `email` | `VARCHAR(160)` | `NOT NULL` | — | `UNIQUE` | Restringido |
-| `password_hash` | `VARCHAR(100)` | `NOT NULL` | — | Hash `bcryptjs` (12 rondas); excluido en `defaultScope` y `toJSON` | Restringido |
+| `password_hash` | `VARCHAR(100)` | `NULL` | `NULL` | Hash `bcryptjs` (12 rondas) o `NULL` en cuentas creadas por OAuth; excluido en `defaultScope` y `toJSON` | Restringido |
 | `token_version` | `INTEGER` | `NOT NULL` | `1` | `CHECK (token_version >= 1)` | Interno |
 | `moneda_preferida` | `VARCHAR(3)` | `NOT NULL` | `'CRC'` | `CHECK (moneda_preferida IN ('CRC','USD'))` | Restringido |
 | `ingreso_neto_mensual` | `DECIMAL(12,2)` | `NULL` | `NULL` | `CHECK (ingreso_neto_mensual IS NULL OR ingreso_neto_mensual > 0)` | Sensible (art. 3) |
@@ -265,3 +265,14 @@
 | `expira_en` | `TIMESTAMPTZ` | `NOT NULL` | — | `CHECK (expira_en > creado_en)` (`chk_tokens_recuperacion_expira_posterior`) | Operativo |
 | `usado_en` | `TIMESTAMPTZ` | `NULL` | `NULL` | Marca uso único o invalidación previa | Operativo |
 | `creado_en` | `TIMESTAMPTZ` | `NOT NULL` | `CURRENT_TIMESTAMP` | Fecha de emisión | Operativo |
+
+### 17. Tabla `identidades_oauth` (`20261213000001`)
+| Columna | Tipo SQL | Nulabilidad | Default | Restricciones / Índices | Ley N.º 8968 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `id` | `INTEGER` (IDENTITY) | `NOT NULL` | Auto | `PRIMARY KEY` | Interno |
+| `usuario_id` | `INTEGER` | `NOT NULL` | — | `FK -> usuarios(id) ON UPDATE CASCADE ON DELETE CASCADE`, índice `idx_identidades_oauth_usuario_id` | Restringido |
+| `proveedor` | `VARCHAR(20)` | `NOT NULL` | — | `CHECK (proveedor IN ('google','github'))` (`chk_identidades_oauth_proveedor`) | Restringido |
+| `proveedor_usuario_id` | `VARCHAR(191)` | `NOT NULL` | — | Único por proveedor (`uq_identidades_oauth_proveedor_sub`), excluido en `toJSON` | Restringido |
+| `correo_proveedor` | `VARCHAR(255)` | `NULL` | `NULL` | Correo verificado reportado por el proveedor; único por `(usuario_id, proveedor)` (`uq_identidades_oauth_usuario_proveedor`) | Restringido |
+| `creado_en` | `TIMESTAMPTZ` | `NOT NULL` | `CURRENT_TIMESTAMP` | Fecha de vinculación | Operativo |
+| `actualizado_en` | `TIMESTAMPTZ` | `NOT NULL` | `CURRENT_TIMESTAMP` | Última verificación del vínculo | Operativo |
