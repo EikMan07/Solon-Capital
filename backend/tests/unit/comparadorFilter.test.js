@@ -46,6 +46,7 @@ const {
   detectarProductoAgotado,
   esAccesorioArtesMarciales,
   esAccesorioVehiculo,
+  extraerPrecioEtiquetadoVehiculo,
   esFichaVehiculoIndividualCr,
   inferirMarcaVehiculoCr,
   detectarModeloVehiculoCr,
@@ -4728,5 +4729,133 @@ describe('comparadorComerciosAgent - Anti-SSRF, anti-404/soft-404, multi-consult
         { precioObjetivoCrc: 31690 * 510, tipoCambioVenta: 510, evidenciaHtmlExtraida: true }
       )
     ).toMatchObject({ aceptado: false, motivo_clasificacion: 'accesorio_o_repuesto' });
+  });
+
+  test('pulido automotriz CR: simbolo centavo, miles con espacio, cuotas ignoradas, rescate de snippet, catalogo Autocosmos y portales de clasificados', async () => {
+    // 1. Simbolo ¢, espacio tras simbolo y miles con espacio
+    expect(extraerPrecioContadoSinCuotas('Toyota YARIS E 2026 ¢ 10,900,000 ($ 23,696)')).toEqual({
+      precio: 10900000,
+      moneda: 'CRC',
+    });
+    expect(extraerPrecioContadoSinCuotas('Precio de lista desde: ₡23 100 000')).toEqual({
+      precio: 23100000,
+      moneda: 'CRC',
+    });
+    expect(extraerPrecioContadoSinCuotas('¢10.300.000')).toEqual({ precio: 10300000, moneda: 'CRC' });
+    expect(extraerPrecioContadoSinCuotas('Desde $ 26 390')).toEqual({ precio: 26390, moneda: 'USD' });
+    expect(extraerPrecioDeTexto('¢ 10 900 000')).toEqual({ precio: 10900000, moneda: 'CRC' });
+    expect(parsearNumeroPrecio('₡23 100 000')).toBe(23100000);
+
+    // 2. Cuotas, prima y financiamiento nunca se toman como precio
+    expect(extraerPrecioContadoSinCuotas('Cuota $ 264/mes')).toBeNull();
+    expect(extraerPrecioContadoSinCuotas('Prima mínima: $ 4,478')).toBeNull();
+    expect(extraerPrecioContadoSinCuotas('Base de financiamiento $ 18,957')).toBeNull();
+    expect(extraerPrecioEtiquetadoVehiculo('')).toBeNull();
+    expect(extraerPrecioEtiquetadoVehiculo('Precio del veh\u00edculo: $ 23,696 Prima m\u00ednima: $ 4,739')).toEqual({
+      precio: 23696,
+      moneda: 'USD',
+    });
+    expect(extraerPrecioEtiquetadoVehiculo('DESDE $ 500 en accesorios')).toBeNull();
+    expect(extraerPrecioEtiquetadoVehiculo('Sin etiqueta de precio $ 23,696')).toBeNull();
+    expect(extraerPrecioContadoSinCuotas('\u20a110.600.000 2026')).toEqual({ precio: 10600000, moneda: 'CRC' });
+    expect(extraerPrecioContadoSinCuotas('\u00a2 10,900,000 ($ 23,696) Prima m\u00ednima: $ 4,739 Cuota $ 264/mes')).toEqual({
+      precio: 10900000,
+      moneda: 'CRC',
+    });
+
+    const htmlCrAutos = `
+      <html><head><title>Toyota YARIS E 2026 | CRAutos</title></head>
+      <body>
+        <nav><a>Agya $ 17,900</a></nav>
+        <main>
+          <h1>Toyota YARIS E 2026</h1>
+          <p>Precio del vehículo: $ 23,696</p>
+          <p>Prima mínima: $ 4,739</p>
+          <p>Cuota $ 264/mes</p>
+        </main>
+      </body></html>`;
+    const perfilYarisE = extraerPerfilProducto('Toyota Yaris E 2026');
+    const metaCrAutos = extraerMetadatosHtml(
+      htmlCrAutos,
+      'https://crautos.com/autosusados/cardetail.cfm?c=14652644',
+      '',
+      perfilYarisE
+    );
+    expect(metaCrAutos.precioHtml).toBe(23696);
+    expect(metaCrAutos.monedaHtml).toBe('USD');
+    expect(metaCrAutos.precioHtml).not.toBe(264);
+
+    const htmlSoloEtiqueta = `<html><head><title>Ficha</title></head><body><main><p>Precio de lista desde: ₡23 100 000</p></main></body></html>`;
+    const metaEtiqueta = extraerMetadatosHtml(
+      htmlSoloEtiqueta,
+      'https://www.autocosmos.cr/catalogo/sedan/toyota/yaris-sedan?tr=1',
+      '',
+      extraerPerfilProducto('Toyota Yaris sedan')
+    );
+    expect(metaEtiqueta.precioHtml).toBe(23100000);
+    expect(metaEtiqueta.monedaHtml).toBe('CRC');
+
+    // 3. Lectura ampliada de 180 KB solo para vehiculos y rescate de precioSnippet (precio cargado por JS)
+    const rellenoPesado = 'x'.repeat(120000);
+    const htmlToyotaJs = `<html><head><title>Yaris Sedán | Toyota Costa Rica</title></head><body><h1>Toyota Yaris Sedán</h1><div id="root"></div><!-- ${rellenoPesado} --></body></html>`;
+    const perfilYarisCorto = extraerPerfilProducto('YARIS SD HIGH LINE 1.5L CVT');
+    const checkToyotaJs = await verificarUrlEnVivo('https://www.toyotacr.com/autos/yaris-sedan', {
+      fetchImpl: jest.fn(async () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => 'text/html' },
+        text: async () => htmlToyotaJs,
+      })),
+      lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+      perfilObjetivo: perfilYarisCorto,
+      snippetTexto: 'YARIS SD NEW LINE 1.5L CVT DESDE $26.390',
+    });
+    expect(checkToyotaJs.valida).toBe(true);
+    expect(checkToyotaJs.precioHtml).toBe(26390);
+    expect(checkToyotaJs.monedaHtml).toBe('USD');
+
+    // 4. Fichas de modelo Autocosmos aceptadas, listados de marca y busquedas rechazados
+    expect(esUrlListadoGenerico('https://www.autocosmos.cr/catalogo/sedan/toyota/yaris-sedan?tr=1')).toBe(false);
+    expect(esFichaVehiculoIndividualCr('https://www.autocosmos.cr/catalogo/sedan/toyota/yaris-sedan?tr=1')).toBe(true);
+    expect(esUrlListadoGenerico('https://www.autocosmos.cr/catalogo/hatchback/toyota')).toBe(true);
+    expect(esUrlListadoGenerico('https://www.autocosmos.cr/catalogo')).toBe(true);
+    expect(
+      esUrlListadoGenerico('https://www.autocosmos.cr/catalogo/sedan/toyota/yaris-sedan?page=2')
+    ).toBe(true);
+
+    // 5. Consultas de vehiculo: Ronda 2 cubre portales de clasificados con anios
+    const consultasYaris = expandirConsultasSinonimoCr(
+      perfilYarisCorto,
+      'YARIS SD HIGH LINE 1.5L CVT'
+    );
+    expect(consultasYaris.consultasRonda1).toHaveLength(2);
+    expect(
+      consultasYaris.consultasRonda2.some((q) => /2024 OR 2025 OR 2026/.test(q) && /crautos OR ticocar OR encuentra24/.test(q))
+    ).toBe(true);
+
+    // 6. Deduplicacion: un resultado por dominio por defecto, hasta dos en portales de clasificados de autos
+    const candidatosAutos = [
+      { comercio_nombre: 'CRAutos', precio_contado: 10900000, moneda: 'CRC', url_fuente: 'https://crautos.com/autosusados/cardetail.cfm?c=14652644', nivel_coincidencia: 'similar' },
+      { comercio_nombre: 'CRAutos', precio_contado: 10300000, moneda: 'CRC', url_fuente: 'https://crautos.com/autosusados/cardetail.cfm?c=76784460', nivel_coincidencia: 'similar' },
+      { comercio_nombre: 'CRAutos', precio_contado: 10950000, moneda: 'CRC', url_fuente: 'https://crautos.com/autosusados/cardetail.cfm?c=13443527', nivel_coincidencia: 'similar' },
+      { comercio_nombre: 'Toyota Costa Rica', precio_contado: 26390, moneda: 'USD', url_fuente: 'https://www.toyotacr.com/autos/yaris-sedan', nivel_coincidencia: 'modelo_exacto' },
+      { comercio_nombre: 'Ticocar', precio_contado: 10500000, moneda: 'CRC', url_fuente: 'https://www.ticocar.com/vehiculo/toyota-yaris-e-2024', nivel_coincidencia: 'similar' },
+    ];
+    const dedupPorDefecto = deduplicarPorComercioYUrl(candidatosAutos);
+    expect(dedupPorDefecto.filter((c) => c.url_fuente.includes('crautos.com'))).toHaveLength(1);
+    expect(dedupPorDefecto.find((c) => c.url_fuente.includes('crautos.com')).precio_contado).toBe(10300000);
+
+    const dedupAutos = deduplicarPorComercioYUrl(candidatosAutos, { permitirSegundoEnPortalesAuto: true });
+    expect(dedupAutos.filter((c) => c.url_fuente.includes('crautos.com'))).toHaveLength(2);
+    expect(dedupAutos).toHaveLength(4);
+
+    const dedupMuchosDominios = deduplicarPorComercioYUrl(
+      [
+        ...candidatosAutos,
+        { comercio_nombre: 'Autocosmos', precio_contado: 23100000, moneda: 'CRC', url_fuente: 'https://www.autocosmos.cr/catalogo/sedan/toyota/yaris-sedan', nivel_coincidencia: 'similar' },
+      ],
+      { permitirSegundoEnPortalesAuto: true }
+    );
+    expect(dedupMuchosDominios.filter((c) => c.url_fuente.includes('crautos.com'))).toHaveLength(1);
   });
 });

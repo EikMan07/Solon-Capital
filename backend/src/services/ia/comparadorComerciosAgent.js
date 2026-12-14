@@ -12,6 +12,10 @@ const DIAS_VIGENCIA_CATALOGO = 30;
 const MS_POR_DIA = 24 * 60 * 60 * 1000;
 const URL_HTTPS_REGEX = /https:\/\/[^\s"'<>\]\)]+/gi;
 const MAX_BYTES_VERIFICACION = 98304;
+const MAX_BYTES_VERIFICACION_VEHICULO = 184320;
+const PORTALES_CLASIFICADOS_AUTO_CR = new Set(['crautos.com', 'ticocar.com', 'encuentra24.com']);
+const CAPTURA_MONTO_CR =
+  '([0-9]{1,3}(?:[.,\\u00a0 ][0-9]{3})+(?![0-9])(?:[.,][0-9]{1,2})?|[0-9]+(?:[.,][0-9]{1,2})?)';
 const MAX_BYTES_BUSCADOR_DIRECTO = 196608;
 const MAX_CANDIDATOS_PRIMERA_PASADA = 10;
 const MAX_CANDIDATOS_VERIFICAR = 12;
@@ -140,6 +144,9 @@ const MAPA_NOMBRES_COMERCIOS_CR = Object.freeze({
   'grupoq.com': 'Grupo Q Costa Rica',
   'veinsamotors.com': 'Veinsa Motors',
   'danissa.com': 'Danissa Costa Rica',
+  'ticocar.com': 'Ticocar',
+  'autos.cr': 'Autos CR',
+  'latiautos.com': 'Latiautos',
 });
 
 const DOMINIOS_NO_COMERCIALES_O_EXTRANJEROS = Object.freeze([
@@ -267,6 +274,9 @@ const DOMINIOS_CONOCIDOS_CR = Object.freeze([
   'grupoq.com',
   'veinsamotors.com',
   'danissa.com',
+  'ticocar.com',
+  'autos.cr',
+  'latiautos.com',
 ]);
 
 const PATRONES_SOFT_404 = Object.freeze([
@@ -652,7 +662,7 @@ const CANDIDATO_GAMA_INFERIOR_REGEX =
 const NIVEL_COMPETICION_CANDIDATO_REGEX =
   /\b(competicion|competencia|kumite|wkf|aprobado\s*wkf|profesional|\bpro\b|elite|deluxe)\b/;
 const SENAL_COSTA_RICA_TEXTO_REGEX =
-  /(?:costa\s*rica|₡|\bcrc\b|colones|san\s*jose|heredia|alajuela|cartago|puntarenas|guanacaste|limon|escazu|curridabat|desamparados|\bgam\b|sinpe|\biva\b|\+506|(?<!\d)506[-.\s]?\d{4}[-.\s]?\d{4})/;
+  /(?:costa\s*rica|[₡¢]|\bcrc\b|colones|san\s*jose|heredia|alajuela|cartago|puntarenas|guanacaste|limon|escazu|curridabat|desamparados|\bgam\b|sinpe|\biva\b|\+506|(?<!\d)506[-.\s]?\d{4}[-.\s]?\d{4})/;
 const DOMINIO_EXTRANJERO_CCTLDS_REGEX =
   /\.(?:cl|es|mx|ar|pe|uy|py|bo|ve|ec|uk|de|fr|it|pt|br|cn|jp|in|au|ca)(?:$|[/:?#])|\.(?:com|net|org)\.(?:mx|ar|co|cl|pe|br|es|ec|uy)(?:$|[/:?#])/;
 const RUIDO_EDITORIAL_LIBRO = new Set([
@@ -959,11 +969,10 @@ function expandirConsultasSinonimoCr(perfilObjetivo, nombreProducto = '') {
     consultasRonda1 = [
       `${consultaConMarca} precio Costa Rica`,
       `${baseMarcaModelo}${carroceria} precio Costa Rica`,
-      `${baseMarcaModelo} auto precio Costa Rica`,
     ];
     consultasRonda2 = [
+      `${baseMarcaModelo} 2024 OR 2025 OR 2026 Costa Rica crautos OR ticocar OR encuentra24`,
       `${baseMarcaModelo} usados precio Costa Rica`,
-      `${baseMarcaModelo} agencia Costa Rica`,
     ];
   } else if (categoria === 'uniforme_artes_marciales') {
     const disc = detectarDisciplinaArtesMarciales(norm) || 'karate';
@@ -1435,7 +1444,7 @@ function parsearNumeroPrecioCr(raw) {
 }
 
 const PATRON_CONTEXTO_NO_CONTADO =
-  /\b(?:cuota|cuotas|al\s*mes|\/\s*mes|por\s*mes|mensual|mensuales|quincenal|quincena|semanal|tasa\s*cero|minicuotas?|financiamiento|abono\s*(?:desde|de)|env[ií]o\s*gratis\s*(?:desde|por|en\s*compras|a\s*partir)|compra\s*m[ií]nima|precio\s*(?:regular|original|anterior|antes|lista|tachado)|el\s*precio\s*original\s*era|antes\s*:)\b/i;
+  /\b(?:cuota|cuotas|al\s*mes|\/\s*mes|por\s*mes|mensual|mensuales|quincenal|quincena|semanal|tasa\s*cero|minicuotas?|financiamiento|abono\s*(?:desde|de)|env[ií]o\s*gratis\s*(?:desde|por|en\s*compras|a\s*partir)|compra\s*m[ií]nima|precio\s*(?:regular|original|anterior|antes|tachado)|el\s*precio\s*original\s*era|antes\s*:|prima\s+m[ií]nima|base\s+de\s+financiamiento|comisi[oó]n|traspaso|seguro\s+mensual)\b/i;
 
 function limpiarEtiquetasTachadasHtml(htmlTexto) {
   return String(htmlTexto || '')
@@ -1673,7 +1682,9 @@ function extraerPrecioContadoSinCuotas(texto) {
     if (matchDelim) {
       seg = seg.slice(matchDelim[0].length);
     }
-    const prevMoneda = Array.from(seg.matchAll(/(?:₡|\bcrc\b|us\$|\busd\b|\$)\s*[0-9][0-9.,]*/gi));
+    const prevMoneda = Array.from(
+      seg.matchAll(/(?:[₡¢]|\bcrc\b|us\s*\$|\busd\b|\$)\s*[0-9][0-9.,\u00a0 ]*/gi)
+    );
     if (prevMoneda.length > 0) {
       const ultima = prevMoneda[prevMoneda.length - 1];
       seg = seg.slice(ultima.index + ultima[0].length);
@@ -1683,7 +1694,10 @@ function extraerPrecioContadoSinCuotas(texto) {
 
   const recortarVentanaDespues = (rawDespues) => {
     const idxDelim = rawDespues.search(/[|\n\r;•]/);
-    return idxDelim >= 0 ? rawDespues.slice(0, idxDelim) : rawDespues;
+    const hastaDelim = idxDelim >= 0 ? rawDespues.slice(0, idxDelim) : rawDespues;
+    const idxSiguienteMonto = hastaDelim.search(/[\u20a1\u00a2$]|\bus\s*\$|\busd\b|\bcrc\b/i);
+    const recortada = idxSiguienteMonto >= 0 ? hastaDelim.slice(0, idxSiguienteMonto) : hastaDelim;
+    return idxSiguienteMonto >= 0 ? recortada.replace(/[^\d:]{0,40}:\s*$/, '') : recortada;
   };
 
   const evaluarCoincidencias = (regex, moneda, minMonto) => {
@@ -1716,13 +1730,17 @@ function extraerPrecioContadoSinCuotas(texto) {
   };
 
   const crcMatch =
-    evaluarCoincidencias(/(?:₡|\bcrc\b)\s*([0-9][0-9\s.,]{1,14})/gi, 'CRC', 500) ||
-    evaluarCoincidencias(/([0-9][0-9\s.,]{2,14})\s*colones\b/gi, 'CRC', 500);
+    evaluarCoincidencias(new RegExp(`(?:[₡¢]|\\bcrc\\b)\\s*${CAPTURA_MONTO_CR}`, 'gi'), 'CRC', 500) ||
+    evaluarCoincidencias(new RegExp(`${CAPTURA_MONTO_CR}\\s*colones\\b`, 'gi'), 'CRC', 500);
   if (crcMatch) {
     return crcMatch;
   }
 
-  return evaluarCoincidencias(/(?:us\s*\$|\busd\b|\$)\s*([0-9][0-9.,]{1,14})/gi, 'USD', 2);
+  return evaluarCoincidencias(
+    new RegExp(`(?:us\\s*\\$|\\busd\\b|\\$)\\s*${CAPTURA_MONTO_CR}`, 'gi'),
+    'USD',
+    2
+  );
 }
 
 function extraerPrecioDeTexto(texto) {
@@ -1734,8 +1752,8 @@ function extraerPrecioDeTexto(texto) {
   if (!fuente) return null;
 
   const matchCrc =
-    fuente.match(/(?:₡|\bcrc\b)\s*([0-9][0-9\s.,]{1,14})/i) ||
-    fuente.match(/([0-9][0-9\s.,]{2,14})\s*colones\b/i);
+    fuente.match(new RegExp(`(?:[₡¢]|\\bcrc\\b)\\s*${CAPTURA_MONTO_CR}`, 'i')) ||
+    fuente.match(new RegExp(`${CAPTURA_MONTO_CR}\\s*colones\\b`, 'i'));
   if (matchCrc) {
     const monto = parsearNumeroPrecioCr(matchCrc[1]);
     if (monto && monto >= 100) {
@@ -1743,7 +1761,9 @@ function extraerPrecioDeTexto(texto) {
     }
   }
 
-  const matchUsd = fuente.match(/(?:us\s*\$|\busd\b|\$)\s*([0-9][0-9.,]{1,14})/i);
+  const matchUsd = fuente.match(
+    new RegExp(`(?:us\\s*\\$|\\busd\\b|\\$)\\s*${CAPTURA_MONTO_CR}`, 'i')
+  );
   if (matchUsd) {
     const monto = parsearNumeroPrecioCr(matchUsd[1]);
     if (monto && monto >= 1) {
@@ -2118,6 +2138,22 @@ function extraerPrecioContextualVehiculo(textoCuerpo, perfilObjetivo) {
   return null;
 }
 
+function extraerPrecioEtiquetadoVehiculo(textoCuerpo = '') {
+  const texto = String(textoCuerpo || '');
+  if (!texto) return null;
+  const regexEtiqueta =
+    /(?:precio\s+del\s+veh[ií]culo|precio\s+de\s+lista(?:\s+desde)?|precio\s+de\s+contado|desde)\s*:?\s*/gi;
+  let match;
+  while ((match = regexEtiqueta.exec(texto)) !== null) {
+    const inicio = match.index + match[0].length;
+    const extraido = extraerPrecioContadoSinCuotas(texto.slice(inicio, inicio + 70));
+    if (extraido && esPrecioVehiculoPlausible(extraido)) {
+      return extraido;
+    }
+  }
+  return null;
+}
+
 function extraerDatosProductoDesdeHtml(
   htmlTexto,
   urlFinal = '',
@@ -2193,7 +2229,8 @@ function extraerDatosProductoDesdeHtml(
         fuenteExtraccion = 'vehiculo_contextual';
         coincidenciaContextualVehiculo = true;
       } else {
-        const cuerpoVeh = extraerPrecioContadoSinCuotas(textoCuerpoVehiculo);
+        const etiquetadoVeh = extraerPrecioEtiquetadoVehiculo(textoCuerpoVehiculo);
+        const cuerpoVeh = etiquetadoVeh || extraerPrecioContadoSinCuotas(textoCuerpoVehiculo);
         if (cuerpoVeh && esPrecioVehiculoPlausible(cuerpoVeh)) {
           precio = cuerpoVeh.precio;
           moneda = cuerpoVeh.moneda;
@@ -2679,6 +2716,14 @@ function esFichaVehiculoIndividualCr(urlStr) {
     segs.length >= 2 &&
     segs.some((s) => /(?:auto|autos|vehiculo|vehiculos|carros)/.test(s)) &&
     /^\d{5,}(?:\.html?)?$/.test(segs[segs.length - 1])
+  ) {
+    return true;
+  }
+
+  if (
+    segs.length >= 4 &&
+    segs[0] === 'catalogo' &&
+    detectarModeloVehiculoCr(segs.slice(2).join(' ').replace(/-/g, ' '))
   ) {
     return true;
   }
@@ -3683,7 +3728,9 @@ async function verificarUrlEnVivo(
       return { valida: false, status, urlFinal: urlActual, motivo: `http_${status}` };
     }
 
-    const fragmentoHtml = await leerFragmentoAcotado(response, MAX_BYTES_VERIFICACION);
+    const maxBytesLectura =
+      perfilObjetivo?.categoria === 'vehiculo' ? MAX_BYTES_VERIFICACION_VEHICULO : MAX_BYTES_VERIFICACION;
+    const fragmentoHtml = await leerFragmentoAcotado(response, maxBytesLectura);
     if (detectarSoft404(fragmentoHtml, urlActual)) {
       return { valida: false, status, urlFinal: urlActual, motivo: 'soft_404' };
     }
@@ -4059,7 +4106,7 @@ function ordenarResultadosComparacion(candidatos, monedaAnalisis = 'CRC', tipoCa
   return ordenarComparacionesPorPrecioEquivalente(candidatos, monedaAnalisis, tipoCambio);
 }
 
-function deduplicarPorComercioYUrl(candidatos) {
+function deduplicarPorComercioYUrl(candidatos, { permitirSegundoEnPortalesAuto = false } = {}) {
   const porUrl = new Map();
   for (const item of candidatos) {
     const canonica = normalizarUrlCanonica(item.url_fuente);
@@ -4078,7 +4125,26 @@ function deduplicarPorComercioYUrl(candidatos) {
     }
   }
 
-  return ordenarResultadosComparacion(Array.from(porDominio.values()));
+  const seleccionados = Array.from(porDominio.values());
+  if (permitirSegundoEnPortalesAuto && porDominio.size < 4) {
+    const urlsElegidas = new Set(seleccionados.map((s) => normalizarUrlCanonica(s.url_fuente)));
+    const conteoPortal = new Map();
+    for (const sel of seleccionados) {
+      const host = normalizarDominioBase(sel.url_fuente);
+      conteoPortal.set(host, (conteoPortal.get(host) || 0) + 1);
+    }
+    for (const [urlCanonica, item] of porUrl.entries()) {
+      if (urlsElegidas.has(urlCanonica)) continue;
+      const host = normalizarDominioBase(item.url_fuente);
+      if (!PORTALES_CLASIFICADOS_AUTO_CR.has(host)) continue;
+      if ((conteoPortal.get(host) || 0) >= 2) continue;
+      seleccionados.push(item);
+      urlsElegidas.add(urlCanonica);
+      conteoPortal.set(host, (conteoPortal.get(host) || 0) + 1);
+    }
+  }
+
+  return ordenarResultadosComparacion(seleccionados);
 }
 
 function esRegistroCatalogoDesactualizado(verificadoEn, fechaReferencia = new Date()) {
@@ -4413,7 +4479,7 @@ function extraerPrecioRichSnippetSerper(item = {}) {
     const bruto = campo.trim();
     const directo = extraerPrecioContadoSinCuotas(bruto);
     if (directo) return directo;
-    if (!/[₡$]|\b(?:crc|usd|colones)\b/i.test(bruto)) {
+    if (!/[₡¢$]|\b(?:crc|usd|colones)\b/i.test(bruto)) {
       const prefijo = monedaEsUsd ? '$' : '₡';
       const conMoneda = extraerPrecioContadoSinCuotas(`${prefijo}${bruto}`);
       if (conMoneda) return conMoneda;
@@ -5098,8 +5164,9 @@ async function compararPreciosComercios({
 
     if (cat.limpios.length === 0) return 0;
 
+    const opcionesDedup = { permitirSegundoEnPortalesAuto: perfilObjetivo?.categoria === 'vehiculo' };
     const verif = await verificarListaCandidatos(
-      deduplicarPorComercioYUrl(cat.limpios),
+      deduplicarPorComercioYUrl(cat.limpios, opcionesDedup),
       verificarUrlImpl,
       true,
       perfilObjetivo,
@@ -5119,7 +5186,7 @@ async function compararPreciosComercios({
     verif.urlsDescartadas.forEach((u) => urlsDescartadas.add(u));
     verif.dominiosDescartados.forEach((d) => dominiosDescartados.add(d));
     const antes = verificadosWeb.length;
-    verificadosWeb = deduplicarPorComercioYUrl([...verificadosWeb, ...verif.validos]);
+    verificadosWeb = deduplicarPorComercioYUrl([...verificadosWeb, ...verif.validos], opcionesDedup);
     return Math.max(0, verificadosWeb.length - antes);
   }
 
@@ -5151,7 +5218,8 @@ async function compararPreciosComercios({
 
     // Ronda 2 automatica dentro de la misma llamada si Ronda 1 obtuvo < 2 comercios verificados y queda presupuesto
     if (
-      verificadosWeb.length < MIN_COMERCIOS_OMITIR_CAPA2 &&
+      verificadosWeb.length <
+        (perfilObjetivo?.categoria === 'vehiculo' ? 3 : MIN_COMERCIOS_OMITIR_CAPA2) &&
       (capa1Proveedor === 'serper' ||
         (capa1Proveedor === 'web_directa' &&
           (perfilObjetivo?.categoria === 'uniforme_artes_marciales' ||
@@ -5466,6 +5534,7 @@ module.exports = {
   detectarProductoAgotado,
   esAccesorioArtesMarciales,
   esAccesorioVehiculo,
+  extraerPrecioEtiquetadoVehiculo,
   esFichaVehiculoIndividualCr,
   inferirMarcaVehiculoCr,
   detectarModeloVehiculoCr,
