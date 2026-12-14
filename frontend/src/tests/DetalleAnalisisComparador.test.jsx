@@ -280,7 +280,7 @@ describe('Comparador en DetalleAnalisisPage', () => {
     expect(screen.queryByText(/Actualizar en \d+ s/)).toBeNull();
   });
 
-  test('diferencia los 3 estados tributarios de Hacienda segun exista cedula juridica del comercio', async () => {
+  test('reorganiza encabezado de ancho completo y diferencia los estados tributarios de Hacienda en tarjeta solida', async () => {
     obtenerAnalisisPorIdCuenta.mockResolvedValue({
       analisis: {
         ...ANALISIS_BASE,
@@ -296,25 +296,32 @@ describe('Comparador en DetalleAnalisisPage', () => {
       await Promise.resolve();
     });
 
-    expect(screen.getByText('Verificación tributaria opcional')).toBeTruthy();
+    const header = document.querySelector('.detalle-header');
+    expect(header).not.toBeNull();
+    expect(header.querySelector('.detalle-header-titulo-bloque h1')?.textContent).toBe('Grand Theft Auto VI');
+    const bloqueBotones = header.querySelector('.detalle-header-botones');
+    expect(bloqueBotones).not.toBeNull();
+    expect(screen.getByRole('link', { name: 'Volver al panel' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Editar oferta' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Eliminar análisis' })).toBeTruthy();
+
+    const tarjetaSinCedula = document.querySelector('.detalle-hacienda-card.detalle-hacienda-card--sin-cedula');
+    expect(tarjetaSinCedula).not.toBeNull();
+    expect(screen.getByText('Comercio sin cédula jurídica')).toBeTruthy();
     expect(
       screen.getByText(
-        'Ingrese la cédula jurídica del comercio si desea consultar su estado ante el Ministerio de Hacienda.'
+        'Opcional: edite la oferta e ingrese la cédula jurídica para verificar al comercio ante el Ministerio de Hacienda.'
       )
     ).toBeTruthy();
-    expect(document.querySelector('.detalle-hacienda-banner')).not.toBeNull();
     expect(screen.queryByText('[Dato por validar]')).toBeNull();
     expect(screen.queryByText('Estado tributario por validar')).toBeNull();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Agregar cédula jurídica' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Editar oferta' }));
       await Promise.resolve();
     });
-    expect(document.querySelector('.detalle-hacienda-banner')).toBeNull();
     await waitFor(() => {
-      const campoCedula = document.getElementById('conf-cedula-jur');
-      expect(campoCedula).not.toBeNull();
-      expect(document.activeElement).toBe(campoCedula);
+      expect(document.getElementById('conf-cedula-jur')).not.toBeNull();
     });
     vistaSinCedula.unmount();
 
@@ -333,6 +340,7 @@ describe('Comparador en DetalleAnalisisPage', () => {
       await Promise.resolve();
     });
 
+    expect(document.querySelector('.detalle-hacienda-card.detalle-hacienda-card--pendiente')).not.toBeNull();
     expect(screen.getByText('[Dato por validar]')).toBeTruthy();
     expect(screen.getByText('Verificación tributaria pendiente')).toBeTruthy();
     vistaPendiente.unmount();
@@ -346,13 +354,33 @@ describe('Comparador en DetalleAnalisisPage', () => {
       },
     });
 
+    const vistaActivo = renderDetalle();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(document.querySelector('.detalle-hacienda-card.detalle-hacienda-card--verificado')).not.toBeNull();
+    expect(screen.getByText('Hacienda: contribuyente activo')).toBeTruthy();
+    expect(screen.queryByText('[Dato por validar]')).toBeNull();
+    vistaActivo.unmount();
+
+    obtenerAnalisisPorIdCuenta.mockResolvedValue({
+      analisis: {
+        ...ANALISIS_BASE,
+        estado_validacion_tributaria: 'inactivo',
+        comercio_cedula_juridica: '3-101-999999',
+        comercio: { identificacion_tributaria: '3-101-999999', estado_tributario: 'inactivo' },
+      },
+    });
+
     renderDetalle();
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
     });
 
-    expect(screen.getByText('Hacienda: contribuyente activo')).toBeTruthy();
-    expect(screen.queryByText('[Dato por validar]')).toBeNull();
+    expect(document.querySelector('.detalle-hacienda-card.detalle-hacienda-card--alerta')).not.toBeNull();
+    expect(screen.getByText('Hacienda: comercio inactivo o moroso')).toBeTruthy();
   });
 });

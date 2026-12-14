@@ -6562,102 +6562,234 @@ html[data-daltonismo]:not([data-daltonismo="ninguno"]) .landing-solon-cita,
   }
 }
 
-/* Cabecera de detalle de análisis: metadatos del comercio y franja de Hacienda */
+/* Cabecera de detalle de análisis: título de ancho completo, acciones a la derecha y tarjeta sólida de Hacienda */
+.detalle-header {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+}
+
+.detalle-header-titulo-bloque {
+  width: 100%;
+}
+
+.detalle-header-meta {
+  display: inline-block;
+  font-size: 0.78rem;
+  color: var(--ac);
+}
+
+.detalle-header-titulo-bloque h1 {
+  width: 100%;
+  margin: 6px 0 0;
+  font-size: clamp(1.5rem, 3vw, 2.1rem);
+  line-height: 1.15;
+  overflow-wrap: break-word;
+}
+
+.detalle-header-inferior {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  width: 100%;
+}
+
+.detalle-header-comercio {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-top: 8px;
+}
+
 .detalle-comercio-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
+  margin: 0;
 }
 
-.detalle-hacienda-banner {
+.detalle-header-acciones-bloque {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+.detalle-header-botones {
+  display: flex;
   flex-wrap: wrap;
-  gap: 1rem;
-  margin-bottom: 1.15rem;
-  padding: 0.8rem 1.1rem;
-  background: #0B1629;
-  border: 1px solid #1E3657;
-  border-left: 3px solid #38BDF8;
-  border-radius: 14px;
-  color: #DCE7F5;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
 }
 
-.detalle-hacienda-banner-info {
+.detalle-hacienda-card {
+  width: 100%;
+  max-width: 470px;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background-color: #0B1628;
+  border: 1px solid #233B5E;
+  text-align: left;
+  box-shadow: 0 8px 24px rgba(3, 8, 18, 0.35);
+  font-family: var(--font-body, 'Inter', system-ui, sans-serif);
+  position: relative;
+  z-index: 2;
+  box-sizing: border-box;
+}
+
+.detalle-hacienda-card--sin-cedula {
+  background-color: #0B1526;
+  border-color: #6B4F24;
+}
+
+.detalle-hacienda-card--pendiente {
+  background-color: #0B1526;
+  border-color: #8A6526;
+}
+
+.detalle-hacienda-card--verificado {
+  background-color: #0A192D;
+  border-color: #1B5E8A;
+}
+
+.detalle-hacienda-card--alerta {
+  background-color: #1F0F16;
+  border-color: #881337;
+}
+
+.detalle-hacienda-card-header {
   display: flex;
   align-items: center;
-  gap: 0.85rem;
-  flex: 1 1 320px;
-  min-width: 0;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: #E5A93C;
 }
 
-.detalle-hacienda-icono {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.detalle-hacienda-card-header--inline {
+  margin-bottom: 0;
+}
+
+.detalle-hacienda-card-header svg {
   flex-shrink: 0;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: #0F2942;
-  border: 1px solid #1B5E8A;
+  color: #E5A93C;
+}
+
+.detalle-hacienda-card--verificado .detalle-hacienda-card-header,
+.detalle-hacienda-card--verificado .detalle-hacienda-card-header svg {
   color: #38BDF8;
 }
 
-.detalle-hacienda-texto strong {
-  display: block;
-  font-size: 0.92rem;
-  color: #F4F6F9;
+.detalle-hacienda-card--alerta .detalle-hacienda-card-header,
+.detalle-hacienda-card--alerta .detalle-hacienda-card-header svg {
+  color: #FB7185;
 }
 
-.detalle-hacienda-texto p {
-  margin: 0.15rem 0 0 0;
-  font-size: 0.82rem;
-  line-height: 1.4;
-  color: #A9BBD2;
+.detalle-hacienda-card-texto {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 400;
+  line-height: 1.48;
+  color: #CBD5E1;
+  text-align: left;
 }
 
-.detalle-hacienda-btn {
-  flex-shrink: 0;
-  white-space: nowrap;
+:root[data-theme="light"] .detalle-hacienda-card {
+  background-color: #FFFFFF;
+  border-color: #CBD5E1;
+  box-shadow: 0 8px 20px rgba(15, 41, 66, 0.08);
 }
 
-:root[data-theme="light"] .detalle-hacienda-banner {
-  background: #F8FAFC;
-  border: 1px solid #CBD5E1;
-  border-left: 3px solid #1B5E8A;
-  color: #0F2942;
+:root[data-theme="light"] .detalle-hacienda-card--sin-cedula {
+  background-color: #FDF9F0;
+  border-color: #D4A955;
 }
 
-:root[data-theme="light"] .detalle-hacienda-icono {
-  background: #E6EEF6;
+:root[data-theme="light"] .detalle-hacienda-card--pendiente {
+  background-color: #FDF9F0;
+  border-color: #C99A3B;
+}
+
+:root[data-theme="light"] .detalle-hacienda-card--verificado {
+  background-color: #F0F7FC;
   border-color: #1B5E8A;
+}
+
+:root[data-theme="light"] .detalle-hacienda-card--alerta {
+  background-color: #FEF2F2;
+  border-color: #B91C1C;
+}
+
+:root[data-theme="light"] .detalle-hacienda-card-header,
+:root[data-theme="light"] .detalle-hacienda-card-header svg {
+  color: #8A5A0A;
+}
+
+:root[data-theme="light"] .detalle-hacienda-card--verificado .detalle-hacienda-card-header,
+:root[data-theme="light"] .detalle-hacienda-card--verificado .detalle-hacienda-card-header svg {
   color: #1B5E8A;
 }
 
-:root[data-theme="light"] .detalle-hacienda-texto strong {
-  color: #0F2942;
+:root[data-theme="light"] .detalle-hacienda-card--alerta .detalle-hacienda-card-header,
+:root[data-theme="light"] .detalle-hacienda-card--alerta .detalle-hacienda-card-header svg {
+  color: #B91C1C;
 }
 
-:root[data-theme="light"] .detalle-hacienda-texto p {
-  color: #475569;
+:root[data-theme="light"] .detalle-hacienda-card-texto {
+  color: #334155;
 }
 
-html:not([data-daltonismo="ninguno"]) .detalle-hacienda-banner,
-:root[data-daltonismo]:not([data-daltonismo="ninguno"]) .detalle-hacienda-banner {
+html:not([data-daltonismo="ninguno"]) .detalle-hacienda-card,
+:root[data-daltonismo]:not([data-daltonismo="ninguno"]) .detalle-hacienda-card {
   border-width: 2px;
-  border-left-width: 4px;
+}
+
+html:not([data-daltonismo="ninguno"]) .detalle-hacienda-card--alerta,
+:root[data-daltonismo]:not([data-daltonismo="ninguno"]) .detalle-hacienda-card--alerta {
+  border-style: double;
+}
+
+@media (max-width: 820px) {
+  .detalle-header-inferior {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+
+  .detalle-header-comercio {
+    padding-top: 0;
+  }
+
+  .detalle-header-acciones-bloque {
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .detalle-header-botones {
+    justify-content: flex-start;
+    width: 100%;
+  }
+
+  .detalle-hacienda-card {
+    max-width: 100%;
+    width: 100%;
+  }
 }
 
 @media (max-width: 640px) {
-  .detalle-hacienda-banner {
-    flex-direction: column;
-    align-items: stretch;
+  .detalle-header-botones .btn {
+    flex: 1 1 auto;
+    justify-content: center;
   }
 
-  .detalle-hacienda-btn {
-    width: 100%;
+  .detalle-hacienda-card {
+    padding: 12px 14px;
   }
 }
