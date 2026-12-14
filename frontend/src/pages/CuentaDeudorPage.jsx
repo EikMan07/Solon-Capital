@@ -47,7 +47,7 @@ function formatearMesAnio(isoFecha, locale = 'es-CR') {
 }
 
 export default function CuentaDeudorPage() {
-  const { actualizarUsuarioLocal, limpiarSesionLocal } = useAuth();
+  const { usuario, actualizarUsuarioLocal, limpiarSesionLocal } = useAuth();
   const { t, locale, recargarPreferencias } = usePreferences();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
