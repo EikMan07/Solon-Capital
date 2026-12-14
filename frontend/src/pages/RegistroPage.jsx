@@ -218,15 +218,11 @@ export default function RegistroPage() {
               />
             ))}
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-            <span className="field-help">{t('registro.passwordAyuda')}</span>
+          <div className="strength-meta">
+            <span className="field-help strength-help">{t('registro.passwordAyuda')}</span>
             <span
-              className={`font-mono ${fortaleza.nivel === 0 ? 'strength-label--vacio' : ''}`}
-              style={{
-                fontSize: '0.75rem',
-                fontWeight: 700,
-                ...(fortaleza.nivel > 0 ? { color: fortaleza.color } : {}),
-              }}
+              className={`font-mono strength-label ${fortaleza.nivel === 0 ? 'strength-label--vacio' : ''}`}
+              style={fortaleza.nivel > 0 ? { color: fortaleza.color } : undefined}
             >
               {t(fortaleza.claveEtiqueta)}
             </span>

@@ -441,66 +441,86 @@ export default function DeudorDashboardPage() {
               </motion.div>
             )}
 
-            <motion.div className="kpi-grid" variants={variantesKpiGrid}>
-              <motion.div variants={variantesBloque} className="surface-aero card-interactive" style={{ padding: '1.25rem' }}>
-                <span className="field-help">{t('panel.kpiIngreso')}</span>
-                <div className="font-mono" style={{ fontSize: '1.45rem', fontWeight: 700, marginTop: '0.4rem' }}>
-                  {tieneValorNumerico(perfil?.ingreso_neto_mensual) ? (
-                    <CountUpNumero
-                      desde={0}
-                      hasta={Number(perfil.ingreso_neto_mensual)}
-                      duracion={0.72}
-                      formatear={(n) => formatearMoneda(n, monedaPrincipal)}
-                    />
-                  ) : (
-                    t('panel.pendiente')
-                  )}
+            <motion.div className="kpi-grid panel-kpi-grid" variants={variantesKpiGrid}>
+              <motion.div variants={variantesBloque} className="surface-aero card-interactive panel-kpi-card">
+                <div className="panel-kpi-head">
+                  <span className="field-help panel-kpi-titulo">{t('panel.kpiIngreso')}</span>
+                  <div className="font-mono panel-kpi-valor">
+                    {tieneValorNumerico(perfil?.ingreso_neto_mensual) ? (
+                      <CountUpNumero
+                        desde={0}
+                        hasta={Number(perfil.ingreso_neto_mensual)}
+                        duracion={0.72}
+                        formatear={(n) => formatearMoneda(n, monedaPrincipal)}
+                      />
+                    ) : (
+                      t('panel.pendiente')
+                    )}
+                  </div>
                 </div>
-                <span className="field-help">
-                  {t('panel.gastosFijosEtiqueta')}{' '}
-                  <strong className="font-mono">
-                    {formatearMoneda(gastosFijosKpi, monedaPrincipal)}
-                  </strong>
-                </span>
+                <div className="panel-kpi-pie">
+                  <span className="field-help panel-kpi-sublinea">
+                    {t('panel.gastosFijosEtiqueta')}{' '}
+                    <strong className="font-mono">
+                      {formatearMoneda(gastosFijosKpi, monedaPrincipal)}
+                    </strong>
+                  </span>
+                </div>
               </motion.div>
 
-              <motion.div variants={variantesBloque} className="surface-aero card-interactive" style={{ padding: '1.25rem' }}>
-                <span className="field-help">{t('panel.kpiDeudasVigentes')}</span>
-                <div className="font-mono" style={{ fontSize: '1.45rem', fontWeight: 700, marginTop: '0.4rem' }}>
-                  <CountUpNumero
-                    desde={0}
-                    hasta={deudasVigentes.length}
-                    duracion={0.55}
-                    formatear={(n) => String(Math.round(n))}
-                  />
+              <motion.div
+                variants={variantesBloque}
+                className="surface-aero card-interactive panel-kpi-card panel-kpi-card--deudas"
+              >
+                <div>
+                  <div className="panel-deudas-kpi-top">
+                    <div className="panel-deudas-kpi-identidad">
+                      <span className="field-help panel-kpi-titulo">{t('panel.kpiDeudasVigentes')}</span>
+                      <div className="font-mono panel-kpi-valor">
+                        <CountUpNumero
+                          desde={0}
+                          hasta={deudasVigentes.length}
+                          duracion={0.55}
+                          formatear={(n) => String(Math.round(n))}
+                        />
+                      </div>
+                    </div>
+                    <Link to="/cuenta?tab=deudas" className="panel-deudas-kpi-link">
+                      {t('panel.administrarObligaciones')}
+                    </Link>
+                  </div>
+
+                  {deudasVigentes.length > 0 && (
+                    <>
+                      <ul className="panel-deudas-preview" aria-label={t('panel.listaObligacionesVigentes')}>
+                        {deudasPreview.map((deuda) => (
+                          <li key={deuda.id} className="panel-deuda-item">
+                            <span className="panel-deuda-nombre" title={deuda.descripcion}>
+                              {deuda.descripcion}
+                            </span>
+                            <span className="panel-deuda-monto">
+                              {formatearMoneda(
+                                tieneValorNumerico(deuda.cuota_mensual) ? Number(deuda.cuota_mensual) : 0,
+                                normalizarMoneda(deuda.moneda, monedaPrincipal)
+                              )}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+
+                      {deudasRestantesCount > 0 && (
+                        <p className="panel-deudas-mas">
+                          {deudasRestantesCount === 1
+                            ? t('panel.masObligacionesSingular')
+                            : t('panel.masObligacionesPlural').replace('{n}', String(deudasRestantesCount))}
+                        </p>
+                      )}
+                    </>
+                  )}
                 </div>
 
-                {deudasVigentes.length > 0 && (
-                  <>
-                    <ul className="panel-deudas-preview" aria-label={t('panel.listaObligacionesVigentes')}>
-                      {deudasPreview.map((deuda) => (
-                        <li key={deuda.id} className="panel-deuda-item">
-                          <span className="panel-deuda-nombre" title={deuda.descripcion}>
-                            {deuda.descripcion}
-                          </span>
-                          <span className="panel-deuda-monto">
-                            {formatearMoneda(
-                              tieneValorNumerico(deuda.cuota_mensual) ? Number(deuda.cuota_mensual) : 0,
-                              normalizarMoneda(deuda.moneda, monedaPrincipal)
-                            )}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-
-                    {deudasRestantesCount > 0 && (
-                      <p className="panel-deudas-mas">
-                        {deudasRestantesCount === 1
-                          ? t('panel.masObligacionesSingular')
-                          : t('panel.masObligacionesPlural').replace('{n}', String(deudasRestantesCount))}
-                      </p>
-                    )}
-
+                {(deudasVigentes.length > 0 || deudasArchivadasCount > 0) && (
+                  <div className="panel-deudas-resumen">
                     {soloOtraMoneda && (
                       <div className="field-help font-mono panel-deudas-resumen-linea">
                         {t('panel.totalVigenteEnMoneda')
@@ -540,30 +560,32 @@ export default function DeudorDashboardPage() {
                         )}
                       </div>
                     )}
-                  </>
-                )}
 
-                {deudasArchivadasCount > 0 && (
-                  <div className="field-help panel-deudas-resumen-linea">
-                    {t('deudas.resumenArchivadasDashboard').replace('{n}', String(deudasArchivadasCount))}
+                    {deudasArchivadasCount > 0 && (
+                      <div className="field-help panel-deudas-resumen-linea">
+                        {t('deudas.resumenArchivadasDashboard').replace('{n}', String(deudasArchivadasCount))}
+                      </div>
+                    )}
                   </div>
                 )}
-
-                <Link to="/cuenta?tab=deudas" style={{ fontSize: '0.82rem', display: 'inline-block', marginTop: '0.2rem' }}>
-                  {t('panel.administrarObligaciones')}
-                </Link>
               </motion.div>
 
-              <motion.div variants={variantesBloque} className="surface-aero card-interactive" style={{ padding: '1.25rem' }}>
-                <span className="field-help">{t('panel.kpiUltimoIndicador')}</span>
+              <motion.div variants={variantesBloque} className="surface-aero card-interactive panel-kpi-card">
+                <span className="field-help panel-kpi-titulo">{t('panel.kpiUltimoIndicador')}</span>
                 {ultimoAnalisis ? (
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', marginTop: '0.45rem' }}>
+                  <div className="panel-kpi-dti-row">
                     <DtiBadge
                       dtiPorcentaje={ultimoAnalisis.dti_porcentaje}
                       tramoDti={ultimoAnalisis.tramo_dti}
                       compacto
                     />
-                    <svg width="56" height="34" viewBox="0 0 56 34" aria-hidden="true">
+                    <svg
+                      className="panel-kpi-dti-arc"
+                      width="64"
+                      height="38"
+                      viewBox="0 0 56 34"
+                      aria-hidden="true"
+                    >
                       <path
                         d="M 6 29 A 22 22 0 0 1 50 29"
                         fill="none"
@@ -589,8 +611,8 @@ export default function DeudorDashboardPage() {
                     </svg>
                   </div>
                 ) : (
-                  <div style={{ marginTop: '0.5rem' }}>
-                    <span className="field-help">{t('panel.sinAnalisisAun')}</span>
+                  <div className="panel-kpi-pie">
+                    <span className="field-help panel-kpi-sublinea">{t('panel.sinAnalisisAun')}</span>
                   </div>
                 )}
               </motion.div>
