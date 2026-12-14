@@ -55,6 +55,10 @@ const envSchema = z.object({
   RESEND_API_KEY: z.string().trim().optional().default(''),
   EMAIL_API_KEY: z.string().trim().optional().default(''),
   EMAIL_FROM: z.string().trim().optional().default(''),
+  GOOGLE_CLIENT_ID: z.string().trim().optional().default(''),
+  GOOGLE_CLIENT_SECRET: z.string().trim().optional().default(''),
+  GITHUB_CLIENT_ID: z.string().trim().optional().default(''),
+  GITHUB_CLIENT_SECRET: z.string().trim().optional().default(''),
 }).superRefine((data, ctx) => {
   if (data.NODE_ENV === 'production' && !data.COOKIE_SECURE) {
     ctx.addIssue({
@@ -145,10 +149,44 @@ function obtenerOrigenesPermitidos(env = getEnv()) {
   return Array.from(origenes);
 }
 
+function leerVariableOauth(clave, env = getEnv()) {
+  if (process.env[clave] !== undefined) {
+    return String(process.env[clave] || '').trim();
+  }
+  return String(env?.[clave] || '').trim();
+}
+
+function obtenerCredencialesOauth(proveedor, env = getEnv()) {
+  if (proveedor === 'google') {
+    return {
+      clientId: leerVariableOauth('GOOGLE_CLIENT_ID', env),
+      clientSecret: leerVariableOauth('GOOGLE_CLIENT_SECRET', env),
+    };
+  }
+  if (proveedor === 'github') {
+    return {
+      clientId: leerVariableOauth('GITHUB_CLIENT_ID', env),
+      clientSecret: leerVariableOauth('GITHUB_CLIENT_SECRET', env),
+    };
+  }
+  return { clientId: '', clientSecret: '' };
+}
+
+function obtenerProveedoresOauthActivos(env = getEnv()) {
+  const google = obtenerCredencialesOauth('google', env);
+  const github = obtenerCredencialesOauth('github', env);
+  return {
+    google: Boolean(google.clientId && google.clientSecret),
+    github: Boolean(github.clientId && github.clientSecret),
+  };
+}
+
 module.exports = {
   validarEntorno,
   obtenerConfigBd,
   obtenerOrigenesPermitidos,
+  obtenerCredencialesOauth,
+  obtenerProveedoresOauthActivos,
   getEnv,
   parseBooleanEnv,
 };

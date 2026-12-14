@@ -3,7 +3,13 @@
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const { Op } = require('sequelize');
-const { sequelize, Usuario, ConsentimientoLegal, TokenRecuperacionPassword } = require('../models');
+const {
+  sequelize,
+  Usuario,
+  ConsentimientoLegal,
+  TokenRecuperacionPassword,
+  IdentidadOauth,
+} = require('../models');
 const { ConflictError, UnauthorizedError, ValidationError } = require('../utils/errors');
 const { getEnv, obtenerOrigenesPermitidos } = require('../config/env');
 const { firmarTokenSesion } = require('../middlewares/authMiddleware');
@@ -15,7 +21,28 @@ const preferenciasService = require('./preferenciasService');
 // Hash bcrypt valido de 12 rondas usado para mantener tiempo constante cuando el correo no existe.
 const DUMMY_BCRYPT_HASH = '$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW';
 
-function serializarUsuario(usuario) {
+function serializarUsuario(usuario, opciones = {}) {
+  let tienePasswordLocal = true;
+  if (typeof opciones.tienePasswordLocal === 'boolean') {
+    tienePasswordLocal = opciones.tienePasswordLocal;
+  } else if (
+    typeof usuario?.getDataValue === 'function' &&
+    usuario.getDataValue('password_hash') !== undefined
+  ) {
+    tienePasswordLocal = Boolean(usuario.getDataValue('password_hash'));
+  } else if (usuario && Object.prototype.hasOwnProperty.call(usuario, 'password_hash')) {
+    tienePasswordLocal = Boolean(usuario.password_hash);
+  }
+
+  let proveedoresOauth = [];
+  if (Array.isArray(opciones.proveedoresOauth)) {
+    proveedoresOauth = [...new Set(opciones.proveedoresOauth.filter(Boolean))];
+  } else if (Array.isArray(usuario?.identidades_oauth)) {
+    proveedoresOauth = [
+      ...new Set(usuario.identidades_oauth.map((item) => item?.proveedor).filter(Boolean)),
+    ];
+  }
+
   return {
     id: usuario.id,
     rol: usuario.rol,
@@ -31,6 +58,8 @@ function serializarUsuario(usuario) {
       usuario.gastos_fijos_mensuales !== null && usuario.gastos_fijos_mensuales !== undefined
         ? Number(usuario.gastos_fijos_mensuales)
         : 0,
+    tiene_password_local: tienePasswordLocal,
+    proveedores_oauth: proveedoresOauth,
   };
 }
 
@@ -83,7 +112,10 @@ async function registrarUsuario({ nombre, email, password, version_documento = '
   const contextoInicial = await preferenciasService.evaluarContextoConsejoUsuario(usuarioCreado);
 
   return {
-    usuario: serializarUsuario(usuarioCreado),
+    usuario: serializarUsuario(usuarioCreado, {
+      tienePasswordLocal: true,
+      proveedoresOauth: [],
+    }),
     sesionToken,
     csrfToken,
     preferencias: preferenciasService.serializarPreferencias(
@@ -99,12 +131,20 @@ async function iniciarSesion({ email, password }) {
   const emailNormalizado = email.trim().toLowerCase();
   const usuario = await Usuario.scope('conPassword').findOne({
     where: { email: emailNormalizado },
+    include: [
+      {
+        model: IdentidadOauth,
+        as: 'identidades_oauth',
+        attributes: ['proveedor'],
+      },
+    ],
   });
 
-  const hashObjetivo = usuario ? usuario.password_hash : DUMMY_BCRYPT_HASH;
+  const tienePassword = Boolean(usuario && usuario.password_hash);
+  const hashObjetivo = tienePassword ? usuario.password_hash : DUMMY_BCRYPT_HASH;
   const coincide = await bcrypt.compare(password, hashObjetivo);
 
-  if (!usuario || !coincide) {
+  if (!tienePassword || !coincide) {
     throw new UnauthorizedError('Credenciales invalidas.', 'CREDENCIALES_INVALIDAS');
   }
 
@@ -128,12 +168,22 @@ async function iniciarSesion({ email, password }) {
 }
 
 async function obtenerSesionActual(usuario) {
+  const usuarioCompleto = await Usuario.scope('conPassword').findByPk(usuario.id, {
+    include: [
+      {
+        model: IdentidadOauth,
+        as: 'identidades_oauth',
+        attributes: ['proveedor'],
+      },
+    ],
+  });
+  const objetivo = usuarioCompleto || usuario;
   const { preferencias, avatar_data_url } = await preferenciasService.obtenerPreferenciasYAvatar(
-    usuario
+    objetivo
   );
   return {
-    usuario: serializarUsuario(usuario),
-    csrfToken: generarTokenCsrf(usuario.id),
+    usuario: serializarUsuario(objetivo),
+    csrfToken: generarTokenCsrf(objetivo.id),
     preferencias,
     avatar_data_url,
   };

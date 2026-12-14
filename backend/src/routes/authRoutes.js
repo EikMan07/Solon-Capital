@@ -33,4 +33,8 @@ router.get('/yo', authMiddleware, authController.yo);
 router.get('/me', authMiddleware, authController.yo);
 router.post('/logout', authMiddleware, verificarCsrf, authController.logout);
 
+router.get('/oauth/proveedores', authController.oauthProveedores);
+router.get('/oauth/:proveedor', rateLimitAuth, authController.oauthIniciar);
+router.get('/oauth/:proveedor/callback', rateLimitAuth, authController.oauthCallback);
+
 module.exports = router;

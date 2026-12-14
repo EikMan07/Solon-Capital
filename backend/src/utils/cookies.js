@@ -3,9 +3,14 @@
 const { getEnv } = require('../config/env');
 
 const DURACION_SESION_MS = 25 * 60 * 1000;
+const DURACION_OAUTH_TX_MS = 10 * 60 * 1000;
 
 function getCookieName() {
   return process.env.NODE_ENV === 'production' ? '__Host-sid' : 'sid';
+}
+
+function getOauthTxCookieName() {
+  return process.env.NODE_ENV === 'production' ? '__Host-oauth_tx' : 'oauth_tx';
 }
 
 function getCookieOptions() {
@@ -57,13 +62,40 @@ function limpiarCookieSesion(res) {
   });
 }
 
+function establecerCookieOauthTx(res, valorTx) {
+  const nombre = getOauthTxCookieName();
+  const opciones = getCookieOptions();
+  res.cookie(nombre, valorTx, {
+    httpOnly: true,
+    secure: opciones.secure,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: DURACION_OAUTH_TX_MS,
+  });
+}
+
+function limpiarCookieOauthTx(res) {
+  const nombre = getOauthTxCookieName();
+  const opciones = getCookieOptions();
+  res.clearCookie(nombre, {
+    httpOnly: true,
+    secure: opciones.secure,
+    sameSite: 'lax',
+    path: '/',
+  });
+}
+
 module.exports = {
   DURACION_SESION_MS,
+  DURACION_OAUTH_TX_MS,
   getCookieName,
+  getOauthTxCookieName,
   getCookieOptions,
   validarConfiguracionCookies,
   establecerCookieSesion,
   limpiarCookieSesion,
+  establecerCookieOauthTx,
+  limpiarCookieOauthTx,
   setCookieSesion: establecerCookieSesion,
   clearCookieSesion: limpiarCookieSesion,
 };

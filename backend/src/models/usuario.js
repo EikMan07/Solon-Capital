@@ -19,9 +19,16 @@ module.exports = (sequelize, DataTypes) => {
         foreignKey: 'usuario_id',
         as: 'tokensRecuperacion',
       });
+      Usuario.hasMany(models.IdentidadOauth, {
+        foreignKey: 'usuario_id',
+        as: 'identidades_oauth',
+      });
     }
 
     async verificarPassword(passwordPlano) {
+      if (!this.password_hash) {
+        return false;
+      }
       return bcrypt.compare(passwordPlano, this.password_hash);
     }
 
@@ -55,7 +62,7 @@ module.exports = (sequelize, DataTypes) => {
       },
       password_hash: {
         type: DataTypes.STRING(100),
-        allowNull: false,
+        allowNull: true,
       },
       token_version: {
         type: DataTypes.INTEGER,
@@ -99,12 +106,16 @@ module.exports = (sequelize, DataTypes) => {
       },
       hooks: {
         beforeCreate: async (usuario) => {
-          if (usuario.password_hash) {
+          if (typeof usuario.password_hash === 'string' && usuario.password_hash.length > 0) {
             usuario.password_hash = await bcrypt.hash(usuario.password_hash, SALT_ROUNDS);
           }
         },
         beforeUpdate: async (usuario) => {
-          if (usuario.changed('password_hash')) {
+          if (
+            usuario.changed('password_hash') &&
+            typeof usuario.password_hash === 'string' &&
+            usuario.password_hash.length > 0
+          ) {
             usuario.password_hash = await bcrypt.hash(usuario.password_hash, SALT_ROUNDS);
           }
         },
