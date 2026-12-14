@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import DetalleAnalisisPage from '../pages/DetalleAnalisisPage';
@@ -296,14 +296,26 @@ describe('Comparador en DetalleAnalisisPage', () => {
       await Promise.resolve();
     });
 
-    expect(screen.getByText('Comercio sin cédula jurídica')).toBeTruthy();
+    expect(screen.getByText('Verificación tributaria opcional')).toBeTruthy();
     expect(
       screen.getByText(
-        'Opcional: edite la oferta e ingrese la cédula jurídica para verificar al comercio ante el Ministerio de Hacienda.'
+        'Ingrese la cédula jurídica del comercio si desea consultar su estado ante el Ministerio de Hacienda.'
       )
     ).toBeTruthy();
+    expect(document.querySelector('.detalle-hacienda-banner')).not.toBeNull();
     expect(screen.queryByText('[Dato por validar]')).toBeNull();
     expect(screen.queryByText('Estado tributario por validar')).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Agregar cédula jurídica' }));
+      await Promise.resolve();
+    });
+    expect(document.querySelector('.detalle-hacienda-banner')).toBeNull();
+    await waitFor(() => {
+      const campoCedula = document.getElementById('conf-cedula-jur');
+      expect(campoCedula).not.toBeNull();
+      expect(document.activeElement).toBe(campoCedula);
+    });
     vistaSinCedula.unmount();
 
     obtenerAnalisisPorIdCuenta.mockResolvedValue({

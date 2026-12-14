@@ -6562,58 +6562,102 @@ html[data-daltonismo]:not([data-daltonismo="ninguno"]) .landing-solon-cita,
   }
 }
 
-/* Estado tributario de Hacienda en detalle de análisis */
-.estado-tributario-bloque {
+/* Cabecera de detalle de análisis: metadatos del comercio y franja de Hacienda */
+.detalle-comercio-meta {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.45rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
 }
 
-.estado-tributario-sin-cedula-wrap {
+.detalle-hacienda-banner {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.3rem;
-  max-width: 440px;
-}
-
-.estado-tributario-sin-cedula {
-  background-color: #0F1D32;
-  border-color: #2B456B;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 1.15rem;
+  padding: 0.8rem 1.1rem;
+  background: #0B1629;
+  border: 1px solid #1E3657;
+  border-left: 3px solid #38BDF8;
+  border-radius: 14px;
   color: #DCE7F5;
 }
 
-.estado-tributario-ayuda {
-  margin: 0;
-  text-align: right;
-  font-size: 0.78rem;
-  line-height: 1.4;
-  color: var(--muted);
+.detalle-hacienda-banner-info {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  flex: 1 1 320px;
+  min-width: 0;
 }
 
-:root[data-theme="light"] .estado-tributario-sin-cedula {
-  background-color: #F4F6F9;
-  border-color: #BCCBDB;
+.detalle-hacienda-icono {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #0F2942;
+  border: 1px solid #1B5E8A;
+  color: #38BDF8;
+}
+
+.detalle-hacienda-texto strong {
+  display: block;
+  font-size: 0.92rem;
+  color: #F4F6F9;
+}
+
+.detalle-hacienda-texto p {
+  margin: 0.15rem 0 0 0;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: #A9BBD2;
+}
+
+.detalle-hacienda-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+:root[data-theme="light"] .detalle-hacienda-banner {
+  background: #F8FAFC;
+  border: 1px solid #CBD5E1;
+  border-left: 3px solid #1B5E8A;
   color: #0F2942;
 }
 
-:root[data-theme="light"] .estado-tributario-ayuda {
-  color: #3E5369;
+:root[data-theme="light"] .detalle-hacienda-icono {
+  background: #E6EEF6;
+  border-color: #1B5E8A;
+  color: #1B5E8A;
 }
 
-html:not([data-daltonismo="ninguno"]) .estado-tributario-sin-cedula,
-:root[data-daltonismo]:not([data-daltonismo="ninguno"]) .estado-tributario-sin-cedula {
+:root[data-theme="light"] .detalle-hacienda-texto strong {
+  color: #0F2942;
+}
+
+:root[data-theme="light"] .detalle-hacienda-texto p {
+  color: #475569;
+}
+
+html:not([data-daltonismo="ninguno"]) .detalle-hacienda-banner,
+:root[data-daltonismo]:not([data-daltonismo="ninguno"]) .detalle-hacienda-banner {
   border-width: 2px;
+  border-left-width: 4px;
 }
 
-@media (max-width: 760px) {
-  .estado-tributario-bloque,
-  .estado-tributario-sin-cedula-wrap {
-    align-items: flex-start;
+@media (max-width: 640px) {
+  .detalle-hacienda-banner {
+    flex-direction: column;
+    align-items: stretch;
   }
 
-  .estado-tributario-ayuda {
-    text-align: left;
+  .detalle-hacienda-btn {
+    width: 100%;
   }
 }

@@ -88,6 +88,7 @@ export default function FormularioConfirmacionEscaneo({
   modo = 'crear',
   textoBotonEnviar = '',
   onCancelar = null,
+  enfocarCampoInicial = null,
 }) {
   const { t } = usePreferencesOpcional();
   const iniciales = datosIniciales || {};
@@ -121,12 +122,26 @@ export default function FormularioConfirmacionEscaneo({
   const [errorForm, setErrorForm] = useState('');
 
   const ultimoCampoPlanRef = useRef(null);
+  const cedulaInputRef = useRef(null);
   const referenciaFinancieraRef = useRef({
     tasaAnualReferencia: null,
     plazoBase: null,
     periodicidadBase: 'mensual',
     cuotaBase: null,
   });
+
+  useEffect(() => {
+    if (!esModoEdicion || enfocarCampoInicial !== 'cedula') return undefined;
+    const idTemporizador = setTimeout(() => {
+      const campo = cedulaInputRef.current;
+      if (!campo) return;
+      if (typeof campo.scrollIntoView === 'function') {
+        campo.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      campo.focus();
+    }, 60);
+    return () => clearTimeout(idTemporizador);
+  }, [esModoEdicion, enfocarCampoInicial]);
 
   useEffect(() => {
     const origen = datosIniciales || {};
@@ -1024,6 +1039,7 @@ export default function FormularioConfirmacionEscaneo({
           </label>
           <input
             id="conf-cedula-jur"
+            ref={cedulaInputRef}
             className="input font-mono"
             value={cedulaJuridica}
             onChange={(e) => setCedulaJuridica(e.target.value)}

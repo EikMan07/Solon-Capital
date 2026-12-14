@@ -105,6 +105,7 @@ export default function DetalleAnalisisPage() {
 
   const [guardandoEdicion, setGuardandoEdicion] = useState(false);
   const [versionEdicion, setVersionEdicion] = useState(0);
+  const [enfocarCedulaEdicion, setEnfocarCedulaEdicion] = useState(false);
   const [avisoEdicion, setAvisoEdicion] = useState('');
   const [errorEdicion, setErrorEdicion] = useState('');
   const [confirmarEliminar, setConfirmarEliminar] = useState(false);
@@ -195,15 +196,17 @@ export default function DetalleAnalisisPage() {
     };
   }, [analisis]);
 
-  const abrirModoEdicion = () => {
+  const abrirModoEdicion = ({ enfocarCedula = false } = {}) => {
     setErrorEdicion('');
     setAvisoEdicion('');
+    setEnfocarCedulaEdicion(Boolean(enfocarCedula));
     setVersionEdicion((v) => v + 1);
     setSearchParams({ editar: '1' }, { replace: true });
   };
 
   const cerrarModoEdicion = () => {
     setErrorEdicion('');
+    setEnfocarCedulaEdicion(false);
     setSearchParams({}, { replace: true });
   };
 
@@ -560,10 +563,27 @@ export default function DetalleAnalisisPage() {
           <h1 style={{ margin: '0.25rem 0 0 0', fontSize: 'clamp(1.5rem, 3vw, 2.1rem)' }}>
             {analisis.nombre_producto}
           </h1>
-          <p className="field-help" style={{ margin: '0.25rem 0 0 0' }}>
-            {t('analisis.comercioEtiqueta')}{' '}
-            {analisis.comercio_nombre_detectado || t('analisis.modalEliminar.comercioNoIndicado')}
-          </p>
+          <div className="field-help detalle-comercio-meta" style={{ margin: '0.25rem 0 0 0' }}>
+            <span>
+              {t('analisis.comercioEtiqueta')}{' '}
+              {analisis.comercio_nombre_detectado || t('analisis.modalEliminar.comercioNoIndicado')}
+            </span>
+            {tieneCedulaComercio &&
+              (estadoTributarioComercio === 'dato_por_validar' ? (
+                <DatoPorValidarBadge detalle={t('detalle.estadoTributarioPendiente')} />
+              ) : estadoTributarioComercio === 'inactivo' || estadoTributarioComercio === 'moroso' ? (
+                <span className="badge" style={{ borderColor: 'var(--dti-critico)', color: 'var(--dti-critico)' }}>
+                  {t('analisis.haciendaInactivo')}
+                </span>
+              ) : (
+                <span className="badge" style={{ borderColor: 'var(--ac)', color: 'var(--ac)' }}>
+                  {t('analisis.haciendaVerificado')}
+                </span>
+              ))}
+            {analisis.tipo_cambio_degradado && (
+              <DatoPorValidarBadge detalle={t('analisis.bccrAntiguo')} />
+            )}
+          </div>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.65rem' }}>
@@ -595,36 +615,29 @@ export default function DetalleAnalisisPage() {
               <span>{t('analisis.acciones.eliminarAnalisis')}</span>
             </button>
           </div>
-
-          <div className="estado-tributario-bloque">
-            {!tieneCedulaComercio ? (
-              <div className="estado-tributario-sin-cedula-wrap">
-                <span className="badge estado-tributario-sin-cedula">
-                  <Building2 size={14} aria-hidden="true" />
-                  <span>{t('detalle.comercioSinCedulaBadge')}</span>
-                </span>
-                <p className="field-help estado-tributario-ayuda">
-                  {t('detalle.comercioSinCedulaAyuda')}
-                </p>
-              </div>
-            ) : estadoTributarioComercio === 'dato_por_validar' ? (
-              <DatoPorValidarBadge detalle={t('detalle.estadoTributarioPendiente')} />
-            ) : estadoTributarioComercio === 'inactivo' || estadoTributarioComercio === 'moroso' ? (
-              <span className="badge" style={{ borderColor: 'var(--dti-critico)', color: 'var(--dti-critico)' }}>
-                {t('analisis.haciendaInactivo')}
-              </span>
-            ) : (
-              <span className="badge" style={{ borderColor: 'var(--ac)', color: 'var(--ac)' }}>
-                {t('analisis.haciendaVerificado')}
-              </span>
-            )}
-
-            {analisis.tipo_cambio_degradado && (
-              <DatoPorValidarBadge detalle={t('analisis.bccrAntiguo')} />
-            )}
-          </div>
         </div>
       </div>
+
+      {!tieneCedulaComercio && !modoEdicion && (
+        <section className="detalle-hacienda-banner" aria-label={t('detalle.haciendaBannerTitulo')}>
+          <div className="detalle-hacienda-banner-info">
+            <span className="detalle-hacienda-icono">
+              <Building2 size={18} aria-hidden="true" />
+            </span>
+            <div className="detalle-hacienda-texto">
+              <strong>{t('detalle.haciendaBannerTitulo')}</strong>
+              <p>{t('detalle.haciendaBannerTexto')}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary detalle-hacienda-btn"
+            onClick={() => abrirModoEdicion({ enfocarCedula: true })}
+          >
+            {t('detalle.haciendaBannerBoton')}
+          </button>
+        </section>
+      )}
 
       {errorGeneral && <div className="alert alert-error">{errorGeneral}</div>}
       {errorEdicion && <div className="alert alert-error">{errorEdicion}</div>}
@@ -653,6 +666,7 @@ export default function DetalleAnalisisPage() {
               onEnviar={manejarGuardarEdicion}
               onCancelar={cerrarModoEdicion}
               enviandoExterno={guardandoEdicion}
+              enfocarCampoInicial={enfocarCedulaEdicion ? 'cedula' : null}
               textoBotonEnviar={t('analisis.editar.guardar')}
             />
           </motion.section>
