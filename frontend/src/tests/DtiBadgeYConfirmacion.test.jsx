@@ -45,6 +45,17 @@ describe('DtiBadge y FormularioConfirmacionEscaneo', () => {
     expect(screen.getByText('55.00%')).toBeInTheDocument();
     expect(screen.getByText('Sobreendeudamiento crítico')).toBeInTheDocument();
     expect(screen.getByText(/Déficit de flujo mensual/i)).toBeInTheDocument();
+
+    rerender(
+      <DtiBadge
+        dtiPorcentaje={111.32}
+        tramoDti="sobreendeudamiento_critico"
+        compacto
+        mostrarPorcentaje={false}
+      />
+    );
+    expect(screen.getByText('Sobreendeudamiento crítico')).toBeInTheDocument();
+    expect(screen.queryByText('111.32%')).toBeNull();
   });
 
   test('FormularioConfirmacionEscaneo detecta cuota incoherente y recalcula 47,913.47 sin texto de 10 a 10 meses', async () => {

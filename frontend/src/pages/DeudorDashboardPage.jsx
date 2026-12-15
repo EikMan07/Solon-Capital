@@ -441,11 +441,11 @@ export default function DeudorDashboardPage() {
               </motion.div>
             )}
 
-            <motion.div className="kpi-grid panel-kpi-grid" variants={variantesKpiGrid}>
-              <motion.div variants={variantesBloque} className="surface-aero card-interactive panel-kpi-card">
-                <div className="panel-kpi-head">
-                  <span className="field-help panel-kpi-titulo">{t('panel.kpiIngreso')}</span>
-                  <div className="font-mono panel-kpi-valor">
+            <div className="panel-kpi-bloque">
+              <motion.div className="panel-kpi-grid" variants={variantesKpiGrid}>
+                <motion.div variants={variantesBloque} className="surface-aero card-interactive panel-kpi-card">
+                  <span className="panel-kpi-label">{t('panel.kpiIngreso')}</span>
+                  <div className="panel-kpi-valor">
                     {tieneValorNumerico(perfil?.ingreso_neto_mensual) ? (
                       <CountUpNumero
                         desde={0}
@@ -457,166 +457,184 @@ export default function DeudorDashboardPage() {
                       t('panel.pendiente')
                     )}
                   </div>
-                </div>
-                <div className="panel-kpi-pie">
-                  <span className="field-help panel-kpi-sublinea">
-                    {t('panel.gastosFijosEtiqueta')}{' '}
-                    <strong className="font-mono">
-                      {formatearMoneda(gastosFijosKpi, monedaPrincipal)}
-                    </strong>
-                  </span>
-                </div>
-              </motion.div>
+                  <div className="panel-kpi-meta">
+                    <span>
+                      {t('panel.gastosFijosEtiqueta')}{' '}
+                      <strong className="font-mono">
+                        {formatearMoneda(gastosFijosKpi, monedaPrincipal)}
+                      </strong>
+                    </span>
+                  </div>
+                </motion.div>
 
-              <motion.div
-                variants={variantesBloque}
-                className="surface-aero card-interactive panel-kpi-card panel-kpi-card--deudas"
-              >
-                <div>
-                  <div className="panel-deudas-kpi-top">
-                    <div className="panel-deudas-kpi-identidad">
-                      <span className="field-help panel-kpi-titulo">{t('panel.kpiDeudasVigentes')}</span>
-                      <div className="font-mono panel-kpi-valor">
-                        <CountUpNumero
-                          desde={0}
-                          hasta={deudasVigentes.length}
-                          duracion={0.55}
-                          formatear={(n) => String(Math.round(n))}
+                <motion.div variants={variantesBloque} className="surface-aero card-interactive panel-kpi-card">
+                  <span className="panel-kpi-label">{t('panel.kpiDeudasVigentes')}</span>
+                  <div className="panel-kpi-valor">
+                    <CountUpNumero
+                      desde={0}
+                      hasta={deudasVigentes.length}
+                      duracion={0.55}
+                      formatear={(n) => String(Math.round(n))}
+                    />
+                  </div>
+                  <div className="panel-kpi-meta">
+                    {deudasVigentes.length > 0 ? (
+                      <>
+                        {soloOtraMoneda && (
+                          <span className="font-mono panel-kpi-meta-linea">
+                            {t('panel.totalVigenteEnMoneda')
+                              .replace('{moneda}', otraMoneda)
+                              .replace('{monto}', formatearMoneda(totalCuotasOtraMoneda, otraMoneda))}
+                          </span>
+                        )}
+
+                        {ambasMonedas && (
+                          <span className="font-mono panel-kpi-meta-linea">
+                            {t('panel.totalVigenteEnMoneda')
+                              .replace('{moneda}', monedaPrincipal)
+                              .replace('{monto}', formatearMoneda(totalCuotasPrincipal, monedaPrincipal))}
+                            {' · '}
+                            {t('deudas.otraMonedaResumen')
+                              .replace('{monto}', formatearMoneda(totalCuotasOtraMoneda, otraMoneda))
+                              .replace('{moneda}', otraMoneda)}
+                          </span>
+                        )}
+
+                        {soloMonedaPrincipal && (
+                          <span className="font-mono panel-kpi-meta-linea">
+                            {t('panel.totalVigenteEnMoneda')
+                              .replace('{moneda}', monedaPrincipal)
+                              .replace('{monto}', formatearMoneda(totalCuotasPrincipal, monedaPrincipal))}
+                          </span>
+                        )}
+
+                        {saldoPendienteBase > 0 && (
+                          <span className="font-mono panel-kpi-meta-linea">
+                            {t('deudas.resumenSaldoDashboard').replace(
+                              '{saldo}',
+                              formatearMoneda(saldoPendienteBase, monedaPrincipal)
+                            )}
+                          </span>
+                        )}
+                      </>
+                    ) : deudasArchivadasCount === 0 ? (
+                      <Link to="/cuenta?tab=deudas" className="panel-deudas-strip-link">
+                        {t('panel.administrarObligaciones')}
+                      </Link>
+                    ) : (
+                      <span className="panel-kpi-meta-linea">
+                        {t('deudas.resumenArchivadasDashboard').replace('{n}', String(deudasArchivadasCount))}
+                      </span>
+                    )}
+                  </div>
+                </motion.div>
+
+                <motion.div variants={variantesBloque} className="surface-aero card-interactive panel-kpi-card">
+                  <span className="panel-kpi-label">{t('panel.kpiUltimoIndicador')}</span>
+                  {ultimoAnalisis && tieneValorNumerico(ultimoAnalisis.dti_porcentaje) ? (
+                    <>
+                      <div className="panel-kpi-dti-hero">
+                        <div
+                          className="panel-kpi-valor"
+                          style={{ color: colorTramoSvg(ultimoAnalisis.tramo_dti) }}
+                        >
+                          <CountUpNumero
+                            desde={0}
+                            hasta={Number(ultimoAnalisis.dti_porcentaje)}
+                            duracion={0.7}
+                            formatear={(n) => formatearPorcentaje(n)}
+                          />
+                        </div>
+                        <svg
+                          className="panel-kpi-dti-arc"
+                          width="64"
+                          height="36"
+                          viewBox="0 0 56 34"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M 6 29 A 22 22 0 0 1 50 29"
+                            fill="none"
+                            stroke="var(--line)"
+                            strokeWidth="5"
+                            strokeLinecap="round"
+                          />
+                          <motion.path
+                            d="M 6 29 A 22 22 0 0 1 50 29"
+                            fill="none"
+                            stroke={colorTramoSvg(ultimoAnalisis.tramo_dti)}
+                            strokeWidth="5"
+                            strokeLinecap="round"
+                            strokeDasharray={circMini.toFixed(2)}
+                            initial={
+                              movimientoReducido
+                                ? { strokeDashoffset: offsetMiniFinal }
+                                : { strokeDashoffset: Number(circMini.toFixed(2)) }
+                            }
+                            animate={{ strokeDashoffset: offsetMiniFinal }}
+                            transition={{ duration: movimientoReducido ? 0 : 0.7, ease: 'easeOut' }}
+                          />
+                        </svg>
+                      </div>
+                      <div className="panel-kpi-meta panel-kpi-meta--badge">
+                        <DtiBadge
+                          dtiPorcentaje={ultimoAnalisis.dti_porcentaje}
+                          tramoDti={ultimoAnalisis.tramo_dti}
+                          compacto
+                          mostrarPorcentaje={false}
                         />
                       </div>
-                    </div>
-                    <Link to="/cuenta?tab=deudas" className="panel-deudas-kpi-link">
-                      {t('panel.administrarObligaciones')}
-                    </Link>
-                  </div>
-
-                  {deudasVigentes.length > 0 && (
-                    <>
-                      <ul className="panel-deudas-preview" aria-label={t('panel.listaObligacionesVigentes')}>
-                        {deudasPreview.map((deuda) => (
-                          <li key={deuda.id} className="panel-deuda-item">
-                            <span className="panel-deuda-nombre" title={deuda.descripcion}>
-                              {deuda.descripcion}
-                            </span>
-                            <span className="panel-deuda-monto">
-                              {formatearMoneda(
-                                tieneValorNumerico(deuda.cuota_mensual) ? Number(deuda.cuota_mensual) : 0,
-                                normalizarMoneda(deuda.moneda, monedaPrincipal)
-                              )}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-
-                      {deudasRestantesCount > 0 && (
-                        <p className="panel-deudas-mas">
-                          {deudasRestantesCount === 1
-                            ? t('panel.masObligacionesSingular')
-                            : t('panel.masObligacionesPlural').replace('{n}', String(deudasRestantesCount))}
-                        </p>
-                      )}
                     </>
+                  ) : (
+                    <div className="panel-kpi-meta">
+                      <span>{t('panel.sinAnalisisAun')}</span>
+                    </div>
                   )}
-                </div>
+                </motion.div>
+              </motion.div>
 
-                {(deudasVigentes.length > 0 || deudasArchivadasCount > 0) && (
-                  <div className="panel-deudas-resumen">
-                    {soloOtraMoneda && (
-                      <div className="field-help font-mono panel-deudas-resumen-linea">
-                        {t('panel.totalVigenteEnMoneda')
-                          .replace('{moneda}', otraMoneda)
-                          .replace('{monto}', formatearMoneda(totalCuotasOtraMoneda, otraMoneda))}
+              {(deudasVigentes.length > 0 || deudasArchivadasCount > 0) && (
+                <motion.div
+                  variants={variantesBloque}
+                  className="panel-deudas-strip"
+                  aria-label={t('panel.listaObligacionesVigentes')}
+                >
+                  <div className="panel-deudas-strip-items">
+                    {deudasPreview.map((deuda) => (
+                      <div key={deuda.id} className="panel-deuda-pill">
+                        <span className="panel-deuda-nombre" title={deuda.descripcion}>
+                          {deuda.descripcion}
+                        </span>
+                        <span className="panel-deuda-monto">
+                          {formatearMoneda(
+                            tieneValorNumerico(deuda.cuota_mensual) ? Number(deuda.cuota_mensual) : 0,
+                            normalizarMoneda(deuda.moneda, monedaPrincipal)
+                          )}
+                        </span>
                       </div>
-                    )}
+                    ))}
 
-                    {ambasMonedas && (
-                      <>
-                        <div className="field-help font-mono panel-deudas-resumen-linea">
-                          {t('panel.totalVigenteEnMoneda')
-                            .replace('{moneda}', monedaPrincipal)
-                            .replace('{monto}', formatearMoneda(totalCuotasPrincipal, monedaPrincipal))}
-                        </div>
-                        <div className="field-help font-mono panel-deudas-resumen-linea">
-                          {t('deudas.otraMonedaResumen')
-                            .replace('{monto}', formatearMoneda(totalCuotasOtraMoneda, otraMoneda))
-                            .replace('{moneda}', otraMoneda)}
-                        </div>
-                      </>
-                    )}
-
-                    {soloMonedaPrincipal && (
-                      <div className="field-help font-mono panel-deudas-resumen-linea">
-                        {t('panel.totalVigenteEnMoneda')
-                          .replace('{moneda}', monedaPrincipal)
-                          .replace('{monto}', formatearMoneda(totalCuotasPrincipal, monedaPrincipal))}
-                      </div>
-                    )}
-
-                    {saldoPendienteBase > 0 && (
-                      <div className="field-help font-mono panel-deudas-resumen-linea">
-                        {t('deudas.resumenSaldoDashboard').replace(
-                          '{saldo}',
-                          formatearMoneda(saldoPendienteBase, monedaPrincipal)
-                        )}
-                      </div>
+                    {deudasRestantesCount > 0 && (
+                      <span className="panel-deudas-chip">
+                        {deudasRestantesCount === 1
+                          ? t('panel.masObligacionesSingular')
+                          : t('panel.masObligacionesPlural').replace('{n}', String(deudasRestantesCount))}
+                      </span>
                     )}
 
                     {deudasArchivadasCount > 0 && (
-                      <div className="field-help panel-deudas-resumen-linea">
+                      <span className="panel-deudas-chip">
                         {t('deudas.resumenArchivadasDashboard').replace('{n}', String(deudasArchivadasCount))}
-                      </div>
+                      </span>
                     )}
                   </div>
-                )}
-              </motion.div>
 
-              <motion.div variants={variantesBloque} className="surface-aero card-interactive panel-kpi-card">
-                <span className="field-help panel-kpi-titulo">{t('panel.kpiUltimoIndicador')}</span>
-                {ultimoAnalisis ? (
-                  <div className="panel-kpi-dti-row">
-                    <DtiBadge
-                      dtiPorcentaje={ultimoAnalisis.dti_porcentaje}
-                      tramoDti={ultimoAnalisis.tramo_dti}
-                      compacto
-                    />
-                    <svg
-                      className="panel-kpi-dti-arc"
-                      width="64"
-                      height="38"
-                      viewBox="0 0 56 34"
-                      aria-hidden="true"
-                    >
-                      <path
-                        d="M 6 29 A 22 22 0 0 1 50 29"
-                        fill="none"
-                        stroke="var(--line)"
-                        strokeWidth="5"
-                        strokeLinecap="round"
-                      />
-                      <motion.path
-                        d="M 6 29 A 22 22 0 0 1 50 29"
-                        fill="none"
-                        stroke={colorTramoSvg(ultimoAnalisis.tramo_dti)}
-                        strokeWidth="5"
-                        strokeLinecap="round"
-                        strokeDasharray={circMini.toFixed(2)}
-                        initial={
-                          movimientoReducido
-                            ? { strokeDashoffset: offsetMiniFinal }
-                            : { strokeDashoffset: Number(circMini.toFixed(2)) }
-                        }
-                        animate={{ strokeDashoffset: offsetMiniFinal }}
-                        transition={{ duration: movimientoReducido ? 0 : 0.7, ease: 'easeOut' }}
-                      />
-                    </svg>
-                  </div>
-                ) : (
-                  <div className="panel-kpi-pie">
-                    <span className="field-help panel-kpi-sublinea">{t('panel.sinAnalisisAun')}</span>
-                  </div>
-                )}
-              </motion.div>
-            </motion.div>
+                  <Link to="/cuenta?tab=deudas" className="panel-deudas-strip-link">
+                    {t('panel.administrarObligaciones')}
+                  </Link>
+                </motion.div>
+              )}
+            </div>
 
             <motion.section variants={variantesBloque} className="surface-aero" style={{ padding: '1.5rem' }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem' }}>

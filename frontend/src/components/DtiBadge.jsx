@@ -29,7 +29,13 @@ const CONFIG_TRAMOS = {
   },
 };
 
-export default function DtiBadge({ dtiPorcentaje, tramoDti, deficitFlujo = false, compacto = false }) {
+export default function DtiBadge({
+  dtiPorcentaje,
+  tramoDti,
+  deficitFlujo = false,
+  compacto = false,
+  mostrarPorcentaje = true,
+}) {
   const { t } = usePreferencesOpcional();
   const cfg = CONFIG_TRAMOS[tramoDti] || CONFIG_TRAMOS.precaucion;
   const IconoTramo = cfg.Icono;
@@ -41,7 +47,7 @@ export default function DtiBadge({ dtiPorcentaje, tramoDti, deficitFlujo = false
   if (compacto) {
     return (
       <span
-        className="badge dti-badge-refuerzo font-mono"
+        className={`badge dti-badge-refuerzo ${mostrarPorcentaje ? 'font-mono' : ''}`}
         data-tramo={tramoDti || 'precaucion'}
         style={{
           borderColor: cfg.color,
@@ -50,8 +56,12 @@ export default function DtiBadge({ dtiPorcentaje, tramoDti, deficitFlujo = false
         }}
       >
         <IconoTramo size={13} aria-hidden="true" />
-        <span>{formatearPorcentaje(pct)}</span>
-        <span>·</span>
+        {mostrarPorcentaje && (
+          <>
+            <span>{formatearPorcentaje(pct)}</span>
+            <span>·</span>
+          </>
+        )}
         <span>{etiqueta}</span>
       </span>
     );
@@ -82,12 +92,14 @@ export default function DtiBadge({ dtiPorcentaje, tramoDti, deficitFlujo = false
           <span>·</span>
           <span>{rango}</span>
         </span>
-        <span
-          className="font-mono tabular-nums"
-          style={{ fontSize: '1.35rem', fontWeight: 700, color: cfg.color, whiteSpace: 'nowrap' }}
-        >
-          {formatearPorcentaje(pct)}
-        </span>
+        {mostrarPorcentaje && (
+          <span
+            className="font-mono tabular-nums"
+            style={{ fontSize: '1.35rem', fontWeight: 700, color: cfg.color, whiteSpace: 'nowrap' }}
+          >
+            {formatearPorcentaje(pct)}
+          </span>
+        )}
       </div>
 
       <div className="dti-track" aria-hidden="true">

@@ -4314,103 +4314,125 @@ html[data-reduced-motion="true"] .consejero-resultado {
   width: 44%;
 }
 
+.panel-kpi-bloque {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+
 .panel-kpi-grid {
-  gap: 0.9rem;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
   align-items: stretch;
 }
 
+.panel-kpi-grid > * {
+  min-width: 0;
+}
+
 .panel-kpi-card {
-  padding: 16px 18px;
+  padding: 18px 20px;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 10px;
   min-width: 0;
 }
 
-.panel-kpi-head {
+.panel-kpi-label {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--mu);
+}
+
+.panel-kpi-valor {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(1.45rem, 2.2vw, 1.8rem);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.panel-kpi-dti-hero {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   min-width: 0;
 }
 
-.panel-kpi-titulo {
+.panel-kpi-dti-arc {
+  flex-shrink: 0;
+  display: block;
+}
+
+.panel-kpi-meta {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.8rem;
+  line-height: 1.38;
+  color: var(--mu);
+}
+
+.panel-kpi-meta--badge {
+  align-items: flex-start;
+}
+
+.panel-kpi-meta-linea {
   display: block;
   margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.36;
+}
+
+.panel-deudas-strip {
+  margin-top: 14px;
+  padding: 12px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+  flex-wrap: wrap;
+  background-color: #0B1628;
+  border: 1px solid #1E3352;
+  border-radius: 14px;
+}
+
+.panel-deudas-strip-items {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.panel-deuda-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background-color: #11213A;
+  border: 1px solid #243C60;
   font-size: 0.82rem;
   line-height: 1.3;
 }
 
-.panel-kpi-valor {
-  font-size: clamp(1.35rem, 2.1vw, 1.65rem);
-  font-weight: 700;
-  line-height: 1.15;
-  margin: 4px 0 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.panel-kpi-pie {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-top: 6px;
-  border-top: 1px solid var(--line);
-}
-
-.panel-kpi-sublinea {
-  margin: 0;
-  font-size: 0.78rem;
-  line-height: 1.35;
-}
-
-.panel-deudas-kpi-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  min-width: 0;
-}
-
-.panel-deudas-kpi-identidad {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.panel-deudas-kpi-link {
-  flex-shrink: 0;
-  font-size: 0.78rem;
-  font-weight: 600;
-  line-height: 1.3;
-  white-space: nowrap;
-  text-align: right;
-}
-
-.panel-deudas-preview {
-  list-style: none;
-  margin: 6px 0 0;
-  padding: 8px 0 0;
-  border-top: 1px solid var(--line);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  width: 100%;
-}
-
-.panel-deuda-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 10px;
-  min-width: 0;
-  font-size: 0.8rem;
-  line-height: 1.3;
-}
-
 .panel-deuda-nombre {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4436,42 +4458,40 @@ html[data-reduced-motion="true"] .consejero-resultado {
   color: #8A6112;
 }
 
-.panel-deudas-mas {
-  margin: 2px 0 0;
-  font-size: 0.76rem;
+.panel-deudas-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background-color: #0F1E35;
+  border: 1px solid #1E3352;
+  font-size: 0.78rem;
   font-weight: 600;
   line-height: 1.3;
   color: var(--mu);
+  white-space: nowrap;
 }
 
-.panel-deudas-resumen {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--line);
-}
-
-.panel-deudas-resumen-linea {
-  margin: 0;
-  font-size: 0.78rem;
-  line-height: 1.35;
-}
-
-.panel-kpi-dti-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-top: auto;
-  padding-top: 4px;
-}
-
-.panel-kpi-dti-arc {
+.panel-deudas-strip-link {
   flex-shrink: 0;
-  display: block;
+  white-space: nowrap;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+:root[data-theme="light"] .panel-deudas-strip {
+  background-color: #FFFFFF;
+  border-color: #D8E1EB;
+}
+
+:root[data-theme="light"] .panel-deuda-pill {
+  background-color: #F4F7FB;
+  border-color: #CBD5E1;
+}
+
+:root[data-theme="light"] .panel-deudas-chip {
+  background-color: #EEF3F9;
+  border-color: #CBD5E1;
 }
 
 .panel-cuotas-otra-moneda {
@@ -4507,25 +4527,46 @@ html:not([data-daltonismo="ninguno"]) .panel-cuotas-otra-moneda {
   border-left-width: 4px;
 }
 
-html:not([data-daltonismo="ninguno"]) .panel-deudas-preview,
-html:not([data-daltonismo="ninguno"]) .panel-deudas-resumen,
-html:not([data-daltonismo="ninguno"]) .panel-kpi-pie {
+html:not([data-daltonismo="ninguno"]) .panel-kpi-meta,
+:root[data-daltonismo]:not([data-daltonismo="ninguno"]) .panel-kpi-meta {
   border-top-width: 2px;
+}
+
+html:not([data-daltonismo="ninguno"]) .panel-deudas-strip,
+:root[data-daltonismo]:not([data-daltonismo="ninguno"]) .panel-deudas-strip,
+html:not([data-daltonismo="ninguno"]) .panel-deuda-pill,
+:root[data-daltonismo]:not([data-daltonismo="ninguno"]) .panel-deuda-pill,
+html:not([data-daltonismo="ninguno"]) .panel-deudas-chip,
+:root[data-daltonismo]:not([data-daltonismo="ninguno"]) .panel-deudas-chip {
+  border-width: 2px;
+}
+
+@media (max-width: 960px) {
+  .panel-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .panel-deudas-strip {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px 14px;
+  }
+
+  .panel-deudas-strip-link {
+    align-self: flex-start;
+  }
 }
 
 @media (max-width: 420px) {
   .panel-kpi-card {
-    padding: 14px 15px;
+    padding: 14px 16px;
   }
 
-  .panel-deudas-kpi-top {
-    flex-wrap: wrap;
-    row-gap: 4px;
-  }
-
-  .panel-deuda-item {
-    gap: 8px;
-    font-size: 0.78rem;
+  .panel-deuda-pill {
+    width: 100%;
+    justify-content: space-between;
   }
 
   .panel-cargando-estado {
